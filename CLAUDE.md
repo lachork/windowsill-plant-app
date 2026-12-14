@@ -180,6 +180,12 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
   "New to Windowsill". Tap -> Add plant prefilled (species care, name, photo). Unknown species: custom plant,
   7-day water, no feeding, note "Scientific name: … Care schedule is a starting guess: adjust as you learn it."
 - Credit "Plant ID by Pl@ntNet" in the results, the scanner and Settings → About.
+- Results sheet closes by swiping down (touch drag from scrollTop 0, `sheetDrag`), the X, or tapping the dimmed
+  backdrop; the page behind never scrolls (backdrop touch-action none, overscroll-behavior contain). After closing,
+  "Show matches again" reopens it (`scan.lastSheet`); Retake clears it.
+- Choosing a match sets `draft.fromScan = {name, sci, score, lib}`: Add plant shows an "Identified by your scan"
+  card (photo, names, what was filled in, Save plant / Scan again) in place of the scan button, and the species
+  list is collapsed behind "Change". Picking another species removes the card. Test: pw/check5.js.
 - Health check mode saves `{date, green, yellow, brown, pale}` to `p.health` (same day replaces, cap 24). Plant
   detail shows the latest, the change since the previous one (±5 points), and a Plant doctor link (symptom
   preselected) when yellow or brown rose 10+ points.

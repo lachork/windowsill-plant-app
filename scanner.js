@@ -209,7 +209,7 @@ function afterShot(blob, c, how) {
 function retake() {
   const E = scan.els; if (!E) return;
   E.stage.classList.remove('has-shot'); E.retake.hidden = true; closeSheet();
-  scan.phase = 'idle'; scan.shot = null;
+  scan.phase = 'idle'; scan.shot = null; scan.lastSheet = null; E.again.hidden = true;
   startCamera();
 }
 
@@ -281,11 +281,38 @@ function matchSpecies(sci, commons) {
 }
 
 /* ---------- Results sheet ---------- */
-function closeSheet() { const E = scan.els; if (E) { E.sheet.classList.remove('open'); E.sheet.setAttribute('aria-hidden', 'true'); } }
+function closeSheet(keep) {
+  const E = scan.els; if (!E) return;
+  E.sheet.classList.remove('open'); E.sheet.style.transform = ''; E.sheet.setAttribute('aria-hidden', 'true');
+  E.backdrop.classList.remove('open'); document.body.classList.remove('sheet-open');
+  E.again.hidden = !(keep && scan.lastSheet);   // results stay one tap away after swiping them down
+}
+function reopenSheet() { if (scan.lastSheet) showSheet(scan.lastSheet); }
+// Swipe the sheet down to close it (only when its content is scrolled to the top).
+function sheetDrag(sheet) {
+  let y0 = null, dy = 0, t0 = 0;
+  sheet.addEventListener('touchstart', e => { if (sheet.scrollTop > 0 || e.touches.length > 1) { y0 = null; return; } y0 = e.touches[0].clientY; dy = 0; t0 = performance.now(); }, { passive: true });
+  sheet.addEventListener('touchmove', e => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy <= 0) { sheet.style.transform = ''; if (sheet.scrollTop > 0) y0 = null; return; }
+    e.preventDefault();                                     // don't scroll the page behind
+    sheet.style.transition = 'none'; sheet.style.transform = `translateY(${dy}px)`;
+  }, { passive: false });
+  const end = () => {
+    if (y0 === null) return; y0 = null; sheet.style.transition = '';
+    const fast = dy > 30 && dy / Math.max(1, performance.now() - t0) > 0.5;
+    if (dy > Math.min(120, sheet.offsetHeight * 0.25) || fast) closeSheet(true); else sheet.style.transform = '';
+  };
+  sheet.addEventListener('touchend', end); sheet.addEventListener('touchcancel', end);
+}
 function showSheet({ loading, matches, note }) {
   const E = scan.els; if (!E) return;
   const c = scan.color;
-  const kids = [h('div', { class: 'sheet-grip', 'aria-hidden': 'true' })];
+  if (!loading) scan.lastSheet = { matches, note };
+  E.again.hidden = true;
+  const kids = [h('div', { class: 'sheet-top' }, h('div', { class: 'sheet-grip', 'aria-hidden': 'true' }),
+    h('button', { type: 'button', class: 'icon-btn sheet-close', 'aria-label': 'Close matches', onclick: () => closeSheet(true) }, icon('close')))];
   if (loading) kids.push(h('p', { class: 'scan-loading', role: 'status', text: 'Identifying…' }));
   if (matches) {
     kids.push(h('h2', { id: 'scan-res-h', text: 'Best matches' }));
@@ -305,8 +332,9 @@ function showSheet({ loading, matches, note }) {
     h('button', { type: 'button', class: 'btn ghost wide', onclick: retake }, icon('camera'), 'Retake')));
   if (matches || (note && plantnetReady())) kids.push(h('p', { class: 'credit', text: 'Plant ID by Pl@ntNet' }));
   E.sheet.replaceChildren(...kids);
-  E.sheet.setAttribute('aria-hidden', 'false');
-  requestAnimationFrame(() => E.sheet.classList.add('open'));
+  E.sheet.setAttribute('aria-hidden', 'false'); E.sheet.scrollTop = 0;
+  document.body.classList.add('sheet-open');
+  requestAnimationFrame(() => { E.sheet.classList.add('open'); E.backdrop.classList.add('open'); });
   if (matches) { const f = E.sheet.querySelector('.match'); if (f) f.focus({ preventScroll: true }); }
 }
 async function addFromScan(m) {
@@ -323,17 +351,18 @@ async function addFromScan(m) {
     if (!d.name.trim()) d.name = (m.common || m.sci).slice(0, 40).replace(/^./, x => x.toUpperCase());
     d.notes = [d.notes.trim(), `Scientific name: ${m.sci}. Care schedule is a starting guess: adjust as you learn it.`].filter(Boolean).join('\n').slice(0, 500);
   }
+  d.fromScan = m ? { name: d.name, sci: m.sci, score: m.score, lib: sp ? sp.name : null } : null;
   if (photo) { if (d.newPhoto) URL.revokeObjectURL(d.newPhoto.url); d.newPhoto = { ...photo, url: URL.createObjectURL(photo.thumb) }; }
   state.draft = d;
   go('#/add');
-  if (m) toast(sp ? `Filled in care for ${sp.name}. Check it over, then save.` : 'Saved as a custom plant. Check it over, then save.');
 }
 
 /* ---------- View ---------- */
 function leaveScan() {
   stopCamera();
   if (scan.shotURL) URL.revokeObjectURL(scan.shotURL);
-  Object.assign(scan, { els: null, video: null, phase: 'idle', shot: null, shotURL: null, ema: null, prevGray: null });
+  document.body.classList.remove('sheet-open');
+  Object.assign(scan, { lastSheet: null, els: null, video: null, phase: 'idle', shot: null, shotURL: null, ema: null, prevGray: null });
   if (scan.ro) { scan.ro.disconnect(); scan.ro = null; }
 }
 function viewScan(r) {
@@ -360,8 +389,11 @@ function viewScan(r) {
     status: h('p', { class: 'scan-status', text: 'Start the camera, then fill the brackets with leaves' }),
     shutter: h('button', { type: 'button', class: 'shutter', 'aria-label': 'Take photo', disabled: true, onclick: () => capture('manual') }),
     retake: h('button', { type: 'button', class: 'btn secondary small', hidden: true, onclick: retake }, icon('camera'), 'Retake'),
-    sheet: h('section', { class: 'scan-sheet', 'aria-labelledby': 'scan-res-h', 'aria-hidden': 'true' })
+    sheet: h('section', { class: 'scan-sheet', 'aria-labelledby': 'scan-res-h', 'aria-hidden': 'true' }),
+    backdrop: h('div', { class: 'scan-backdrop', 'aria-hidden': 'true', onclick: () => closeSheet(true) }),
+    again: h('button', { type: 'button', class: 'btn primary wide', hidden: true, onclick: reopenSheet }, 'Show matches again')
   };
+  sheetDrag(E.sheet);
   scan.video = video;
   E.start.append(E.startBtn, E.startMsg);
   E.stage.append(video, E.shotImg, E.brackets, E.sweep, E.flash, E.start);
@@ -375,13 +407,14 @@ function viewScan(r) {
     h('div', { class: 'scan-panel' },
       h('div', { class: 'meter' }, E.meter, h('div', { class: 'meter-text' }, E.words, E.detail)),
       E.status,
+      E.again,
       h('div', { class: 'scan-actions' },
         h('div', { class: 'scan-side' }, fileI, h('label', { for: 'scan-file', class: 'link-btn' }, 'Choose a photo instead')),
         E.shutter,
         h('div', { class: 'scan-side right' }, E.retake)),
       h('p', { class: 'hint', text: 'This is a color estimate, not a diagnosis. Good light and a plain background give better results.' }),
       !p && plantnetReady() ? h('p', { class: 'credit', text: 'Plant ID by Pl@ntNet' }) : null),
-    E.sheet);
+    E.backdrop, E.sheet);
   requestAnimationFrame(() => {
     if (scan.els !== E) return;
     drawBrackets();

@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.4.1';
+const APP_VERSION = '1.4.2';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -1009,6 +1009,7 @@ function viewEdit(r) {
   };
   const pick = key => {
     draft.speciesKey = key; draft.speciesChosen = true;
+    if (draft.fromScan) { draft.fromScan = null; scanCard.remove(); }
     const sp = CARE_BY_KEY[key];
     if (sp) {
       draft.waterEveryDays = sp.waterEveryDays; draft.feedEveryDays = sp.feedEveryDays; draft.light = sp.light;
@@ -1020,6 +1021,23 @@ function viewEdit(r) {
   };
   spSearch.addEventListener('input', drawSpecies);
   drawSpecies();
+  // After a scan the kind is already chosen: show it, keep the full list one tap away.
+  const fs = !editing && draft.fromScan;
+  const spPicker = h('div', { class: 'sp-picker', hidden: !!fs }, spSearch, spList);
+  const spChange = fs ? h('button', { type: 'button', class: 'link-btn', onclick: e => { spPicker.hidden = false; e.currentTarget.remove(); spSearch.focus(); } }, 'Change') : null;
+  const scanCard = !fs ? null : h('div', { class: 'scan-result' },
+    draft.newPhoto ? h('img', { class: 'scan-result-img', src: draft.newPhoto.url, alt: '', decoding: 'async' }) : null,
+    h('div', { class: 'scan-result-text' },
+      h('p', { class: 'scan-result-kicker', text: 'Identified by your scan' }),
+      h('h2', { class: 'scan-result-name', text: fs.name }),
+      h('p', { class: 'match-sci' }, h('i', { text: fs.sci }), ` · ${Math.round(fs.score * 100)}% sure`)),
+    h('p', { class: 'scan-result-care', text: fs.lib
+      ? `Care schedule filled in from the care guide: water about every ${plural(Number(draft.waterEveryDays), 'day')}${draft.feedEveryDays ? `, feed every ${plural(Number(draft.feedEveryDays), 'day')}` : ''}, ${LIGHT_LABEL[draft.light].toLowerCase().replace(/^bright, indirect$/, 'bright, indirect light')}.`
+      : `This one isn't in the care guide yet, so the schedule is a starting guess: water every ${plural(Number(draft.waterEveryDays), 'day')}. Adjust it as you learn the plant.` }),
+    h('p', { class: 'scan-result-next', text: 'Everything below is filled in. Add a room if you like, then tap Save.' }),
+    h('div', { class: 'scan-result-btns' },
+      h('button', { type: 'submit', class: 'btn primary' }, 'Save plant'),
+      h('button', { type: 'button', class: 'btn ghost', onclick: () => { state.scanFrom = 'add'; go('#/scan'); } }, icon('scan'), 'Scan again')));
 
   // Photo
   const photoPrev = h('div', { class: 'photo-prev' });
@@ -1082,10 +1100,11 @@ function viewEdit(r) {
       h('h1', { text: editing ? 'Edit plant' : 'Add plant' }),
       h('button', { type: 'submit', class: 'btn primary small' }, 'Save')),
     h('div', { class: 'sheet-body' },
-      editing ? null : h('div', { class: 'field scan-cta' }, h('button', { type: 'button', class: 'btn secondary wide', onclick: () => { state.scanFrom = 'add'; go('#/scan'); } }, icon('scan'), 'Scan the plant to identify it'),
-        h('p', { class: 'help', text: 'Or pick the kind of plant yourself below.' })),
+      scanCard || (editing ? null : h('div', { class: 'field scan-cta' }, h('button', { type: 'button', class: 'btn secondary wide', onclick: () => { state.scanFrom = 'add'; go('#/scan'); } }, icon('scan'), 'Scan the plant to identify it'),
+        h('p', { class: 'help', text: 'Or pick the kind of plant yourself below.' }))),
       h('div', { class: 'field' }, h('label', { class: 'label', for: 'f-species', text: 'What kind of plant?' }),
-        h('p', { class: 'help', id: 'f-species-help', text: 'Picking one fills in a care schedule for you.' }), spSearch, spChosen, spList),
+        h('p', { class: 'help', id: 'f-species-help', text: 'Picking one fills in a care schedule for you.' }),
+        fs ? h('div', { class: 'chosen-row' }, spChosen, spChange) : spChosen, spPicker),
       field('f-name', 'Nickname', nameI),
       field('f-room', 'Room', roomI),
       h('datalist', { id: 'room-list' }, rooms().map(rm => h('option', { value: rm }))),
