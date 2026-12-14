@@ -3,7 +3,7 @@
 An installable, offline-first plant-care app for one non-technical person on their own phone (iPhone or Android).
 No backend, no accounts, no analytics, no third-party requests. All data stays on the phone.
 
-- Live: https://<github-user>.github.io/windowsill-plant-app/ (GitHub Pages, `main` branch, repo root)
+- Live: https://lachork.github.io/windowsill-plant-app/ (repo: github.com/lachork/windowsill-plant-app) (GitHub Pages, `main` branch, repo root)
 - Version: `APP_VERSION` in `app.js` (shown in Settings → About)
 
 ## Files
