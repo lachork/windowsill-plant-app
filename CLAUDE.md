@@ -115,12 +115,12 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
 - App badge (`navigator.setAppBadge`) = number of plants due or overdue; updated on open, water, edits.
 - Backup nudge card on Today: plants exist and lastBackup is 30+ days old, or never and firstUse is 14+ days ago.
 
-## Plant check-up (v1.8, the "Plant doctor" tab; replaced the flat symptom list)
-- Routes: `#/doctor` (1 which plant: scroll-snap row of thumbs + "Not one of mine") → `#/doctor/see` (2 up to 3 of 14
+## Plant check-up (v1.9, the "Plant doctor" tab; replaced the flat symptom list)
+- Routes: `#/doctor` (1 which plant: searchable grid in batches of 12 + "Check another plant") → `#/doctor/see` (2 up to 3 of 14
   symptom tiles) → `#/doctor/ask` (3: 2–4 questions, one card at a time) → `#/doctor/result` (4). `#/doctor/plant/<id>`
   starts for a plant (plant detail "Something wrong?", or the color-check link with `state.doctorPreset`) and
   `replaceState`s to /see, so the back gesture goes plant ← symptoms ← questions ← result. A step reached without its
-  state (reload, restart) falls back to step 1. Progress bar 1–4 and "Start over" on every step.
+  state (reload, restart) falls back to step 1. With no plants, start at symptoms and show three steps. Otherwise show four.
 - No re-render on taps: tiles, chips, checklist ticks and actions patch the tapped element / a status line in place
   (tests assert the tapped element and scrollY don't move). Only a step change renders: scroll to top, focus the h1
   (preventScroll), CSS slide-in (`.doc-step.anim-fwd|back`, 220ms transform/opacity, `.view.doctor { overflow-x: clip }`
@@ -129,13 +129,12 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
   Reduced motion: no animations or transitions. The hint "up to 3" floats above the sticky Next (never moves layout);
   the sticky footer subtracts `--ios-gap` like every bottom-pinned rule.
 - Questions (`DOC_QUESTIONS`: soil, under, smell, where, feel, change, light; each + "Not sure"): `doctorQuestions()` picks
-  the 2–4 most relevant to the symptoms (`rel` weights). Prefilled from the app (`doctorPrefill`): soil dry if overdue /
-  damp if watered recently, light from the plant's setting, change = repotted / new / fed from the log; shown with a
+  the 2–4 most relevant to the symptoms (`rel` weights). Watering history is context only for soil. Prefill light from the plant's setting, change = repotted / new / fed from the log; shown with a
   "From your log" tag; changing the answer drops it. Tapping an answer auto-advances after 260ms; Back steps back.
 - Engine (`diagnose()` in care-library.js, pure, unit-tested in Node): evidence ids `s:<symptom>`, `a:<q>=<value>`,
   `c:<flag>`; each of the 22 CAUSES has weights (negative = contradicting). Score = sum; rank (ties by CAUSES order);
   top = Likely if score ≥ 6 and 3+ ahead, else Possible; others Possible if ≥ max(3, 60% of top), else Less likely.
-  "Why we think so" = the top 3 positive evidence sentences. Flags come from `doctorFlags(p)`: overdue, recent, winter /
+  "Why we think this" = the top 3 positive evidence sentences. Flags come from `doctorFlags(p)`: overdue, recent, winter /
   growing, repotted (≤45 days), longPot (≥18 months), newPlant (≤30 days), fedRecently (≤14 d), notFed (90+ days in
   season), scanYellow/scanBrown (color check ≤30 days, ≥15%), and species traits (`sp.traits`: tapWater, humidity,
   moveSensitive, rotProne from TRAIT_GROUPS/TRAIT_KEYS). Urgency: today (terracotta: root rot, spreading pests, thirst;

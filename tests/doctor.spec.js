@@ -26,7 +26,7 @@ for (const scheme of ['light', 'dark']) {
     const [id] = await seed(page, [MONTY, { name: 'Fern', speciesKey: 'boston-fern', acquiredDate: '2026-01-01', log: [{ type: 'water', date: '2027-06-01' }] }]);
     await page.evaluate(() => { location.hash = '#/doctor'; });
     await expect(page.locator('h1')).toHaveText('Plant check-up');
-    await expect(page.locator('.doc-plant')).toHaveCount(3); // 2 plants + "Not one of mine"
+    await expect(page.locator('.doc-plant')).toHaveCount(2);
     await expect(page.locator('.doc-plant', { hasText: 'Fern' }).locator('.doc-plant-status')).toHaveText('Overdue');
     await page.locator('.doc-plant', { hasText: 'Monty' }).click();
 
@@ -37,7 +37,7 @@ for (const scheme of ['light', 'dark']) {
     await tapInPlace(page, page.locator('.sym-tile', { hasText: 'Yellow leaves' }));
     await tapInPlace(page, page.locator('.sym-tile', { hasText: 'Drooping' }));
     await expect(page.locator('.sym-tile[aria-pressed="true"]')).toHaveCount(2);
-    await expect(page.locator('.doc-next')).toHaveText('Next (2 picked)');
+    await expect(page.locator('.doc-selection')).toHaveText('2 of 3 selected');
     await tapInPlace(page, page.locator('.sym-tile', { hasText: 'Sticky leaves' }));
     await expect(page.locator('.sym-tile', { hasText: 'Curling leaves' })).toHaveAttribute('aria-disabled', 'true');
     await tapInPlace(page, page.locator('.sym-tile', { hasText: 'Curling leaves' }), { force: true });   // a 4th tap anyway
@@ -50,8 +50,8 @@ for (const scheme of ['light', 'dark']) {
     expect(await page.evaluate(() => scrollY)).toBe(0);
     await expect(page.locator('.q-count')).toHaveText('Question 1 of 4');
     await expect(page.locator('#q-title')).toContainText('soil');
-    await expect(page.locator('.tag-log')).toBeVisible();                            // watered 2 days ago -> "Slightly damp" from the log
-    await expect(page.locator('.chip[aria-checked="true"]')).toHaveText('Slightly damp');
+    await expect(page.locator('.tag-log')).toContainText('watered 2 days ago');
+    await expect(page.locator('.chip[aria-checked="true"]')).toHaveCount(0);
     await tapInPlace(page, page.locator('.chip', { hasText: 'Wet or soggy' }));
     await expect(page.locator('.q-count')).toHaveText('Question 2 of 4');           // auto-advance
     await expect(page.locator('#q-title')).toBeFocused();
@@ -65,6 +65,8 @@ for (const scheme of ['light', 'dark']) {
     await expect(page.locator('.res-top h2')).toHaveText('Too much water');
     await expect(page.locator('.res-top .pill-conf')).toHaveText('Likely');
     await expect(page.locator('.res-top .pill-urg')).toHaveText('This week');
+    await page.locator('.doc-why summary').click();
+    await expect(page.locator('.doc-saved')).toContainText('Monty');
     await expect(page.locator('.why li').first()).toContainText('wet or soggy');
     await expect(page.locator('.why li')).toHaveText([/soil is wet or soggy/, /yellow leaves/, /watered 2 days ago|soft or limp/]);
     await expect(page.locator('.more-cause')).not.toHaveCount(0);
@@ -107,11 +109,12 @@ for (const scheme of ['light', 'dark']) {
   });
 }
 
-test('plant-free path: "Not one of mine" works the same, minus the plant actions; pests say act today @webkit', async ({ page, errors }) => {
+for (const hasPlants of [false, true]) test('Unsaved plant with ' + (hasPlants ? 'a collection' : 'no collection') + ' gets pest advice without saving @webkit', async ({ page, errors }) => {
   await boot(page, { time: '2027-06-10T09:00' });
-  await seed(page, [MONTY]);
+  if (hasPlants) await seed(page, [MONTY]);
   await page.evaluate(() => { location.hash = '#/doctor'; });
-  await page.locator('.doc-plant', { hasText: 'Not one of mine' }).click();
+  if (hasPlants) await page.getByRole('button', { name: 'Check another plant' }).click();
+  await expect(page.locator('.doc-step-label')).toHaveText(hasPlants ? 'Step 2 of 4' : 'Step 1 of 3');
   await stepReady(page, '#/doctor/see');
   await page.locator('.sym-tile', { hasText: 'White cotton' }).click();
   await page.locator('.doc-next').click();
@@ -127,7 +130,7 @@ test('plant-free path: "Not one of mine" works the same, minus the plant actions
   await expect(page.locator('.res-first')).toHaveText('Move it away from other plants first.');
   await expect(page.locator('.hint', { hasText: 'Keep pets away' })).toBeVisible();
   await expect(page.locator('#h-act')).toHaveCount(0);
-  expect(await page.evaluate(() => state.plants[0].checkups.length)).toBe(0);
+  expect(await page.evaluate(() => state.plants.map(p => p.checkups.length))).toEqual(hasPlants ? [0] : []);
 });
 
 test('"Something wrong?" on a plant skips step 1; back returns to the plant; species tip shows', async ({ page, errors }) => {
@@ -193,8 +196,7 @@ test('reduced motion: steps change instantly; no animation on tiles or cards', a
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 760 } });
   const page = await ctx.newPage();
   await page.addInitScript(() => sessionStorage.setItem('ws-reloaded', String(Date.now())));
-  await page.goto('./#/doctor'); await page.waitForSelector('.doc-plant');
-  await page.locator('.doc-plant').last().click();
+  await page.goto('./#/doctor');
   await page.waitForSelector('.sym-tile');
   expect(await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running').length)).toBe(0);
   await page.locator('.sym-tile').first().click();
@@ -205,8 +207,9 @@ test('reduced motion: steps change instantly; no animation on tiles or cards', a
 test('steps slide in with a CSS animation; the View Transitions API is never called (it crashed WebKit) @webkit', async ({ page, errors }) => {
   await page.addInitScript(() => { window.__vt = 0; if (Document.prototype.startViewTransition) Document.prototype.startViewTransition = function () { window.__vt++; throw new Error('should not be called'); }; });
   await boot(page, { time: '2027-06-10T09:00' });
+  await seed(page, [MONTY]);
   await page.evaluate(() => { location.hash = '#/doctor'; });
-  await page.locator('.doc-plant').last().click();
+  await page.locator('.doc-none').click();
   await expect(page.locator('.doc-step.anim-fwd')).toHaveCount(1);
   await page.goBack();
   await expect(page.locator('.doc-step.anim-back')).toHaveCount(1);
@@ -237,3 +240,25 @@ for (const scheme of ['light', 'dark']) for (const w of [360, 390, 430]) {
     expect(bad).toEqual([]);
   });
 }
+
+test('large picker batches cards, filters by room and keeps the unsaved path visible @webkit', async ({ page, errors }) => {
+  await boot(page);
+  await seed(page, Array.from({ length: 25 }, (_, i) => ({ ...MONTY, name: 'Plant ' + i, room: i === 24 ? 'Study' : 'Hall' })));
+  await page.evaluate(() => { location.hash = '#/doctor'; });
+  await expect(page.locator('.doc-plant')).toHaveCount(12);
+  await expect(page.locator('.doc-none')).toBeInViewport();
+  await page.getByText('Show more plants').scrollIntoViewIfNeeded();
+  await expect(page.locator('.doc-plant')).toHaveCount(24);
+  await page.locator('.doc-search').fill('study');
+  await expect(page.locator('.doc-plant-name')).toHaveText('Plant 24');
+  await page.locator('.doc-search').fill('missing');
+  await expect(page.locator('.doc-count')).toContainText('No matches');
+  await page.locator('.doc-none').click();
+  await expect(page.locator('.doc-step-label')).toHaveText('Step 2 of 4');
+  await expect(page.locator('.doc-group')).toHaveCount(4);
+  await page.locator('.sym-tile').first().click();
+  await page.locator('.doc-next').click();
+  await page.locator('.chip').first().evaluate(b => { b.click(); b.click(); });
+  await page.waitForTimeout(400);
+  await expect(page.locator('.q-count')).toContainText('Question 2');
+});

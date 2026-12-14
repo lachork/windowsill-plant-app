@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.9.0';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -1417,7 +1417,7 @@ const docRecord = () => { const p = docPlant(); return p && state.doctor.checkup
 const speciesShort = sp => (sp.generic ? sp.groupLabel : sp.name).split(' / ')[0];
 
 /* Symptom pictures: flat two-tone, defined once as <symbol>s and drawn with <use> (constant markup only). */
-const docLeaf = (f, r, tr = '') => `<g${tr ? ` transform="${tr}"` : ''}><path d="M24 5C35 12 37 26 24 43C11 26 13 12 24 5Z" fill="${f}"/><path d="M24 11V40" stroke="${r}" stroke-width="1.6" stroke-linecap="round" fill="none"/></g>`;
+const docLeaf = (f, r, tr = '') => `<g${tr ? ` transform="${tr}"` : ''}><path d="M24 5C35 12 37 26 24 43C11 26 13 12 24 5Z" fill="${f}"/><path d="M24 11V40M24 20L18.8 15M24 20L29.2 15M24 27L17.5 21M24 27L30.5 21M24 34L19 29M24 34L29 29" stroke="${r}" stroke-width="1.15" stroke-linecap="round" fill="none"/></g>`;
 const docTilt = (dx, a, s) => `translate(${dx} 0) rotate(${a} 24 44) translate(24 44) scale(${s}) translate(-24 -44)`;
 const DOC_POT = '<path d="M13 33h22l-2.6 12H15.6Z" fill="#c8643b"/><path d="M11 30h26v4.5H11Z" fill="#a9532e"/>';
 const docDrop = (x, y, s = 1) => `<path transform="translate(${x} ${y}) scale(${s})" d="M0-5C1.8-2.6 3-1.2 3 .8A3 3 0 0 1-3 .8C-3-1.2-1.8-2.6 0-5Z" fill="#d4ecf7" stroke="#8fbfd6" stroke-width=".7"/>`;
@@ -1478,7 +1478,6 @@ function doctorFlags(p) {
 function doctorPrefill(p, f) {
   const a = {};
   if (!p) return a;
-  if (f.overdue) a.soil = 'dry'; else if (f.recent) a.soil = 'damp';
   const light = { low: 'dim', 'bright indirect': 'bright', direct: 'direct' }[p.light]; if (light) a.light = light;
   if (f.repotted) a.change = 'repotted'; else if (f.newPlant) a.change = 'new'; else if (f.fedRecently) a.change = 'fed';
   return a;
@@ -1498,13 +1497,16 @@ function openCheckup(p, c, next = false) { // a saved check-up (plant detail), o
 
 /* Step chrome: progress (1–4), Start over, and the slide-in direction. */
 function docShell(step, title, sub) {
+  const total = state.plants.length ? 4 : 3;
+  const current = step - (4 - total);
+  const label = 'Step ' + current + ' of ' + total;
   const wrap = h('div', { class: 'view doctor' });
   const head = h('header', { class: 'page-head doc-head' },
     h('div', { class: 'doc-top' },
-      h('div', { class: 'doc-progress', role: 'progressbar', 'aria-label': 'Check-up progress', 'aria-valuemin': '1', 'aria-valuemax': '4', 'aria-valuenow': String(step), 'aria-valuetext': `Step ${step} of 4` },
-        [1, 2, 3, 4].map(i => h('span', { class: i <= step ? 'on' : '' }))),
-      h('button', { type: 'button', class: 'link-btn doc-restart', onclick: () => { state.doctor = docFresh(); if (route().id) go('#/doctor'); else render(); } }, 'Start over')),
-    h('p', { class: 'doc-step-label', text: `Step ${step} of 4` }),
+      h('div', { class: 'doc-progress', role: 'progressbar', 'aria-label': 'Check-up progress', 'aria-valuemin': '1', 'aria-valuemax': String(total), 'aria-valuenow': String(current), 'aria-valuetext': label },
+        Array.from({ length: total }, (_, i) => h('span', { class: i < current ? 'on' : '' }))),
+      current === 1 && !state.doctor.symptoms.length ? null : h('button', { type: 'button', class: 'link-btn doc-restart', onclick: () => { state.doctor = docFresh(); if (route().id) go('#/doctor'); else render(); } }, 'Start over')),
+    step === 3 ? null : h('p', { class: 'doc-step-label', text: label }),
     h('h1', { text: title }),
     sub ? h('p', { class: 'muted', text: sub }) : null);
   const body = h('div', { class: 'doc-step' + (state.docDir ? ' anim-' + state.docDir : '') });
@@ -1527,25 +1529,69 @@ function viewDoctor(r) {
 
 // Step 1: which plant?
 function docPick() {
+  if (!state.plants.length) {
+    startCheckup(null);
+    history.replaceState(null, '', '#/doctor/see');
+    return docSee();
+  }
   const st = state.doctor;
-  const { wrap, body } = docShell(1, 'Plant check-up', state.plants.length ? 'Something not quite right? Let’s take a look together. Which plant is it?' : 'Something not quite right? Let’s take a look together.');
-  const pick = p => { if (!p) { startCheckup(null); } else if (st.plantId !== p.id) { const keep = st.symptoms; startCheckup(p, keep); } go('#/doctor/see'); };
-  const tiles = [...state.plants].sort((a, b) => daysUntil(a) - daysUntil(b) || a.name.localeCompare(b.name)).map(p => {
-    const d = daysUntil(p), status = isSnoozed(p) ? 'Paused' : d < 0 ? 'Overdue' : '';
-    return h('li', null, h('button', { type: 'button', class: 'doc-plant', 'aria-pressed': String(st.plantId === p.id), onclick: () => pick(p) },
-      thumbEl(p, 'thumb doc-thumb'), h('span', { class: 'doc-plant-name', text: p.name }),
-      h('span', { class: 'doc-plant-status' + (status === 'Overdue' ? ' late-text' : ''), text: status || ' ' })));
-  });
-  tiles.push(h('li', null, h('button', { type: 'button', class: 'doc-plant doc-none', 'aria-pressed': String(st.none), onclick: () => pick(null) },
-    h('span', { class: 'thumb doc-thumb doc-none-art' }, icon('search')), h('span', { class: 'doc-plant-name', text: 'Not one of mine' }), h('span', { class: 'doc-plant-status', text: ' ' }))));
-  body.append(h('ul', { class: 'doc-plants', 'aria-label': 'Your plants' }, tiles));
+  const { wrap, body } = docShell(1, 'Plant check-up', 'Which plant needs a check-up?');
+  const pick = p => {
+    if (!p || p.id !== st.plantId || st.viewing || st.result) startCheckup(p);
+    go('#/doctor/see');
+  };
+  const search = h('input', { type: 'search', class: 'doc-search', placeholder: 'Search by name, species or room', 'aria-label': 'Search by name, species or room' });
+  const list = h('ul', { class: 'doc-plants', 'aria-label': 'Your plants' });
+  const count = h('p', { class: 'muted doc-count', role: 'status' });
+  const more = h('button', { type: 'button', class: 'btn ghost wide', onclick: () => append(true) }, 'Show more plants');
+  const names = new Intl.Collator(undefined, { numeric: true });
+  const rows = state.plants.map(p => ({
+    p, days: daysUntil(p),
+    text: [p.name, p.room, p.species, CARE_BY_KEY[p.speciesKey]?.name].join(' ').toLowerCase()
+  })).sort((a, b) => a.days - b.days || names.compare(a.p.name, b.p.name));
+  let matches, shown;
+  function append(moveFocus) {
+    const batch = matches.slice(shown, shown + 12);
+    const first = shown;
+    for (const { p, days } of batch) {
+      const status = isSnoozed(p) ? 'Paused' : days < 0 ? 'Overdue' : p.room;
+      list.append(h('li', null, h('button', { type: 'button', class: 'doc-plant', 'aria-pressed': String(st.plantId === p.id), onclick: () => pick(p) },
+        thumbEl(p, 'thumb doc-thumb'), h('span', { class: 'doc-plant-name', text: p.name }),
+        status ? h('span', { class: 'doc-plant-status' + (status === 'Overdue' ? ' late-text' : ''), text: status }) : null)));
+    }
+    shown += batch.length;
+    more.hidden = shown >= matches.length;
+    if (moveFocus && batch.length) list.children[first].firstChild.focus();
+  }
+  function filter() {
+    const term = search.value.trim().toLowerCase();
+    matches = term ? rows.filter(row => row.text.includes(term)) : rows;
+    count.textContent = matches.length ? plural(matches.length, 'plant') : 'No matches. Try another name or room.';
+    list.querySelectorAll('img').forEach(img => photoIO?.unobserve(img));
+    list.replaceChildren();
+    shown = 0;
+    append(false);
+  }
+  // Keep an explicit button for keyboard users and browsers without observers.
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver(entries => {
+      if (!more.hidden && document.activeElement !== more && entries.some(e => e.isIntersecting)) append(false);
+    }, { rootMargin: '160px' });
+    observer.observe(more);
+    state.leave = () => observer.disconnect();
+  }
+  search.addEventListener('input', filter);
+  body.append(h('div', { class: 'pad doc-tools' },
+    h('button', { type: 'button', class: 'btn secondary wide doc-none', onclick: () => pick(null) }, icon('search'), 'Check another plant'),
+    search, count), list, h('div', { class: 'pad' }, more));
+  filter();
   return wrap;
 }
 
 // Step 2: what do you see? (up to 3)
 function docSee() {
   const st = state.doctor, p = docPlant();
-  const { wrap, body } = docShell(2, 'What do you see?', `Pick up to ${DOC_MAX_SYMPTOMS}${p ? ` for ${p.name}` : ''}.`);
+  const { wrap, body } = docShell(2, 'What do you see?', `Pick up to ${DOC_MAX_SYMPTOMS} symptoms${p ? ` for ${p.name}` : ''}.`);
   const hint = h('p', { class: 'doc-hint', role: 'status', 'aria-live': 'polite' });
   const next = h('button', { type: 'button', class: 'btn primary wide doc-next', onclick: () => {
     if (!st.symptoms.length) return;
@@ -1555,6 +1601,7 @@ function docSee() {
     for (const q of Object.keys(st.answers)) if (!st.qs.includes(q)) { delete st.answers[q]; delete st.fromLog[q]; }
     st.qi = 0; st.result = null; go('#/doctor/ask');
   } });
+  const counter = h('span', { class: 'doc-selection', role: 'status' });
   const tiles = [];
   const sync = () => { // patch in place: never re-render, never move the page
     const full = st.symptoms.length >= DOC_MAX_SYMPTOMS;
@@ -1564,7 +1611,8 @@ function docSee() {
       if (full && !on) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
     }
     next.disabled = !st.symptoms.length;
-    next.textContent = st.symptoms.length ? `Next (${st.symptoms.length} picked)` : 'Pick what you see';
+    counter.textContent = st.symptoms.length + ' of ' + DOC_MAX_SYMPTOMS + ' selected';
+    next.textContent = 'Next';
   };
   const toggle = b => {
     const k = b.dataset.key, i = st.symptoms.indexOf(k);
@@ -1573,12 +1621,23 @@ function docSee() {
     else { st.symptoms.push(k); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
     hint.textContent = ''; st.result = null; sync();
   };
-  for (const s of DOC_SYMPTOMS) {
-    const b = h('button', { type: 'button', class: 'sym-tile', 'data-key': s.key, 'aria-pressed': 'false', onclick: e => toggle(e.currentTarget) },
-      docArt(s.key), h('span', { class: 'sym-label', text: s.label }), h('span', { class: 'sym-check', 'aria-hidden': 'true' }, icon('check')));
-    tiles.push(b);
+  const groups = [
+    ['Leaves', ['yellow', 'tips', 'spots', 'droop', 'curl', 'pale', 'drop']],
+    ['Stems and growth', ['mushy', 'leggy', 'nogrowth']],
+    ['Soil', ['crust', 'flies']],
+    ['Pests', ['sticky', 'bugs']]
+  ];
+  for (const [title, keys] of groups) {
+    const grid = h('div', { class: 'sym-grid', role: 'group', 'aria-label': title });
+    for (const key of keys) {
+      const b = h('button', { type: 'button', class: 'sym-tile', 'data-key': key, 'aria-pressed': 'false', onclick: e => toggle(e.currentTarget) },
+        docArt(key), h('span', { class: 'sym-label', text: DOC_SYMPTOM[key].label }), h('span', { class: 'sym-check', 'aria-hidden': 'true' }, icon('check')));
+      tiles.push(b);
+      grid.append(b);
+    }
+    body.append(h('section', { class: 'pad doc-group' }, h('h2', { text: title }), grid));
   }
-  body.append(h('div', { class: 'sym-grid pad', role: 'group', 'aria-label': 'What you see' }, tiles), h('div', { class: 'doc-footer' }, hint, next));
+  body.append(h('div', { class: 'doc-footer' }, hint, counter, next));
   sync();
   return wrap;
 }
@@ -1591,12 +1650,13 @@ function docAsk() {
   const draw = dir => {
     st.qi = Math.min(Math.max(0, st.qi), st.qs.length - 1);
     const q = DOC_Q[st.qs[st.qi]], ans = st.answers[q.key];
+    const soilNote = q.key === 'soil' && (st.flags.recent || st.flags.overdue);
     const chips = q.opts.map(([v, label]) => h('button', { type: 'button', role: 'radio', class: 'chip' + (v === 'unsure' ? ' chip-unsure' : ''), 'aria-checked': String(ans === v), 'data-v': v,
       onclick: e => choose(q, v, e.currentTarget) }, label));
     const nc = h('section', { class: 'q-card' + (dir ? ' anim-' + dir : ''), 'aria-labelledby': 'q-title' },
       h('p', { class: 'q-count', text: `Question ${st.qi + 1} of ${st.qs.length}` }),
       h('h2', { id: 'q-title', tabindex: '-1', text: q.q }),
-      st.fromLog[q.key] ? h('p', { class: 'tag tag-log', text: 'From your log: change it if it’s different' }) : null,
+      soilNote ? h('p', { class: 'tag-log soil-log', text: soilNote + '. Check the soil now.' }) : st.fromLog[q.key] ? h('p', { class: 'tag tag-log', text: 'From your log: change it if it’s different' }) : null,
       h('div', { class: 'chips', role: 'radiogroup', 'aria-labelledby': 'q-title' }, chips),
       h('div', { class: 'q-nav' },
         h('button', { type: 'button', class: 'btn ghost small', onclick: back }, icon('back'), 'Back'),
@@ -1612,7 +1672,8 @@ function docAsk() {
     if (st.answers[q.key] !== v) delete st.fromLog[q.key];
     st.answers[q.key] = v; st.result = null;
     card.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-checked', String(c === btn)));
-    const log = card.querySelector('.tag-log'); if (log && !st.fromLog[q.key]) log.style.visibility = 'hidden'; // keep its space: nothing moves
+    const log = card.querySelector('.tag-log'); if (log && !log.classList.contains('soil-log') && !st.fromLog[q.key]) log.style.visibility = 'hidden'; // keep its space: nothing moves
+    clearTimeout(timer);
     timer = setTimeout(forward, 260); // auto-advance after a beat, so the pick registers visually
   };
   state.leave = () => clearTimeout(timer);
@@ -1646,24 +1707,26 @@ function docResult() {
   if (st.highlight) body.append(h('p', { class: 'context pad-in', text: `Sorry ${p ? p.name : 'it'} isn’t better yet. Here’s the next most likely cause to look at.` }));
   const urg = cause.urgency;
   body.append(h('section', { class: 'res-top urg-' + urg, 'aria-labelledby': 'res-title' },
-    h('p', { class: 'res-kicker', text: st.highlight ? 'Next most likely' : 'Most likely' }),
+    h('p', { class: 'res-kicker', text: st.highlight ? 'Next most likely' : 'Suggested cause' }),
     h('h2', { id: 'res-title', text: cause.title }),
     h('div', { class: 'res-pills' }, h('span', { class: 'pill pill-conf', text: top.conf }), h('span', { class: 'pill pill-urg', text: URGENCY_LABEL[urg] })),
     cause.pests ? h('p', { class: 'res-first', text: 'Move it away from other plants first.' }) : null,
     h('p', { text: cause.summary })));
-  if (top.why.length) body.append(h('section', { class: 'section', 'aria-labelledby': 'h-why' }, h('h2', { id: 'h-why', text: 'Why we think so' }),
-    h('ul', { class: 'why' }, top.why.map(w => h('li', { text: w.text + '.' })))));
   const steps = h('ul', { class: 'checklist' }, cause.steps.map((s, i) => {
     const key = `${cause.key}:${i}`;
     return h('li', null, h('label', { class: 'check' },
       h('input', { type: 'checkbox', checked: st.done.includes(key), onchange: e => tick(key, e.target.checked) }), h('span', { text: s })));
   }));
-  const todo = h('section', { class: 'section', 'aria-labelledby': 'h-todo' }, h('h2', { id: 'h-todo', text: 'What to do' }), steps);
+  const todo = h('section', { class: 'section', 'aria-labelledby': 'h-todo' }, h('h2', { id: 'h-todo', text: 'Recommended next steps' }), steps);
   if (cause.treat) todo.append(h('p', { class: 'hint', text: 'Keep pets away from the plant while you treat it, until the leaves are dry.' }));
   const sp = p && CARE_BY_KEY[p.speciesKey];
   const tip = sp && TRAIT_TIPS.find(x => sp.traits && sp.traits[x.trait] && x.causes.includes(cause.key));
   if (tip) todo.append(h('p', { class: 'hint species-tip', text: tip.text(speciesShort(sp)) }));
   body.append(todo);
+  if (rec) body.append(h('p', { class: 'pad doc-saved', text: 'Saved to ' + p.name + '’s history' }));
+  if (top.why.length) body.append(h('details', { class: 'section doc-why' },
+    h('summary', { text: 'Why we think this' }),
+    h('ul', { class: 'why' }, top.why.map(w => h('li', { text: w.text + '.' })))));
 
   const status = h('p', { class: 'doc-status', role: 'status', 'aria-live': 'polite' });
   if (p) {
@@ -1684,7 +1747,7 @@ function docResult() {
   body.append(h('div', { class: 'pad doc-end' },
     p ? h('a', { class: 'btn primary wide', href: `#/plant/${encodeURIComponent(p.id)}` }, `Back to ${p.name}`) : h('a', { class: 'btn primary wide', href: '#/today' }, 'Done'),
     h('button', { type: 'button', class: 'link-btn', onclick: () => { state.doctor = docFresh(); go('#/doctor'); } }, 'Start a new check-up')));
-  setTimeout(() => announce2(`Most likely: ${cause.title}. ${top.conf}. ${URGENCY_LABEL[urg]}.`), 400);
+  setTimeout(() => announce2(`Suggested cause: ${cause.title}. ${top.conf}. ${URGENCY_LABEL[urg]}.`), 400);
   return wrap;
 
   function tick(key, on) {
