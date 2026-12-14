@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.15.0';
+const APP_VERSION = '1.15.1';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -1239,7 +1239,7 @@ function collectionPrefs() {
 function collectionSheet(title, choices) {
   const sheet = h('dialog', { class: 'collection-sheet', 'aria-label': title },
     h('h2', { text: title, tabindex: '-1', autofocus: true }),
-    choices.map(([text, glyph, run, selected]) => h('button', { type: 'button', class: 'sheet-choice',
+    choices.map(([text, glyph, run, selected]) => h('button', { type: 'button', class: 'sheet-choice' + (glyph === 'trash' ? ' delete-plant' : ''),
       'aria-pressed': selected == null ? null : String(selected),
       onclick: () => { sheet.close(); run(); } },
       icon(glyph), h('span', { text }), selected ? icon('check') : null)),
@@ -1269,6 +1269,34 @@ async function toggleFavorite(p) {
   toast(p.favorite ? 'Added to favorites' : 'Removed from favorites');
 }
 
+async function confirmPlantDeletion(p) {
+  const ok = await ask({
+    title: 'Delete ' + p.name + '?',
+    body: 'This permanently removes the plant, its photos, care history and check-ups. This cannot be undone.',
+    confirmLabel: 'Delete plant', danger: true
+  });
+  if (!ok) return;
+  try { await DB.deletePlantAndPhotos(p.id); }
+  catch { toast('Couldn’t delete ' + p.name + '. Please try again.'); return; }
+  [p.photoId, p.thumbId, ...p.growth.map(g => g.id)].forEach(forgetPhoto);
+  state.plants = state.plants.filter(plant => plant.id !== p.id);
+  profileViews.delete(p.id);
+  if (state.doctor?.plantId === p.id) state.doctor = docFresh();
+  try {
+    if (JSON.parse(localStorage.getItem(PLANT_DRAFT_KEY))?.for === p.id) localStorage.removeItem(PLANT_DRAFT_KEY);
+    if (JSON.parse(localStorage.getItem(DOC_DRAFT))?.plantId === p.id) clearDoctorDraft();
+  } catch { /* Local storage may be unavailable. */ }
+  updateBadge();
+  toast(p.name + ' deleted');
+  if (route().name === 'plants') render(false);
+  else if (route().id === p.id) go('#/plants');
+}
+
+function deletePlantButton(p, cls) {
+  return h('button', { type: 'button', class: cls + ' delete-plant', onclick: () => confirmPlantDeletion(p) },
+    icon('trash'), 'Delete plant');
+}
+
 function plantActions(p) {
   const id = encodeURIComponent(p.id);
   collectionSheet(p.name, [
@@ -1277,7 +1305,8 @@ function plantActions(p) {
     ['Start check-up', 'doctor', () => go('#/doctor/plant/' + id)],
     [hasPhoto(p) ? 'Change photo' : 'Add photo', 'camera', () => { state.focusField = 'photo-select'; go('#/edit/' + id); }],
     ['Edit plant', 'edit', () => go('#/edit/' + id)],
-    [p.favorite ? 'Remove from favorites' : 'Add to favorites', 'heart', () => toggleFavorite(p)]
+    [p.favorite ? 'Remove from favorites' : 'Add to favorites', 'heart', () => toggleFavorite(p)],
+    ['Delete plant', 'trash', () => confirmPlantDeletion(p)]
   ]);
 }
 
@@ -1688,7 +1717,8 @@ function viewPlant(r) {
     });
     if (!initial) {
       scroller.scrollTo(0, prefs.positions[index]);
-      revealContent(panel, { transform: 'translateY(4px)' });
+      // Keep history edit targets stationary while the scroller restores its position.
+      revealContent(panel, index === 2 ? {} : { transform: 'translateY(4px)' });
     }
   }
   ['Overview', 'Care', 'History'].forEach((text, i) => tabs.append(h('button', {
@@ -1710,7 +1740,8 @@ function profileActions(p) {
   const act = (type, label) => h('button', { type: 'button', class: 'action', onclick: () => type === 'note' ? addNote(p) : logAction(p, type) }, icon(type), label);
   const more = h('details', { class: 'profile-more' },
     h('summary', { class: 'action' }, icon('more'), 'More'),
-    h('div', null, act('repot', 'Repot'), h('button', { type: 'button', class: 'action', onclick: () => backdate(p) }, icon('calendar'), 'Different day?')));
+    h('div', null, act('repot', 'Repot'), h('button', { type: 'button', class: 'action', onclick: () => backdate(p) }, icon('calendar'), 'Different day?'),
+      deletePlantButton(p, 'action')));
   const water = h('button', { type: 'button', class: 'btn water primary-action', onclick: () => logAction(p, 'water') }, icon('water'), 'Water');
   return h('div', { class: 'profile-actions pad', role: 'group', 'aria-label': 'Log care' },
     h('div', { class: 'profile-line' }, water, daysUntil(p) <= 0 ? h('button', { type: 'button', class: 'btn secondary', onclick: () => snooze(p) }, 'Still damp') : null),
@@ -2128,12 +2159,7 @@ function viewEdit(r) {
       editing ? null : field('f-last', 'Last watered', lastI),
       field('f-light', 'Light where it lives', lightS), carePet,
       h('details', { class: 'add-options' }, h('summary', { text: 'Notes' }), field('f-notes', 'Plant notes', notesI)),
-      h('button', { type: 'submit', class: 'btn primary wide' }, editing ? 'Save changes' : 'Add to my windowsill'),
-      editing ? h('button', { type: 'button', class: 'btn danger-outline wide', onclick: async () => {
-          if (!(await ask({ title: `Delete ${editing.name}?`, body: 'Its care history and photos will be deleted too. This cannot be undone.', confirmLabel: 'Delete plant', danger: true }))) return;
-          await DB.deletePlantAndPhotos(editing.id); [editing.photoId, editing.thumbId, ...editing.growth.map(g => g.id)].forEach(forgetPhoto); state.plants = state.plants.filter(x => x !== editing); clearPlantDraft(); updateBadge();
-          toast(`${editing.name} deleted`); go('#/plants');
-        } }, icon('trash'), 'Delete plant') : null)
+      h('button', { type: 'submit', class: 'btn primary wide' }, editing ? 'Save changes' : 'Add to my windowsill'))
   ];
   const controls = ['Identify', 'Customize', 'Care'].map((label, index) => h('button', {
     type: 'button', class: 'add-step', onclick: () => showStage(index)
@@ -2166,7 +2192,8 @@ function viewEdit(r) {
       h('button', { type: 'button', class: 'link-btn', onclick: close }, 'Cancel'),
       h('h1', { text: editing ? 'Edit plant' : 'Add plant' }),
       h('button', { type: 'submit', class: 'btn primary small' }, 'Save')),
-    h('div', { class: 'sheet-body add-flow' }, h('nav', { class: 'add-progress', 'aria-label': 'Add plant steps' }, controls), stages));
+    h('div', { class: 'sheet-body add-flow' }, h('nav', { class: 'add-progress', 'aria-label': 'Add plant steps' }, controls), stages,
+      editing ? deletePlantButton(editing, 'btn danger-outline wide') : null));
   const focus = state.focusField;
   const initial = focus === 'f-species' ? 0 : focus === 'f-name' || focus === 'photo-select' ? 1 : draft.stage ?? (editing ? 1 : 0);
   if (focus === 'f-species') { spPicker.hidden = false; chooseSpecies.hidden = true; }

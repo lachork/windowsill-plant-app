@@ -125,3 +125,50 @@ test('grid loads full photos lazily and list uses the smaller thumbnail @webkit'
   await expect.poll(() => photo.evaluate(img => img.naturalWidth)).toBe(160);
   expect(errors).toEqual([]);
 });
+
+test('Delete plant asks first, handles write errors and removes only the selected plant @webkit', async ({ page }) => {
+  await start(page);
+  await seed(page, [{ name: 'Pip' }, { name: 'Fern' }]);
+  const open = async () => {
+    await button(page, 'Actions for Pip');
+    await choose(page, 'Delete plant');
+    await expect(page.locator('#dialog')).toContainText('Delete Pip?');
+  };
+  const confirm = () => page.locator('#dialog').getByRole('button', { name: 'Delete plant' }).click();
+  await open();
+  await page.locator('#dialog').getByText('Cancel').click();
+  await expect(page.locator('.card')).toHaveCount(2);
+  await page.evaluate(() => { window.deleteOriginal = DB.deletePlantAndPhotos; DB.deletePlantAndPhotos = async () => { throw new Error('write failed'); }; });
+  await open();
+  await confirm();
+  await expect(page.locator('#toast')).toContainText('Couldn’t delete Pip');
+  await expect(page.locator('.card')).toHaveCount(2);
+  await page.evaluate(() => { DB.deletePlantAndPhotos = window.deleteOriginal; });
+  await open();
+  await confirm();
+  await expect(page.locator('.card-name')).toHaveText(['Fern']);
+  await page.reload();
+  await expect(page.locator('.card-name')).toHaveText(['Fern']);
+});
+
+test('profile and all edit steps expose the same confirmed deletion @webkit', async ({ page }) => {
+  await start(page);
+  await seed(page, [{ name: 'Pip' }]);
+  await page.click('.card');
+  await page.click('.detail-bar a:last-child');
+  for (const step of ['Customize', 'Identify', 'Care']) {
+    await button(page, step);
+    await expect(page.locator('.delete-plant')).toBeVisible();
+  }
+  await page.click('.delete-plant');
+  await expect(page.locator('#dialog')).toContainText('Delete Pip?');
+  await page.locator('#dialog').getByText('Cancel').click();
+  await page.click('.sheet-head .link-btn');
+  await page.click('.profile-more summary');
+  const firstRow = await page.locator('.profile-tools > .action').first().boundingBox();
+  const secondRow = await page.locator('.profile-more .delete-plant').boundingBox();
+  expect(secondRow.y).toBeGreaterThan(firstRow.y + firstRow.height);
+  await page.click('.profile-more .delete-plant');
+  await page.locator('#dialog').getByRole('button', { name: 'Delete plant' }).click();
+  await expect(page.locator('.collection-welcome')).toBeVisible();
+});

@@ -1144,14 +1144,16 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .profile-line .primary-action { flex: 1; min-width: 0; background: #1965c5; }
 .profile-line .secondary { min-height: 46px; }
 .profile-line h2 { margin: 0; }
-.profile-tools { position: relative; margin-top: 9px; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; }
+.profile-tools { align-items: start; position: relative; margin-top: 9px; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; }
 .profile-tools .action { min-height: 60px; font-size: .83rem; padding: 5px 1px; }
 .profile-tools .action .ico { width: 21px; height: 21px; }
 .profile-tools input:focus-visible + label { outline: 3px solid var(--blue); }
 .profile-more summary::-webkit-details-marker { display: none; }
 .profile-more[open] summary { background: var(--green-soft); }
 .profile-more[open] { padding-bottom: 68px; }
-.profile-more > div { position: absolute; inset: auto 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.profile-more > div { position: absolute; inset: auto 0 0; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+.sheet-choice.delete-plant { margin-top: 6px; border-top: 1px solid var(--line); }
+.sheet-choice.delete-plant, .sheet-choice.delete-plant .ico, .profile-tools .delete-plant { color: var(--danger); }
 .profile-doctor { margin: 16px 16px 0; border-radius: 20px; padding: 12px 14px; background: var(--green-soft); }
 .profile-doctor p { margin: 5px 0; }
 .plan-card { padding: 10px 12px; border-radius: 14px; background: var(--card); margin-top: 10px; }
