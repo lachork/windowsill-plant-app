@@ -227,3 +227,30 @@ test('A23 removing the example plants also removes their photos', async ({ page,
   await page.click('text=/Remove 4 example plants/');
   await expect.poll(() => page.evaluate(() => DB.run('photos', 'readonly', s => s.count()))).toBe(0);
 });
+
+// iOS Home Screen cold launch sometimes lays the page out ~50px short of the screen (status-bar height), so the tab
+// bar floated above a blank band (Bri's screenshot, 1.7.3). Simulated: the screen is 50px taller than the layout.
+test('A25 iOS Home Screen app: bottom bars sit on the real bottom of the screen even when iOS lays out short', async ({ page, errors }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'standalone', { get: () => true });
+    window.__short = 50; const real = Object.getOwnPropertyDescriptor(Screen.prototype, 'height').get;
+    Object.defineProperty(Screen.prototype, 'height', { get() { return innerHeight + window.__short; } });
+  });
+  await boot(page, { time: '2027-06-10T09:00' });
+  await seed(page, [{ name: 'Fern', acquiredDate: '2027-06-01' }]);
+  const bars = () => page.evaluate(() => ({ gap: getComputedStyle(document.documentElement).getPropertyValue('--ios-gap').trim(),
+    tab: Math.round(document.querySelector('.tabbar').getBoundingClientRect().bottom - innerHeight) }));
+  await expect.poll(bars).toEqual({ gap: '50px', tab: 50 });          // pushed down onto the screen's real bottom
+  await page.evaluate(() => { location.hash = '#/plants'; });
+  const fab = await page.evaluate(() => Math.round(document.querySelector('.tabbar').getBoundingClientRect().top - document.querySelector('.fab').getBoundingClientRect().bottom));
+  expect(Math.abs(fab - 16)).toBeLessThanOrEqual(1);                   // the Add button moved with it (16px above the bar)
+  await page.evaluate(() => { window.__short = 0; dispatchEvent(new Event('resize')); });  // iOS fixes its layout
+  await expect.poll(bars).toEqual({ gap: '0px', tab: 0 });
+});
+
+test('A25b no correction in Safari, on Android or when the layout is right', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => ({ gap: getComputedStyle(document.documentElement).getPropertyValue('--ios-gap').trim(), tab: Math.round(document.querySelector('.tabbar').getBoundingClientRect().bottom - innerHeight) })))
+    .toEqual({ gap: '', tab: 0 });
+});

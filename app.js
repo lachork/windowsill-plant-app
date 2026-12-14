@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.7.3';
+const APP_VERSION = '1.7.4';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -740,6 +740,35 @@ const ua = navigator.userAgent;
 const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isAndroid = /android/i.test(ua);
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+/* iOS Home Screen app: on a cold launch iOS sometimes lays the page out as if the status bar took up room, so
+ * everything pinned to the bottom (tab bar, Add button, banner, toasts) floats ~50px up over a blank band until
+ * iOS lays it out again. A zero-height probe pinned to bottom:0 shows where "the bottom" really is; the gap to the
+ * screen's bottom goes into --ios-gap, which every bottom-pinned rule subtracts. 0 everywhere else. */
+let gapProbe = null;
+function fixIOSGap() {
+  if (!isIOS || !navigator.standalone || /ipad/i.test(ua) || navigator.maxTouchPoints > 1 && navigator.platform === 'MacIntel') return;
+  if (!gapProbe) {
+    gapProbe = document.createElement('div');
+    gapProbe.setAttribute('aria-hidden', 'true');
+    gapProbe.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:0;visibility:hidden;pointer-events:none';
+    document.body.append(gapProbe);
+  }
+  const portrait = innerHeight >= innerWidth;
+  const screenH = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+  let gap = Math.round(screenH - gapProbe.getBoundingClientRect().top);
+  if (!(gap >= 2 && gap <= 90)) gap = 0;
+  const px = gap + 'px';
+  if (document.documentElement.style.getPropertyValue('--ios-gap') !== px) document.documentElement.style.setProperty('--ios-gap', px);
+}
+function watchIOSGap() {
+  fixIOSGap();
+  let queued = false; const later = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; fixIOSGap(); }); } };
+  ['resize', 'orientationchange', 'pageshow', 'scroll', 'focusout'].forEach(ev => addEventListener(ev, later, { passive: true }));
+  if (window.visualViewport) visualViewport.addEventListener('resize', later);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') later(); });
+  [100, 400, 1000, 2500, 5000].forEach(ms => setTimeout(later, ms));
+}
 /* On iPhone, Safari and the Home Screen app have SEPARATE storage, and Safari may wipe it after ~7 days unused. */
 const safariMode = () => isIOS && !isStandalone();
 function installBanner() {
@@ -1741,6 +1770,7 @@ function scheduleMidnight() { // re-render at the next local midnight while the 
 }
 
 async function init() {
+  watchIOSGap();
   runIntro();
   registerSW(); // first, so an update that activates during start-up is never missed
   const skip = document.querySelector('a.skip-link[href="#main"]'); // the hash router would treat "#main" as a route

@@ -363,9 +363,9 @@ function showSheet({ loading, matches, note }) {
   E.sheet.replaceChildren(...kids);
   E.sheet.setAttribute('aria-hidden', 'false'); E.sheet.scrollTop = 0;
   document.body.classList.add('sheet-open');
-  requestAnimationFrame(() => { E.sheet.classList.add('open'); E.backdrop.classList.add('open'); });
   const f = E.sheet.querySelector('.match') || E.sheet.querySelector('.btn-col .btn') || E.sheet.querySelector('.sheet-close');
-  if (f) f.focus({ preventScroll: true });
+  // focus only once the sheet is visible: focusing inside a hidden (not yet .open) sheet is silently ignored
+  requestAnimationFrame(() => { E.sheet.classList.add('open'); E.backdrop.classList.add('open'); if (f && f.isConnected) f.focus({ preventScroll: true }); });
 }
 async function addFromScan(m) {
   const t = todayKey(), sp = m && m.care ? m.care.sp : null;

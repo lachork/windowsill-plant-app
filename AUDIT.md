@@ -1,4 +1,4 @@
-# Windowsill release audit (v1.7.2 → 1.7.3)
+# Windowsill release audit (v1.7.2 → 1.7.3, follow-up 1.7.4)
 
 2026-12-13. Severity: **Critical** (data loss or app unusable), **High** (wrong care info or a core flow broken for a
 realistic case), **Medium** (wrong/ugly in an edge case, a11y failure), **Low** (cosmetic, very unlikely).
@@ -35,6 +35,8 @@ tagged `@webkit`). The same suite run against the 1.7.2 files: **35 failing test
 | A22 | Low | Update | An update that became ready during a backup import could reload the page mid-import. | lifecycle "update ready while … an import runs" | fixed |
 | A23 | Low | Storage | "Remove example plants" left their photos in storage (wasted space, never shown). | audit A23 | fixed |
 | A24 | Medium | Scanner | Retake/leaving during "Identifying…" left the Pl@ntNet request running (its answer could pop up later); match tags under 4.5:1 in dark mode; the "Choose a photo" picker showed no keyboard focus. | scanner "Retake cancels…" | fixed |
+| A25 | High | Layout (iPhone) | **1.7.4, found on Bri's phone:** on a cold launch of the Home Screen app, iOS sometimes lays the page out about a status bar's height short, so the tab bar floated above a blank band. Now a zero-height probe pinned to the bottom measures the real gap to the screen's bottom and `--ios-gap` moves every bottom-pinned element down by it (0 everywhere else; follows iOS when it corrects itself). Emulation can't reproduce iOS itself, so the test simulates a screen 50px taller than the layout. | audit A25, A25b | fixed (confirm on the phone) |
+| A26 | Low | Scanner a11y | When the results sheet opened straight away (offline note, a fast answer), focus was moved into it one frame before it became visible, so the browser ignored it and Escape did nothing. Found as a flaky test (fails about half the time on 1.7.3). | scanner "Pl@ntNet answers…" (repeat-each 6) | fixed |
 | P1 | High | Perf | 100+ plants: cold start 2.6s, Water all 1.75s, every Today render 0.7s+ with 4× CPU. Causes: icon SVG parsed from text on every render (hundreds per screen), date validation building a Date per log entry (normalize 200 plants = 0.6s), off-screen rows laid out. Fixed: icons parsed once and cloned, string-only date check, `content-visibility: auto` on long lists. | perf table below | fixed |
 
 Every fix is the smallest change that makes its test pass; no UI was redesigned and no feature was added.
