@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -1436,17 +1436,25 @@ function guessHemisphere() {
     return south.some(z => tz.startsWith(z)) ? 'south' : 'north';
   } catch (e) { return 'north'; }
 }
-/* Launch intro. Phases 1–3 (pot drop, leaves, water) are CSS keyframes on the static #intro markup in
- * index.html, so they run from first paint. This drives phase 4 (900–1200ms): the overlay morphs into the
- * real Today band (shared-element feel), or simply fades on other routes. Phase 4 = 1700–2200ms. Transform + opacity only.
- * Never blocks: the app renders underneath straight away; tap/any key skips; removed from the DOM when done. */
+/* Launch intro ("Morning on the windowsill"). The CSS keyframes on the static #intro markup (index.html, made by
+ * tools/make_intro.py) run from first paint; the inline script there picks full (first launch of the local day)
+ * or quick. This only drives the end: the overlay morphs into the real Today band (full 1900–2400ms, quick
+ * 450–950ms), or fades out on other routes / with no plants. Transform + opacity only. Never blocks: the app
+ * renders underneath straight away; tap/any key skips; removed from the DOM when done. */
+const INTRO_MORPH_AT = { full: 1900, quick: 450 }, INTRO_D = 500, INTRO_EASE = 'cubic-bezier(.65, 0, .35, 1)';
+function introTargets(band) { // up to 3 on-screen shelf pots, non-overdue first, returned left to right
+  const all = [...band.querySelectorAll('.shelf-pot')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.left >= -0.5 && r.right <= innerWidth + 0.5; });
+  const pick = [...all.filter(el => !el.classList.contains('late')), ...all.filter(el => el.classList.contains('late'))].slice(0, 3);
+  return pick.sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left).map(el => el.querySelector('.potwrap'));
+}
 function runIntro() {
   const ov = document.getElementById('intro');
   if (!ov) return;
+  const quick = ov.classList.contains('quick');
   const anims = [];
-  let done = false, timer = null;
+  let done = false, timer = null, fontTimer = null;
   const finish = () => {
-    if (done) return; done = true; clearTimeout(timer);
+    if (done) return; done = true; clearTimeout(timer); clearTimeout(fontTimer);
     anims.forEach(a => { try { a.cancel(); } catch (e) { /* ignore */ } });
     ov.remove();
     document.removeEventListener('keydown', finish, true);
@@ -1454,43 +1462,60 @@ function runIntro() {
   };
   ov.addEventListener('click', finish);            // click (not pointerdown) so the tap can't fall through to a button
   document.addEventListener('keydown', finish, true);
-  if (!ov.animate) { timer = setTimeout(finish, 900); return; }
+  if (!ov.animate) { timer = setTimeout(finish, quick ? 500 : 1200); return; }
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const a = ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-out', fill: 'forwards' });
+    const a = ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, easing: 'ease-out', fill: 'forwards' });
     anims.push(a); a.onfinish = finish; return;
   }
-  const D = 500, ease = 'cubic-bezier(.4, 0, .2, 1)';
-  const fadeOut = () => { const a = ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: D, easing: 'ease-out', fill: 'forwards' }); anims.push(a); a.onfinish = finish; };
+  const opt = { duration: INTRO_D, easing: INTRO_EASE, fill: 'forwards' };
+  const fadeOut = () => { const a = ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: INTRO_D, easing: 'ease-out', fill: 'forwards' }); anims.push(a); a.onfinish = finish; };
+  let t0 = null;
+  const elapsed = () => (t0 == null ? 0 : document.timeline.currentTime - t0);
   const morph = () => {
     if (done) return;
-    const band = route().name === 'today' ? document.querySelector('.sill') : null;
-    const onScreen = el => { const b = el.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; };
-    const fresh = band && band.querySelector('.shelf-pot:not(.late) .potwrap');
-    const target = band && (fresh && onScreen(fresh) ? fresh : band.querySelector('.shelf-pot .potwrap'));
+    const onToday = route().name === 'today';
+    const band = onToday ? document.querySelector('.sill') : null;
+    if (onToday && !state.renderedDay && elapsed() < 2600) { timer = setTimeout(morph, 50); return; } // app still loading
     const realLedge = band && band.querySelector('.ledge');
-    if (!band || !target || !realLedge) { fadeOut(); return; }
+    const targets = band && realLedge ? introTargets(band) : [];
+    if (!targets.length) { fadeOut(); return; }
     const W = innerWidth, H = innerHeight, br = band.getBoundingClientRect();
-    const bg = ov.querySelector('.intro-bg'), ledge = ov.querySelector('.intro-ledge'), fly = ov.querySelector('.intro-fly');
+    const bg = ov.querySelector('.intro-bg'), ledge = ov.querySelector('.intro-ledge');
+    const pots = [ov.querySelector('.ip-l'), ov.querySelector('.ip-c'), ov.querySelector('.ip-r')];
+    const fliers = targets.length === 1 ? [pots[1]] : targets.length === 2 ? [pots[0], pots[2]] : pots;
     const lr = ledge.getBoundingClientRect(), rl = realLedge.getBoundingClientRect();
-    const pr = fly.getBoundingClientRect(), tr = target.getBoundingClientRect();
-    const opt = { duration: D, easing: ease, fill: 'forwards' };
     const bgA = bg.animate([{ transform: 'none', opacity: 1 }, { opacity: 1, offset: 0.75 },
       { transform: `translate(${br.left}px, ${br.top}px) scale(${br.width / W}, ${br.height / H})`, opacity: 0 }], opt);
     anims.push(bgA,
       // The ledge fades out before it can separate from the shrinking green (no stray bar under the band).
       ledge.animate([{ transform: 'none', opacity: 1 }, { opacity: 0, offset: 0.3 }, { transform: `translateY(${rl.top - lr.top}px)`, opacity: 0 }], opt),
-      fly.animate([{ transform: 'none', opacity: 1 }, { opacity: 1, offset: 0.6 },
+      ov.querySelector('.intro-sun').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, easing: 'ease-out', fill: 'forwards' }));
+    const word = ov.querySelector('.intro-word');
+    if (word) anims.push(word.animate([{ opacity: getComputedStyle(word.firstElementChild).opacity }, { opacity: 0 }], { duration: 200, easing: 'ease-out', fill: 'forwards' }));
+    const brk = ov.querySelector('.ibr');
+    if (brk) anims.push(brk.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-out', fill: 'forwards' }));
+    pots.forEach(el => {
+      const i = fliers.indexOf(el);
+      if (i < 0) { anims.push(el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: 'ease-out', fill: 'forwards' })); return; }
+      const pr = el.getBoundingClientRect(), tr = targets[i].getBoundingClientRect();
+      anims.push(el.animate([{ transform: 'none', opacity: 1 }, { opacity: 1, offset: 0.6 },
         { transform: `translate(${tr.left + tr.width / 2 - (pr.left + pr.width / 2)}px, ${tr.top + tr.height / 2 - (pr.top + pr.height / 2)}px) scale(${tr.width / pr.width})`, opacity: 0 }], opt));
-    for (const el of [$('#main'), $('.tabbar')]) anims.push(el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: D, easing: 'ease-out' }));
+    });
+    for (const el of [$('#main'), $('.tabbar')]) anims.push(el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: INTRO_D, easing: 'ease-out' }));
     bgA.onfinish = finish;
   };
-  // Anchor phase 4 to the CSS timeline (first paint), not to navigation start.
-  const potAnim = ov.querySelector('.intro-pot').getAnimations ? ov.querySelector('.intro-pot').getAnimations()[0] : null;
+  // Anchor to the CSS timeline (first paint), not to navigation start.
+  const sunAnim = ov.querySelector('.intro-sun').getAnimations ? ov.querySelector('.intro-sun').getAnimations()[0] : null;
   const schedule = () => {
-    const elapsed = potAnim && potAnim.startTime != null ? document.timeline.currentTime - potAnim.startTime : 0;
-    timer = setTimeout(morph, Math.max(0, 1700 - elapsed));
+    t0 = sunAnim && sunAnim.startTime != null ? sunAnim.startTime : document.timeline.currentTime;
+    timer = setTimeout(morph, Math.max(0, (quick ? INTRO_MORPH_AT.quick : INTRO_MORPH_AT.full) - elapsed()));
+    // The wordmark is skipped rather than flashing a fallback font.
+    if (!quick) fontTimer = setTimeout(() => {
+      const w = ov.querySelector('.intro-word');
+      if (w && document.fonts && !document.fonts.check("700 34px 'Outfit'")) w.remove();
+    }, Math.max(0, 1450 - elapsed()));
   };
-  if (potAnim) potAnim.ready.then(schedule, schedule); else schedule();
+  if (sunAnim) sunAnim.ready.then(schedule, schedule); else schedule();
 }
 
 function refreshIfNewDay() {
