@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.7.2';
+const APP_VERSION = '1.7.3';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -25,7 +25,12 @@ function diffDays(a, b) { // b minus a, in whole days
   const A = parseKey(a), B = parseKey(b);
   return Math.round((Date.UTC(B.getFullYear(), B.getMonth(), B.getDate()) - Date.UTC(A.getFullYear(), A.getMonth(), A.getDate())) / 86400000);
 }
-const isKey = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && toKey(parseKey(s)) === s;
+const DIM = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const isKey = s => { // a real calendar date "YYYY-MM-DD" (no Date object: this runs for every log entry on start-up)
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const y = +s.slice(0, 4), m = +s.slice(5, 7), d = +s.slice(8, 10);
+  return y >= 1000 && m >= 1 && m <= 12 && d >= 1 && d <= (m === 2 && y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0) ? 29 : DIM[m - 1]);
+};
 const fmt = (key, o = { month: 'short', day: 'numeric' }) => parseKey(key).toLocaleDateString(undefined, o);
 const fmtLong = key => fmt(key, { weekday: 'long', month: 'short', day: 'numeric' });
 
@@ -79,7 +84,13 @@ const ICONS = {
   heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/>',
   calendar: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>'
 };
+const iconCache = new Map(); // icons repeat on every row: parse each once, clone after (measured 2.5x faster)
 function icon(name, cls = 'ico') {
+  const k = name + '|' + cls; let el = iconCache.get(k);
+  if (!el) { el = iconSVG(name, cls); iconCache.set(k, el); }
+  return el.cloneNode(true);
+}
+function iconSVG(name, cls) {
   return trustedSVG(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name]}</svg>`, cls);
 }
 
@@ -107,8 +118,27 @@ const DB = {
     return new Promise((res, rej) => {
       const t = this.db.transaction(store, mode);
       const r = fn(t.objectStore(store));
-      t.oncomplete = () => res(r && 'result' in r ? r.result : undefined);
-      t.onerror = t.onabort = () => rej(t.error);
+      t.oncomplete = () => { res(r && 'result' in r ? r.result : undefined); if (mode === 'readwrite') announce(); };
+      t.onerror = t.onabort = () => rej(t.error || new DOMException('Could not save', 'AbortError'));
+    });
+  },
+  getPlant(id) { return this.run('plants', 'readonly', (s, m) => s ? s.get(id) : m.get(id)); },
+  // Several plants in ONE transaction: all saved or none (Water all, examples).
+  putPlants(list) {
+    if (this.mem) { list.forEach(p => this.mem.plants.set(p.id, p)); return Promise.resolve(); }
+    return new Promise((res, rej) => {
+      const t = this.db.transaction('plants', 'readwrite'), st = t.objectStore('plants');
+      list.forEach(p => st.put(p));
+      t.oncomplete = () => { res(); announce(); }; t.onerror = t.onabort = () => rej(t.error || new DOMException('Could not save', 'AbortError'));
+    });
+  },
+  // Backup import: clear + write everything in ONE transaction, so a failure (phone full) changes nothing.
+  replaceAll(plants, recs) {
+    if (this.mem) { this.mem.plants.clear(); this.mem.photos.clear(); recs.forEach(x => this.mem.photos.set(x.id, x)); plants.forEach(p => this.mem.plants.set(p.id, p)); return Promise.resolve(); }
+    return new Promise((res, rej) => {
+      const t = this.db.transaction(['plants', 'photos'], 'readwrite'), ps = t.objectStore('plants'), ph = t.objectStore('photos');
+      ps.clear(); ph.clear(); recs.forEach(x => ph.put(x)); plants.forEach(p => ps.put(p));
+      t.oncomplete = () => { res(); announce(); }; t.onerror = t.onabort = () => rej(t.error || new DOMException('Could not save', 'AbortError'));
     });
   },
   allPlants() { return this.run('plants', 'readonly', (s, m) => s ? s.getAll() : [...m.values()]); },
@@ -125,7 +155,7 @@ const DB = {
     return new Promise((res, rej) => {
       const t = this.db.transaction(['plants', 'photos'], 'readwrite'), ph = t.objectStore('photos');
       recs.forEach(x => ph.put(x)); delIds.forEach(id => ph.delete(id)); t.objectStore('plants').put(p);
-      t.oncomplete = () => res(); t.onerror = t.onabort = () => rej(t.error);
+      t.oncomplete = () => { res(); announce(); }; t.onerror = t.onabort = () => rej(t.error || new DOMException('Could not save', 'AbortError'));
     });
   },
   deletePlantAndPhotos(id) {
@@ -134,7 +164,7 @@ const DB = {
       const t = this.db.transaction(['plants', 'photos'], 'readwrite'), ph = t.objectStore('photos');
       ph.index('plantId').openKeyCursor(IDBKeyRange.only(id)).onsuccess = e => { const c = e.target.result; if (c) { ph.delete(c.primaryKey); c.continue(); } };
       t.objectStore('plants').delete(id);
-      t.oncomplete = () => res(); t.onerror = t.onabort = () => rej(t.error);
+      t.oncomplete = () => { res(); announce(); }; t.onerror = t.onabort = () => rej(t.error || new DOMException('Could not save', 'AbortError'));
     });
   }
 };
@@ -246,9 +276,12 @@ function isWinterOn(key) { // is winter pace active on this date?
 }
 const winterActive = () => isWinterOn(todayKey());
 function growingSeason() { const m = new Date().getMonth() + 1; return state.settings.hemisphere === 'south' ? (m >= 9 || m <= 3) : (m >= 3 && m <= 9); }
-function interval(p) { const n = Math.max(1, Math.round(Number(p.waterEveryDays) || 7)); return winterActive() ? Math.round(n * 1.3) : n; }
+const baseInterval = p => Math.max(1, Math.round(Number(p.waterEveryDays) || 7));
+// Winter pace follows the day the plant was last watered, so due dates don't jump on Mar 1 / Nov 1.
+function intervalOn(p, key) { const n = baseInterval(p); return isWinterOn(key) ? Math.round(n * 1.3) : n; }
+function interval(p) { return intervalOn(p, todayKey()); }
 function lastOf(p, type) { let best = null; for (const e of p.log) if (e.type === type && (!best || e.date > best)) best = e.date; return best; }
-function nextWater(p) { return addDays(lastOf(p, 'water') || p.acquiredDate || todayKey(), interval(p)); }
+function nextWater(p) { const b = lastOf(p, 'water') || p.acquiredDate || todayKey(); return addDays(b, intervalOn(p, b)); }
 /* "Still damp" snooze pushes the due date to snoozeUntil; watering clears it. */
 function dueDate(p) { const n = nextWater(p); return p.snoozeUntil && p.snoozeUntil > n ? p.snoozeUntil : n; }
 const isSnoozed = p => !!p.snoozeUntil && p.snoozeUntil > todayKey() && dueDate(p) === p.snoozeUntil;
@@ -266,7 +299,7 @@ function nextFeed(p) {
 function feedDays(p) { const n = nextFeed(p); return n ? diffDays(todayKey(), n) : null; }
 function moisture(p) {
   const last = lastOf(p, 'water'); if (!last) return 0;
-  return Math.max(0, Math.min(1, 1 - diffDays(last, todayKey()) / interval(p)));
+  return Math.max(0, Math.min(1, 1 - diffDays(last, todayKey()) / intervalOn(p, last)));
 }
 /* Smart schedule: suggest a new base interval from the real watering rhythm, or null. */
 function scheduleSuggestion(p) {
@@ -365,6 +398,25 @@ function runGaugeAnimations() {
 
 /* ---------------- Persistence helpers ---------------- */
 async function savePlant(p) { await DB.putPlant(p); }
+/* Writes can fail (phone storage full, iOS dropping the database connection). Callers roll back what they
+ * changed in memory and tell her, so the screen never shows something that wasn't saved. */
+function saveFailed(e) { console.warn('Windowsill: save failed', e); toast('Couldn’t save. Your phone may be out of space. Free some up, then try again.'); }
+const inFlight = new Set(); // "plantId:action" while its write is running: a double tap does nothing
+/* Two open copies (browser tab + installed app on Android/desktop) share the database: after a write, the
+ * others reload their plants so they never save an old copy over a newer one. */
+const sync = { ch: null, pending: false };
+try { sync.ch = new BroadcastChannel('windowsill'); sync.ch.onmessage = () => reloadFromDB(); } catch (e) { /* not supported */ }
+function announce() { try { if (sync.ch) sync.ch.postMessage('changed'); } catch (e) { /* closed */ } }
+async function reloadFromDB() {
+  if (isBusy() || state.importing) { sync.pending = true; return; }
+  sync.pending = false;
+  try {
+    state.plants = (await DB.allPlants()).map(normalizePlant);
+    const s = await DB.getMeta('settings'); if (s) Object.assign(state.settings, s);
+    for (const k of Object.keys(state.meta)) state.meta[k] = (await DB.getMeta(k)) ?? null;
+  } catch (e) { return; }
+  hideToast(); render(false); updateBadge(); // an Undo from before would act on an old copy
+}
 /* ---------- Personal touches: the app is made for one person ---------- */
 const OWNER = 'Bri';
 const BIRTHDAY = { month: 8, day: 31 };            // August 31
@@ -375,16 +427,17 @@ function greeting(d = new Date()) { // shown instead of "Today" at the top of th
   const hr = d.getHours(), g = hr >= 5 && hr < 12 ? 'Good morning' : hr >= 12 && hr < 17 ? 'Good afternoon' : 'Good evening';
   return `${g}, ${OWNER}!`;
 }
+const isLeap = y => y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+function annivDay(acq, y) { const [, m, d] = acq.split('-').map(Number); return m === 2 && d === 29 && !isLeap(y) ? [2, 28] : [m, d]; } // Feb 29 plants: Feb 28 in other years
 function yearsTogether(p, t = todayKey()) { // whole years since the plant arrived (0 if under a year)
-  if (p.sample || !isKey(p.acquiredDate)) return 0;
-  const [y, m, d] = t.split('-').map(Number), [py, pm, pd] = p.acquiredDate.split('-').map(Number);
-  return y - py - ((m < pm || (m === pm && d < pd)) ? 1 : 0);
+  if (p.sample || !isKey(p.acquiredDate) || p.acquiredDate >= t) return 0;
+  const [y, m, d] = t.split('-').map(Number), py = Number(p.acquiredDate.slice(0, 4)), [am, ad] = annivDay(p.acquiredDate, y);
+  return y - py - ((m < am || (m === am && d < ad)) ? 1 : 0);
 }
-function isAnniversary(p, t = todayKey()) { // Feb 29 plants celebrate on Feb 28 in other years
+function isAnniversary(p, t = todayKey()) {
   if (p.sample || !isKey(p.acquiredDate) || p.acquiredDate >= t) return false;
-  const [y, m, d] = t.split('-').map(Number), [, pm, pd] = p.acquiredDate.split('-').map(Number);
-  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
-  return (pm === m && pd === d) || (!leap && pm === 2 && pd === 29 && m === 2 && d === 28);
+  const [y, m, d] = t.split('-').map(Number), [am, ad] = annivDay(p.acquiredDate, y);
+  return m === am && d === ad;
 }
 const DAY_LINES = [
   'Sunday: a good day to check the soil.',
@@ -487,37 +540,50 @@ function ask(opts) {
 
 /* ---------------- Actions ---------------- */
 async function logAction(p, type, text, date) {
-  const before = moisture(p), prevSnooze = p.snoozeUntil;
-  const entry = { type, date: date || todayKey() };
-  if (text) entry.text = text;
-  p.log.push(entry);
-  if (type === 'water') p.snoozeUntil = null;
-  await savePlant(p);
-  if (type === 'water') state.animate = new Map([[p.id, before]]);
-  render(false);
-  updateBadge();
-  const when = entry.date === todayKey() ? '' : ` on ${fmt(entry.date)}`;
-  const msg = type === 'note' ? `Note added to ${p.name}${when}` : `${LOG_LABEL[type]} ${p.name}${when}`;
-  toast(msg, { label: 'Undo', fn: async () => {
-    const i = p.log.indexOf(entry); if (i >= 0) p.log.splice(i, 1);
-    if (type === 'water') p.snoozeUntil = prevSnooze;
-    await savePlant(p); render(false); updateBadge(); toast('Undone');
-  } });
+  const key = p.id + ':' + type; if (inFlight.has(key)) return;
+  inFlight.add(key);
+  try {
+    const before = moisture(p), prevSnooze = p.snoozeUntil, prevLast = lastOf(p, 'water');
+    const entry = { type, date: date || todayKey() };
+    if (text) entry.text = text;
+    p.log.push(entry);
+    if (type === 'water' && (!prevLast || entry.date >= prevLast)) p.snoozeUntil = null; // an older, backdated watering keeps "Still damp"
+    try { await savePlant(p); }
+    catch (e) { const i = p.log.indexOf(entry); if (i >= 0) p.log.splice(i, 1); p.snoozeUntil = prevSnooze; render(false); saveFailed(e); return; }
+    if (type === 'water') state.animate = new Map([[p.id, before]]);
+    render(false);
+    updateBadge();
+    const when = entry.date === todayKey() ? '' : ` on ${fmt(entry.date)}`;
+    const msg = type === 'note' ? `Note added to ${p.name}${when}` : `${LOG_LABEL[type]} ${p.name}${when}`;
+    toast(msg, { label: 'Undo', fn: async () => {
+      const i = p.log.indexOf(entry); if (i < 0) return;
+      const nowSnooze = p.snoozeUntil;
+      p.log.splice(i, 1); if (type === 'water') p.snoozeUntil = prevSnooze;
+      try { await savePlant(p); } catch (e) { p.log.push(entry); p.snoozeUntil = nowSnooze; render(false); saveFailed(e); return; }
+      render(false); updateBadge(); toast('Undone');
+    } });
+  } finally { inFlight.delete(key); }
 }
 async function waterAll(plants) {
-  const t = todayKey(), anim = new Map(), undo = [];
-  for (const p of plants) {
-    anim.set(p.id, moisture(p));
-    const entry = { type: 'water', date: t };
-    undo.push({ p, entry, snooze: p.snoozeUntil });
-    p.log.push(entry); p.snoozeUntil = null;
-    await savePlant(p);
-  }
-  state.animate = anim; render(false); updateBadge();
-  toast(`Watered ${plural(plants.length, 'plant')}`, { label: 'Undo', fn: async () => {
-    for (const u of undo) { const i = u.p.log.indexOf(u.entry); if (i >= 0) u.p.log.splice(i, 1); u.p.snoozeUntil = u.snooze; await savePlant(u.p); }
-    render(false); updateBadge(); toast('Undone');
-  } });
+  if (inFlight.has('water-all')) return;
+  inFlight.add('water-all');
+  try {
+    const t = todayKey(), anim = new Map(), undo = [];
+    for (const p of plants) {
+      anim.set(p.id, moisture(p));
+      const entry = { type: 'water', date: t };
+      undo.push({ p, entry, snooze: p.snoozeUntil });
+      p.log.push(entry); p.snoozeUntil = null;
+    }
+    const revert = () => { for (const u of undo) { const i = u.p.log.indexOf(u.entry); if (i >= 0) u.p.log.splice(i, 1); u.p.snoozeUntil = u.snooze; } };
+    try { await DB.putPlants(plants); } catch (e) { revert(); render(false); saveFailed(e); return; } // one transaction: all or none
+    state.animate = anim; render(false); updateBadge();
+    toast(`Watered ${plural(plants.length, 'plant')}`, { label: 'Undo', fn: async () => {
+      revert();
+      try { await DB.putPlants(plants); } catch (e) { for (const u of undo) { u.p.log.push(u.entry); u.p.snoozeUntil = null; } render(false); saveFailed(e); return; }
+      render(false); updateBadge(); toast('Undone');
+    } });
+  } finally { inFlight.delete('water-all'); }
 }
 async function snooze(p) {
   const group = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Check again in' },
@@ -526,9 +592,13 @@ async function snooze(p) {
     collect: () => Number(group.querySelector('input:checked').value), confirmLabel: 'Check again later' });
   if (!n) return;
   const prev = p.snoozeUntil;
-  p.snoozeUntil = addDays(todayKey(), n); await savePlant(p); render(false); updateBadge();
+  p.snoozeUntil = addDays(todayKey(), n);
+  try { await savePlant(p); } catch (e) { p.snoozeUntil = prev; render(false); saveFailed(e); return; }
+  render(false); updateBadge();
   toast(`Checking ${p.name} again ${fmt(p.snoozeUntil, { weekday: 'long' })}`, { label: 'Undo', fn: async () => {
-    p.snoozeUntil = prev; await savePlant(p); render(false); updateBadge(); toast('Undone');
+    const cur = p.snoozeUntil; p.snoozeUntil = prev;
+    try { await savePlant(p); } catch (e) { p.snoozeUntil = cur; saveFailed(e); return; }
+    render(false); updateBadge(); toast('Undone');
   } });
 }
 async function backdate(p) {
@@ -577,14 +647,15 @@ async function storageWarning() {
 /* ---------------- Routing ---------------- */
 function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/');
-  return { name: parts[0] || 'today', id: parts[1] ? decodeURIComponent(parts[1]) : null };
+  let id = parts[1] || null; try { if (id) id = decodeURIComponent(id); } catch (e) { /* malformed link: use as is */ }
+  return { name: parts[0] || 'today', id };
 }
 const go = hash => { location.hash = hash; };
 
 function render(moveFocus = true) {
   const r = route();
   const views = { today: viewToday, plants: viewPlants, plant: viewPlant, add: viewEdit, edit: viewEdit, doctor: viewDoctor, settings: viewSettings, scan: viewScan, sitter: viewSitter };
-  const view = views[r.name] || viewToday;
+  const view = own(views, r.name) ? views[r.name] : viewToday;
   if (state.leave) { const f = state.leave; state.leave = null; f(); }
   if (r.name !== 'add' && r.name !== 'edit' && !(r.name === 'scan' && state.scanFrom === 'add')) state.draft = null;
   if (r.name !== 'scan' && r.name !== 'add') state.scanFrom = null;
@@ -602,6 +673,7 @@ function render(moveFocus = true) {
   else window.scrollTo(0, keepScroll);
   runGaugeAnimations();
   drawUpdateBanner();
+  if (sync.pending && !isBusy()) setTimeout(reloadFromDB, 0); // another window saved while a form was open
 }
 
 /* ---------------- App updates (v1.7.2: automatic) ----------------
@@ -610,7 +682,7 @@ function render(moveFocus = true) {
  * runs the new version, and an app left open reloads quietly when she comes back to it (not mid-task). The
  * "New version ready · Refresh" banner still shows while the old page is on screen, as a shortcut. */
 const upd = { reg: null, ready: false, waiting: null, reloading: false, lastCheck: 0, hiddenAt: 0 };
-const isBusy = () => ['add', 'edit', 'scan'].includes(route().name) || !!document.querySelector('dialog[open]');
+const isBusy = () => !!state.importing || ['add', 'edit', 'scan'].includes(route().name) || !!document.querySelector('dialog[open]');
 function drawUpdateBanner() {
   queueMicrotask(() => document.body.classList.toggle('has-update', !!document.getElementById('update-banner')));
   let el = document.getElementById('update-banner');
@@ -624,9 +696,9 @@ function drawUpdateBanner() {
 }
 function reloadForUpdate() {
   if (upd.reloading) return;
-  const last = Number(sessionStorage.getItem('ws-reloaded') || 0);
+  let last = 0; try { last = Number(sessionStorage.getItem('ws-reloaded') || 0); } catch (e) { /* storage blocked */ }
   if (Date.now() - last < 10000) return; // loop guard
-  upd.reloading = true; sessionStorage.setItem('ws-reloaded', String(Date.now()));
+  upd.reloading = true; try { sessionStorage.setItem('ws-reloaded', String(Date.now())); } catch (e) { /* storage blocked */ }
   location.reload();
 }
 function applyUpdate() {
@@ -671,9 +743,10 @@ const isStandalone = () => matchMedia('(display-mode: standalone)').matches || n
 /* On iPhone, Safari and the Home Screen app have SEPARATE storage, and Safari may wipe it after ~7 days unused. */
 const safariMode = () => isIOS && !isStandalone();
 function installBanner() {
-  if (isStandalone() || safariMode() || localStorage.getItem('ws-install-dismissed')) return null;
+  let dismissed = false; try { dismissed = !!localStorage.getItem('ws-install-dismissed'); } catch (e) { /* storage blocked */ }
+  if (isStandalone() || safariMode() || dismissed) return null;
   if (!isAndroid && !state.installPrompt) return null;
-  const dismiss = () => { localStorage.setItem('ws-install-dismissed', '1'); render(false); };
+  const dismiss = () => { try { localStorage.setItem('ws-install-dismissed', '1'); } catch (e) { state.installPrompt = null; } render(false); };
   let body;
   if (state.installPrompt) body = h('div', { class: 'banner-row' }, h('p', null, 'Install Windowsill so it opens like a normal app.'),
     h('button', { class: 'btn primary small', type: 'button', onclick: async () => {
@@ -801,17 +874,23 @@ function emptyState() {
 }
 
 async function loadExamples() {
-  const t = todayKey();
-  const specs = [['Example: Monty', 'monstera', 'Living room', 2], ['Example: Penny', 'pothos', 'Kitchen', 0], ['Example: Fern', 'boston-fern', 'Bathroom', -2], ['Example: Sid', 'snake-plant', 'Bedroom', -5]];
-  for (const [name, key, room, lateBy] of specs) {
-    const sp = CARE_BY_KEY[key];
-    const p = normalizePlant({ id: uid(), name, speciesKey: key, room, light: sp.light, waterEveryDays: sp.waterEveryDays, feedEveryDays: sp.feedEveryDays, potSize: 'Medium', acquiredDate: addDays(t, -120), notes: 'This is an example plant. Remove it in Settings.', sample: true, log: [] });
-    const last = addDays(t, -(interval(p) + lateBy));
-    p.log.push({ type: 'water', date: addDays(last, -interval(p)) }, { type: 'feed', date: addDays(t, -20) }, { type: 'water', date: last });
-    state.plants.push(p); await savePlant(p);
-  }
-  render(); updateBadge();
-  toast('Added 4 example plants');
+  if (inFlight.has('examples') || state.plants.some(p => p.sample)) return;
+  inFlight.add('examples');
+  try {
+    const t = todayKey(), list = [];
+    const specs = [['Example: Monty', 'monstera', 'Living room', 2], ['Example: Penny', 'pothos', 'Kitchen', 0], ['Example: Fern', 'boston-fern', 'Bathroom', -2], ['Example: Sid', 'snake-plant', 'Bedroom', -5]];
+    for (const [name, key, room, lateBy] of specs) {
+      const sp = CARE_BY_KEY[key];
+      const p = normalizePlant({ id: uid(), name, speciesKey: key, room, light: sp.light, waterEveryDays: sp.waterEveryDays, feedEveryDays: sp.feedEveryDays, potSize: 'Medium', acquiredDate: addDays(t, -120), notes: 'This is an example plant. Remove it in Settings.', sample: true, log: [] });
+      const last = addDays(t, -(interval(p) + lateBy));
+      p.log.push({ type: 'water', date: addDays(last, -interval(p)) }, { type: 'feed', date: addDays(t, -20) }, { type: 'water', date: last });
+      list.push(p);
+    }
+    try { await DB.putPlants(list); } catch (e) { saveFailed(e); return; }
+    state.plants.push(...list);
+    render(); updateBadge();
+    toast('Added 4 example plants');
+  } finally { inFlight.delete('examples'); }
 }
 
 /* ---------------- Views: Plants ---------------- */
@@ -927,8 +1006,9 @@ function viewPlant(r) {
     if (p.growth.length >= MAX_GROWTH_PHOTOS) { toast(`You have ${MAX_GROWTH_PHOTOS} photos for this plant. Delete an old one first.`); return; }
     try {
       const { photo } = await processPhoto(f, false), id = uid(), date = todayKey();
-      p.growth.push({ id, date }); await DB.putPlantAndPhotos(p, [{ id, plantId: p.id, kind: 'growth', date, blob: photo }]);
-      render(false); toast('Photo added'); storageWarning();
+      const next = { ...p, growth: [...p.growth, { id, date }] }; // only kept once it is really saved
+      try { await DB.putPlantAndPhotos(next, [{ id, plantId: p.id, kind: 'growth', date, blob: photo }]); } catch (x) { saveFailed(x); return; }
+      p.growth = next.growth; render(false); toast('Photo added'); storageWarning();
     }
     catch (x) { toast('Sorry, that photo could not be read.'); }
   } });
@@ -1169,8 +1249,8 @@ function viewEdit(r) {
 
   const close = () => { state.draft = null; go(editing ? `#/plant/${encodeURIComponent(editing.id)}` : (history.length > 1 ? '#/plants' : '#/today')); };
 
-  const form = h('form', { class: 'sheet-form', novalidate: true, onsubmit: async e => {
-    e.preventDefault();
+  const saveForm = async () => {
+    const t = todayKey(); // not the day the form was opened: it may have been left open past midnight
     form.querySelectorAll('.field-error').forEach(x => { x.hidden = true; });
     form.querySelectorAll('[aria-invalid]').forEach(x => x.removeAttribute('aria-invalid'));
     const errs = [];
@@ -1183,7 +1263,8 @@ function viewEdit(r) {
     if (!editing && (!isKey(draft.lastWatered) || draft.lastWatered > t)) bad(lastI, 'Pick a date that is today or earlier.');
     if (draft.acquiredDate && (!isKey(draft.acquiredDate) || draft.acquiredDate > t)) bad(acqI, 'Pick a date that is today or earlier, or leave it empty.');
     if (errs.length) { errs[0].focus(); return; }
-    const base = editing || { id: uid(), log: [], growth: [] };
+    let base = editing || { id: uid(), log: [], growth: [] };
+    if (editing) { const cur = await DB.getPlant(editing.id).catch(() => null); if (cur) base = { ...editing, log: cur.log, growth: cur.growth, health: cur.health }; } // care logged in another window meanwhile
     const np = draft.newPhoto, recs = [];
     let photoId = draft.photoId || null, thumbId = draft.thumbId || null;
     if (np) {
@@ -1195,13 +1276,19 @@ function viewEdit(r) {
       feedEveryDays: fv ? Number(fv) : null, potSize: draft.potSize, potColor: draft.potColor, sci: draft.sci, acquiredDate: draft.acquiredDate || t, notes: draft.notes.trim(),
       photoId, thumbId, photo: np ? null : draft.photo, thumb: np ? null : draft.thumb });
     if (!editing) p.log.push({ type: 'water', date: draft.lastWatered });
+    try { await DB.putPlantAndPhotos(p, recs, gone); } catch (x) { saveFailed(x); return; } // nothing changed: the form stays as it was
     if (editing) Object.assign(editing, p); else state.plants.push(p);
-    await DB.putPlantAndPhotos(editing || p, recs, gone);
     gone.forEach(forgetPhoto); if (np) { URL.revokeObjectURL(np.url); draft.newPhoto = null; }
     state.draft = null; updateBadge();
     toast(editing ? 'Saved' : `${p.name} is on your windowsill`);
     go(`#/plant/${encodeURIComponent(p.id)}`);
     if (np) storageWarning();
+  };
+  const form = h('form', { class: 'sheet-form', novalidate: true, onsubmit: async e => {
+    e.preventDefault();
+    if (form.dataset.saving) return; // double tap on Save
+    form.dataset.saving = '1';
+    try { await saveForm(); } finally { delete form.dataset.saving; }
   } },
     h('header', { class: 'sheet-head' },
       h('button', { type: 'button', class: 'link-btn', onclick: close }, 'Cancel'),
@@ -1240,6 +1327,7 @@ function viewEdit(r) {
   return h('div', { class: 'view sheet' }, form);
 }
 
+const own = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k); // never trust "constructor", "__proto__" ...
 function normalizePlant(x) {
   const str = (v, max) => (typeof v === 'string' ? v : '').slice(0, max);
   const img = v => typeof v === 'string' && v.startsWith('data:image/') ? v : null;
@@ -1248,19 +1336,19 @@ function normalizePlant(x) {
   return {
     id: str(x.id, 80) || uid(),
     name: str(x.name, 60).trim() || 'My plant',
-    speciesKey: CARE_BY_KEY[x.speciesKey] ? x.speciesKey : null,
+    speciesKey: own(CARE_BY_KEY, x.speciesKey) ? x.speciesKey : null,
     room: str(x.room, 40),
     light: LIGHTS.includes(x.light) ? x.light : 'medium',
     waterEveryDays: int(x.waterEveryDays, 1, 90) || 7,
     feedEveryDays: int(x.feedEveryDays, 1, 180),
     potSize: POT_SIZES.includes(x.potSize) ? x.potSize : '',
-    potColor: POT_COLORS[x.potColor] ? x.potColor : 'terracotta',
+    potColor: own(POT_COLORS, x.potColor) ? x.potColor : 'terracotta',
     acquiredDate: isKey(x.acquiredDate) ? x.acquiredDate : todayKey(),
     notes: str(x.notes, 500),
     sci: str(x.sci, 80).trim() || null,       // scientific name from a scan (shown when the guide only knows its kind)
     photoId: pid(x.photoId), thumbId: pid(x.thumbId),
     photo: img(x.photo), thumb: img(x.thumb), // legacy data URLs: only kept if converting them failed (or in a backup being imported)
-    log: (Array.isArray(x.log) ? x.log : []).filter(e => e && LOG_LABEL[e.type] && isKey(e.date)).map(e => e.text ? { type: e.type, date: e.date, text: str(e.text, 500) } : { type: e.type, date: e.date }),
+    log: (Array.isArray(x.log) ? x.log : []).filter(e => e && own(LOG_LABEL, e.type) && isKey(e.date)).map(e => e.text ? { type: e.type, date: e.date, text: str(e.text, 500) } : { type: e.type, date: e.date }),
     growth: (Array.isArray(x.growth) ? x.growth : []).filter(g => g && isKey(g.date) && (img(g.photo) || pid(g.id))).slice(-MAX_GROWTH_PHOTOS)
       .map(g => img(g.photo) ? { id: str(g.id, 80) || uid(), date: g.date, photo: g.photo } : { id: g.id, date: g.date }),
     sample: !!x.sample,
@@ -1360,7 +1448,7 @@ function viewSettings() {
   const samples = state.plants.filter(p => p.sample);
   if (samples.length) wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-ex' }, h('h2', { id: 'h-ex', text: 'Example plants' }),
     h('button', { type: 'button', class: 'btn secondary wide', onclick: async () => {
-      for (const p of samples) await DB.delPlant(p.id);
+      try { for (const p of samples) { await DB.deletePlantAndPhotos(p.id); p.growth.forEach(g => forgetPhoto(g.id)); } } catch (e) { saveFailed(e); return; }
       state.plants = state.plants.filter(p => !p.sample); updateBadge(); render(false); toast(`Removed ${plural(samples.length, 'example plant')}`);
     } }, `Remove ${plural(samples.length, 'example plant')}`)));
 
@@ -1394,8 +1482,14 @@ function viewSettings() {
 }
 
 /* ---------------- Calendar (.ics) ---------------- */
-function icsEscape(s) { return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
-function icsFold(line) { const out = []; let s = line; while (s.length > 60) { out.push(s.slice(0, 60)); s = ' ' + s.slice(60); } out.push(s); return out.join('\r\n'); }
+function icsEscape(s) { return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n|\r|\n/g, '\\n'); }
+// RFC 5545: lines over 75 octets are folded. Count UTF-8 bytes and never split a character (emoji are 4 bytes).
+function icsFold(line) {
+  const out = []; let cur = '', n = 0;
+  for (const ch of line) { const b = ch.codePointAt(0) < 0x80 ? 1 : ch.codePointAt(0) < 0x800 ? 2 : ch.codePointAt(0) < 0x10000 ? 3 : 4;
+    if (n + b > 75) { out.push(cur); cur = ' '; n = 1; } cur += ch; n += b; }
+  out.push(cur); return out.join('\r\n');
+}
 /* What a per-plant export depends on: which plants, their current intervals (incl. winter pace), the time. */
 function icsSignature() {
   return [...state.plants].sort((a, b) => a.id.localeCompare(b.id)).map(p => `${p.id}:${interval(p)}`).join('|') + '@' + state.settings.reminderTime;
@@ -1497,29 +1591,42 @@ async function exportJSON() {
 async function importJSON(e) {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   let data;
-  try { data = JSON.parse(await f.text()); if (!data || !Array.isArray(data.plants)) throw new Error('no plants'); }
+  try { data = JSON.parse(await f.text()); if (!data || data.app !== 'windowsill' || !Array.isArray(data.plants)) throw new Error('not a backup'); }
   catch (x) { toast('That file does not look like a Windowsill backup.'); return; }
-  const plants = data.plants.filter(p => p && typeof p === 'object').map(normalizePlant);
+  const t = todayKey(), ids = new Set();
+  const plants = data.plants.filter(p => p && typeof p === 'object').map(normalizePlant).map(p => {
+    if (ids.has(p.id)) p.id = uid(); ids.add(p.id);                    // duplicate ids would silently merge two plants
+    if (p.acquiredDate > t) p.acquiredDate = t;                        // nothing from the future (wrong clock / edited file)
+    p.log = p.log.filter(x => x.date <= t); p.health = p.health.filter(x => x.date <= t); p.growth = p.growth.filter(g => g.date <= t);
+    if (p.snoozeUntil && p.snoozeUntil > addDays(t, 3)) p.snoozeUntil = null;
+    return p;
+  });
   const ok = await ask({ title: 'Replace your plants?', body: [`The backup has ${plural(plants.length, 'plant')}.`, `This replaces the ${plural(state.plants.length, 'plant')} on this phone now. This cannot be undone.`], confirmLabel: 'Replace', danger: true });
   if (!ok) return;
-  await DB.clearPlants(); await DB.clearPhotos(); forgetAllPhotos();
-  state.plants = [];
-  for (let i = 0; i < plants.length; i++) {
-    const p = plants[i];
-    if (plants.length > 3) progress(`Importing: ${i + 1} of ${plants.length} plants`);
-    p.photoId = p.thumbId = null; p.growth = p.growth.filter(g => g.photo); // a backup's photos are inline
-    const recs = extractPhotos(p);
-    await DB.putPlantAndPhotos(p, recs);
-    state.plants.push(p);
-    await yieldUI();
-  }
+  state.importing = true; // no update reload, no cross-window refresh until it is done
+  try {
+    const recs = [];
+    for (let i = 0; i < plants.length; i++) {
+      const p = plants[i];
+      if (plants.length > 3) progress(`Importing: ${i + 1} of ${plants.length} plants`);
+      p.photoId = p.thumbId = null; p.growth = p.growth.filter(g => g.photo); // a backup's photos are inline
+      recs.push(...extractPhotos(p));
+      await yieldUI();
+    }
+    await DB.replaceAll(plants, recs); // one transaction: if it fails, the old plants are untouched
+  } catch (x) {
+    console.warn('Windowsill: import failed', x); hideToast();
+    toast('Couldn’t import the backup, so nothing was changed. Your phone may be out of space.');
+    return;
+  } finally { state.importing = false; }
+  forgetAllPhotos(); state.plants = plants;
   if (data.settings) {
     const s = data.settings;
     if (['auto', 'on', 'off'].includes(s.winterMode)) state.settings.winterMode = s.winterMode;
     if (['north', 'south'].includes(s.hemisphere)) state.settings.hemisphere = s.hemisphere;
     if (/^\d{2}:\d{2}$/.test(s.reminderTime || '')) state.settings.reminderTime = s.reminderTime;
     if (['daily', 'plant'].includes(s.calendarMode)) state.settings.calendarMode = s.calendarMode;
-    await saveSettings();
+    await saveSettings().catch(saveFailed);
   }
   updateBadge(); render(false); toast(`Imported ${plural(plants.length, 'plant')}`);
 }
@@ -1530,7 +1637,8 @@ async function resetAll() {
   state.plants = [];
   state.settings = { winterMode: 'auto', hemisphere: guessHemisphere(), reminderTime: '09:00', calendarMode: 'daily' };
   await saveSettings();
-  state.meta.lastIcsExport = null; await DB.setMeta('lastIcsExport', null);
+  for (const k of ['lastIcsExport', 'lastBackup', 'backupNudgeUntil', 'plantnetConsent', 'noteSeen']) { state.meta[k] = null; await DB.setMeta(k, null); }
+  state.meta.firstUse = todayKey(); await DB.setMeta('firstUse', state.meta.firstUse);
   updateBadge(); go('#/today'); render(); toast('Everything has been reset');
 }
 
@@ -1634,6 +1742,10 @@ function scheduleMidnight() { // re-render at the next local midnight while the 
 
 async function init() {
   runIntro();
+  registerSW(); // first, so an update that activates during start-up is never missed
+  const skip = document.querySelector('a.skip-link[href="#main"]'); // the hash router would treat "#main" as a route
+  if (skip) skip.addEventListener('click', e => { e.preventDefault(); const m = $('#main'); m.tabIndex = -1; m.focus(); });
+  window.addEventListener('unhandledrejection', e => { const n = e.reason && e.reason.name; if (['QuotaExceededError', 'UnknownError', 'InvalidStateError', 'AbortError'].includes(n)) { e.preventDefault(); saveFailed(e.reason); } });
   document.querySelectorAll('.tabbar [data-icon]').forEach(el => el.replaceWith(icon(el.dataset.icon)));
   await DB.open();
   const saved = await DB.getMeta('settings');
@@ -1658,6 +1770,5 @@ async function init() {
   if (DB.mem) setTimeout(() => toast('This browser is not saving data. Plants will disappear when you close it.'), 600);
   render();
   updateBadge();
-  registerSW();
 }
 init();

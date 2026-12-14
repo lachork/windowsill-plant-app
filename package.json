@@ -1,0 +1,13 @@
+{
+  "name": "windowsill-tests",
+  "private": true,
+  "description": "Dev-only tests for Windowsill. Nothing here is shipped or loaded by the app.",
+  "scripts": {
+    "test": "playwright test",
+    "test:perf": "node tests/perf/perf.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "axe-core": "4.10.3"
+  }
+}

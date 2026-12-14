@@ -95,12 +95,19 @@ function stopCamera() {
   if (scan.video) scan.video.srcObject = null;
 }
 async function startCamera() {
+  if (!scan.els || scan.starting || scan.stream) return; // a double tap (Start, Retake) must not open a second camera stream
+  scan.starting = true;
+  try { await startCameraInner(); } finally { scan.starting = false; }
+}
+async function startCameraInner() {
   const E = scan.els;
   E.startMsg.textContent = '';
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { cameraProblem('This browser cannot use the camera here. Choose a photo instead.'); return; }
   try {
     E.startBtn.disabled = true; E.startBtn.textContent = 'Starting camera…';
-    scan.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
+    if (scan.stream) { stream.getTracks().forEach(t => t.stop()); return; }
+    scan.stream = stream;
     if (!scan.els || scan.els !== E) { stopCamera(); return; }  // left the screen while the prompt was open
     scan.video.srcObject = scan.stream;
     await scan.video.play();
@@ -209,6 +216,7 @@ function afterShot(blob, c, how) {
 function retake() {
   const E = scan.els; if (!E) return;
   E.stage.classList.remove('has-shot'); E.retake.hidden = true; closeSheet();
+  if (scan.ac) scan.ac.abort();
   scan.phase = 'idle'; scan.shot = null; scan.lastSheet = null; E.again.hidden = true;
   startCamera();
 }
@@ -252,6 +260,7 @@ async function identify(blob) { // one request, never retried automatically
   fd.append('organs', 'auto');
   const q = new URLSearchParams({ 'include-related-images': 'true', 'nb-results': '3', lang: 'en', 'api-key': PLANTNET_KEY });
   const ac = new AbortController(), t = setTimeout(() => ac.abort(), 15000);
+  scan.ac = ac; // Retake / leaving the screen cancels it
   try {
     const res = await fetch(`${PLANTNET_URL}?${q}`, { method: 'POST', body: fd, signal: ac.signal, credentials: 'omit', cache: 'no-store' });
     if (res.status === 404) return { kind: 'nomatch' };
@@ -270,7 +279,7 @@ async function identify(blob) { // one request, never retried automatically
     }).filter(m => m.sci);
     return matches.length ? { kind: 'ok', matches } : { kind: 'nomatch' };
   } catch (e) { return { kind: e && e.name === 'AbortError' ? 'timeout' : 'error' }; }
-  finally { clearTimeout(t); }
+  finally { clearTimeout(t); if (scan.ac === ac) scan.ac = null; }
 }
 /* Library match: botanical name or synonym (genus + species), then common names vs. names/aliases. */
 const normName = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[‘’'"`]/g, '').replace(/×/g, ' x ').replace(/\(.*?\)/g, ' ').replace(/\s+/g, ' ').trim();
@@ -278,8 +287,10 @@ const binomial = s => normName(s).split(' ').filter(w => w && w !== 'x' && w !==
 function matchSpecies(sci, commons) {
   const b = binomial(sci);
   if (b.includes(' ')) for (const sp of CARE_LIBRARY) if (!sp.generic && [sp.botanical, ...(sp.botanicalSynonyms || [])].some(x => binomial(x) === b)) return sp;
-  const cn = new Set((commons || []).map(normName));
-  for (const sp of CARE_LIBRARY) if (!sp.generic && [sp.name, ...(sp.aliases || [])].some(a => cn.has(normName(a)))) return sp;
+  const cn = new Set((commons || []).map(normName)), genus = b.split(' ')[0];
+  // Common names are ambiguous ("zebra plant" = Haworthiopsis, Aphelandra, Calathea): only trust one when the genus agrees.
+  const sameGenus = sp => !genus || [sp.botanical, ...(sp.botanicalSynonyms || [])].some(x => binomial(x).split(' ')[0] === genus);
+  for (const sp of CARE_LIBRARY) if (!sp.generic && sameGenus(sp) && [sp.name, ...(sp.aliases || [])].some(a => !a.includes('(') && cn.has(normName(a)))) return sp;
   return null;
 }
 /* Best care for an identified plant: the species itself, else the general care of its kind (genus, then
@@ -301,6 +312,9 @@ function closeSheet(keep) {
   E.sheet.classList.remove('open'); E.sheet.style.transform = ''; E.sheet.setAttribute('aria-hidden', 'true');
   E.backdrop.classList.remove('open'); document.body.classList.remove('sheet-open');
   E.again.hidden = !(keep && scan.lastSheet);   // results stay one tap away after swiping them down
+  const back = !E.again.hidden ? E.again : (!E.shutter.disabled ? E.shutter : null); // focus never drops to <body>
+  if (back && E.sheet.contains(document.activeElement)) back.focus({ preventScroll: true });
+  else if (back && document.activeElement === document.body) back.focus({ preventScroll: true });
 }
 function reopenSheet() { if (scan.lastSheet) showSheet(scan.lastSheet); }
 // Swipe the sheet down to close it (only when its content is scrolled to the top).
@@ -350,7 +364,8 @@ function showSheet({ loading, matches, note }) {
   E.sheet.setAttribute('aria-hidden', 'false'); E.sheet.scrollTop = 0;
   document.body.classList.add('sheet-open');
   requestAnimationFrame(() => { E.sheet.classList.add('open'); E.backdrop.classList.add('open'); });
-  if (matches) { const f = E.sheet.querySelector('.match'); if (f) f.focus({ preventScroll: true }); }
+  const f = E.sheet.querySelector('.match') || E.sheet.querySelector('.btn-col .btn') || E.sheet.querySelector('.sheet-close');
+  if (f) f.focus({ preventScroll: true });
 }
 async function addFromScan(m) {
   const t = todayKey(), sp = m && m.care ? m.care.sp : null;
@@ -371,6 +386,7 @@ async function addFromScan(m) {
 
 /* ---------- View ---------- */
 function leaveScan() {
+  if (scan.ac) scan.ac.abort();
   stopCamera();
   if (scan.shotURL) URL.revokeObjectURL(scan.shotURL);
   document.body.classList.remove('sheet-open');
@@ -401,7 +417,8 @@ function viewScan(r) {
     status: h('p', { class: 'scan-status', text: 'Start the camera, then fill the brackets with leaves' }),
     shutter: h('button', { type: 'button', class: 'shutter', 'aria-label': 'Take photo', disabled: true, onclick: () => capture('manual') }),
     retake: h('button', { type: 'button', class: 'btn secondary small', hidden: true, onclick: retake }, icon('camera'), 'Retake'),
-    sheet: h('section', { class: 'scan-sheet', 'aria-labelledby': 'scan-res-h', 'aria-hidden': 'true' }),
+    sheet: h('section', { class: 'scan-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Plant ID results', 'aria-hidden': 'true', tabindex: '-1',
+      onkeydown: e => { if (e.key === 'Escape') { e.preventDefault(); closeSheet(true); } } }),
     backdrop: h('div', { class: 'scan-backdrop', 'aria-hidden': 'true', onclick: () => closeSheet(true) }),
     again: h('button', { type: 'button', class: 'btn primary wide', hidden: true, onclick: reopenSheet }, 'Show matches again')
   };

@@ -1,0 +1,110 @@
+// App life cycle: intro, offline, updates, rapid open/close.
+const { test, expect, boot, seed, serve, oldVersion, ROOT } = require('./helpers');
+test.use({ timezoneId: 'America/New_York' });
+
+for (const n of [0, 1, 3, 7]) {
+  test(`intro with ${n} plants: plays, hands over to the app, leaves nothing behind`, async ({ page: first, errors }) => {
+    let page = first;
+    await boot(page, { time: '2027-06-10T09:00' });
+    if (n) await seed(page, Array.from({ length: n }, (_, i) => ({ name: 'P' + i, waterEveryDays: 3, acquiredDate: '2027-06-01', log: [{ type: 'water', date: i === 0 ? '2027-06-01' : '2027-06-09' }] })));
+    page = await page.context().newPage(); // a fresh launch (boot's page skips the intro on every load)
+    const t0 = Date.now(); await page.goto('./');
+    await expect(page.locator('#intro')).toHaveCount(1);
+    await page.waitForSelector('#intro', { state: 'detached', timeout: 8000 });
+    const ms = Date.now() - t0;
+    expect(ms).toBeLessThan(6000);
+    const r = await page.evaluate(() => ({ main: getComputedStyle(document.getElementById('main')).opacity, tab: getComputedStyle(document.querySelector('.tabbar')).opacity, anims: document.getAnimations().filter(a => a.playState === 'running' && !a.animationName).length }));
+    expect(r).toEqual({ main: '1', tab: '1', anims: 0 });
+  });
+}
+
+test('intro: tap skips at once and the tap does not fall through; reduced motion is a short fade; deep link fades', async ({ page: first, browser, errors }) => {
+  let page = first;
+  await boot(page, { time: '2027-06-10T09:00' });
+  const [id] = await seed(page, [{ name: 'Skip me', waterEveryDays: 3, acquiredDate: '2027-06-01', log: [{ type: 'water', date: '2027-06-01' }] }]);
+  page = await page.context().newPage(); await page.goto('./'); await page.waitForSelector('#intro');
+  await page.waitForTimeout(600);
+  const before = await page.evaluate(id => byId(id).log.length, id);
+  await page.mouse.click(300, 600); // low on the screen, where Water buttons appear
+  await page.waitForSelector('#intro', { state: 'detached', timeout: 1000 });
+  expect(await page.evaluate(id => byId(id).log.length, id)).toBe(before);
+  // deep link: no morph, just fades, lands on the plant
+  page = await page.context().newPage(); await page.goto(`./#/plant/${id}`);
+  await page.waitForSelector('#intro', { state: 'detached', timeout: 8000 });
+  await expect(page.locator('.detail-head h1')).toHaveText('Skip me');
+  // reduced motion
+  const ctx = await browser.newContext({ reducedMotion: 'reduce' }); const p2 = await ctx.newPage();
+  const t0 = Date.now(); await p2.goto('./'); await p2.waitForSelector('#intro', { state: 'detached', timeout: 3000 });
+  expect(Date.now() - t0).toBeLessThan(2000);
+  await ctx.close();
+});
+
+test.describe('with the service worker', () => {
+  test.use({ serviceWorkers: 'allow' });
+
+  test('offline launch and offline deep link to a plant both work', async ({ page, context, errors }) => {
+    await boot(page, { time: '2027-06-10T09:00' });
+    const [id] = await seed(page, [{ name: 'Offline fern', acquiredDate: '2027-06-01' }]);
+    await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+    await page.reload(); await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await context.setOffline(true);
+    await page.goto('./'); await page.waitForSelector('.sill', { timeout: 10000 });
+    await page.goto(`./?utm=x#/plant/${id}`); await expect(page.locator('.detail-head h1')).toHaveText('Offline fern');
+    await page.goto(`./index.html#/plants`); await expect(page.locator('.card, .plant-card').first()).toBeVisible();
+    await context.setOffline(false);
+  });
+
+  test('real update 1.7.2 -> this version: next launch runs it with data intact; no reload while busy', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const port = 8799, url = `http://localhost:${port}/`;
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    let stop = await serve(port, oldVersion('84960d4'));
+    let page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(e.message));
+    await page.goto(url); await page.waitForSelector('#intro', { state: 'detached', timeout: 10000 });
+    await page.evaluate(async () => { const p = normalizePlant({ name: 'Through the update' }); state.plants.push(p); await savePlant(p); await navigator.serviceWorker.ready; });
+    await page.reload(); await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await page.close(); await stop();
+    stop = await serve(port, ROOT);
+    // open on the old version, with the Add form open: the update installs but must not reload or show the banner
+    page = await ctx.newPage(); page.on('pageerror', e => errs.push(e.message));
+    await page.goto(url + '#/add'); await page.fill('#f-name', 'Half typed');
+    await page.waitForFunction(() => upd.ready === true, null, { timeout: 30000 });
+    await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await page.waitForTimeout(500);
+    expect(await page.locator('#update-banner').count()).toBe(0);
+    await expect(page.locator('#f-name')).toHaveValue('Half typed');
+    await page.close();
+    page = await ctx.newPage(); page.on('pageerror', e => errs.push(e.message));
+    await page.goto(url); await page.waitForSelector('main .view');
+    expect(await page.evaluate(() => APP_VERSION)).not.toBe('1.7.2');
+    expect(await page.evaluate(() => state.plants.map(p => p.name))).toEqual(['Through the update']);
+    expect(errs).toEqual([]);
+    await ctx.close(); await stop();
+  });
+});
+
+test('update ready while a dialog is open or an import runs: no banner, no auto reload', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  await page.evaluate(() => { window.__reloaded = 0; window.reloadForUpdate = () => { window.__reloaded++; }; });
+  await page.evaluate(() => { ask({ title: 'Busy?', body: 'x' }); updateReady(); upd.hiddenAt = Date.now() - 60e3; onAppVisible(); });
+  expect(await page.evaluate(() => ({ banner: !!document.getElementById('update-banner'), reloaded: window.__reloaded }))).toEqual({ banner: false, reloaded: 0 });
+  await page.click('dialog[open] .btn.ghost');
+  await expect(page.locator('#update-banner')).toBeVisible();
+  await page.evaluate(() => { state.importing = true; upd.hiddenAt = Date.now() - 60e3; onAppVisible(); state.importing = false; });
+  expect(await page.evaluate(() => window.__reloaded)).toBe(0);
+});
+
+test('rapid open/close (10 cold starts) loses nothing and logs no errors', async ({ context }) => {
+  const errs = [];
+  let page = await context.newPage(); page.on('pageerror', e => errs.push(e.message));
+  await page.goto('./'); await page.waitForSelector('main .view');
+  await page.evaluate(async () => { for (let i = 0; i < 5; i++) { const p = normalizePlant({ name: 'Rapid ' + i }); state.plants.push(p); await savePlant(p); } });
+  await page.close();
+  for (let i = 0; i < 10; i++) {
+    page = await context.newPage(); page.on('pageerror', e => errs.push(e.message));
+    await page.goto('./'); await page.waitForTimeout(80 + i * 30); await page.close();
+  }
+  page = await context.newPage(); await page.goto('./'); await page.waitForSelector('main .view');
+  await expect.poll(() => page.evaluate(() => state.plants.length)).toBe(5);
+  expect(errs).toEqual([]);
+});

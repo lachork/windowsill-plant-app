@@ -263,8 +263,32 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
 · `#/scan/<id>` (health check for that plant) · `#/sitter` (plant-sitter sheet)
 Views can set `state.leave` (cleanup run by render() before the next view; the scanner stops the camera).
 
-## Test (one pass, Playwright, iPhone 13 emulation)
-Serve the folder (`python -m http.server 8765`), then load at 390×844, add a plant, water it, screenshot
+## Automated tests (tests/, v1.7.3 audit) — run before every deploy
+```
+npm install                      # dev-only: @playwright/test + axe-core (never loaded by the app)
+npx playwright install chromium webkit
+npm test                         # whole suite, ~2 min; starts tests/server.js on 8765 itself
+npx playwright test tests/audit.spec.js -g A05     # one test
+npm run test:perf                # tests/perf/perf.js [label] -> tests/.out/perf-<label>.json (4x CPU throttle)
+REAL_PLANTNET=1 npx playwright test -g "real call"  # one real Pl@ntNet request (uses the daily quota)
+```
+- Projects: `iphone-chromium` (iPhone 13 descriptor on Chromium, every test) and `iphone-webkit` (tests tagged
+  `@webkit`: date math, ICS, overflow). `tests/helpers.js`: `boot()` (fake clock + timezone, skips the intro),
+  `seed()`, `zoned()`, `noHScroll()`, an `errors` fixture that fails the test on any page error / console.error,
+  `serve()` + `oldVersion(sha)` (git archive of an old commit, for migration and real-update tests).
+- Specs: dates (every day of 2027 in 4 timezones, DST, leap, winter, snooze, backdating), data (0–200 plants,
+  hostile text, backup round trip, bad/old/50 MB backups, IndexedDB missing, migration from 1.0.0/1.2.1/1.4.0/1.7.2),
+  lifecycle (intro, offline + deep link, real SW update, rapid open/close), scanner (camera errors, stream
+  cleanup, Pl@ntNet 200/404/429/500/timeout/offline, mocked), ui (axe on every route light/dark, 4 widths,
+  covered buttons, keyboard), audit (one regression test per AUDIT.md finding).
+- A new bug gets a test in audit.spec.js that fails before the fix. AUDIT.md has the findings and perf numbers.
+- Behavior settled by the audit: winter pace is picked by the date of the last watering (no jump on Mar 1/Nov 1);
+  import is all-or-nothing (`DB.replaceAll`) and requires `app: "windowsill"`; every failed write rolls back and
+  toasts (`saveFailed`); actions are guarded against double taps (`inFlight`); other open copies reload after a
+  write (BroadcastChannel 'windowsill', `reloadFromDB`, deferred while busy); `icon()` caches parsed SVG.
+
+## Manual test (one pass, Playwright, iPhone 13 emulation)
+Serve the folder (`node tests/server.js 8765`), then load at 390×844, add a plant, water it, screenshot
 Today + Plant detail in light and dark, and check `scrollWidth <= clientWidth` at 360/390/430 for every route.
 iPhone emulation is not standalone, so it exercises Safari mode. Wait for `#intro` to be detached after a cold
 load before clicking/screenshotting (or record it: frames every ~250ms + a video). In-app confirms are a
