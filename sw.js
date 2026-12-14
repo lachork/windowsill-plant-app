@@ -1,14 +1,26 @@
 /* Windowsill service worker: cache-first app shell, works fully offline.
- * BUMP CACHE_VERSION ON EVERY DEPLOY so phones pick up the new files. */
-const CACHE_VERSION = 'windowsill-v2';
+ * BUMP CACHE_VERSION ON EVERY DEPLOY so phones pick up the new files.
+ * Update flow: a new worker installs and WAITS; the page shows "New version ready" and posts
+ * {type:'SKIP_WAITING'} when the user taps Refresh. */
+const CACHE_VERSION = 'windowsill-v3';
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './care-library.js', './manifest.webmanifest',
   './fonts/Outfit-latin.woff2', './fonts/NunitoSans-latin.woff2',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'
 ];
+// Caches from versions whose pages can't show the update banner: take over straight away once.
+const LEGACY_CACHES = ['windowsill-v1', 'windowsill-v2'];
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE_VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
+  event.waitUntil((async () => {
+    const c = await caches.open(CACHE_VERSION);
+    await c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })));
+    for (const k of LEGACY_CACHES) if (await caches.has(k)) { self.skipWaiting(); break; }
+  })());
+});
+
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', event => {

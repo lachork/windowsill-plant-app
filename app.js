@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.1.1';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -277,7 +277,7 @@ function ask(opts) {
     let done = false, field = null;
     const cancelValue = opts.textarea || opts.collect ? null : false;
     const err = h('p', { class: 'field-error', id: 'dlg-err', hidden: true });
-    const finish = v => { if (done) return; done = true; if (d.open) d.close(); resolve(v); };
+    const finish = v => { if (done) return; done = true; if (d.open) d.close(); resolve(v); setTimeout(drawUpdateBanner, 0); };
     if (opts.typeToConfirm) field = h('input', { id: 'dlg-input', class: 'input', autocomplete: 'off', autocapitalize: 'characters', 'aria-describedby': 'dlg-err' });
     if (opts.textarea) field = h('textarea', { id: 'dlg-input', class: 'input', rows: 4, maxlength: 500, value: opts.textarea.value || '' });
     const form = h('form', { method: 'dialog', class: 'dialog-form', onsubmit: e => {
@@ -305,6 +305,7 @@ function ask(opts) {
     d.onclose = () => finish(cancelValue);
     d.oncancel = () => finish(cancelValue);
     if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+    drawUpdateBanner();
     (field || form.querySelector('input:checked, input, select') || form.querySelector('.btn.ghost')).focus();
   });
 }
@@ -420,6 +421,49 @@ function render(moveFocus = true) {
   if (moveFocus) { window.scrollTo(0, 0); const h1 = main.querySelector('h1'); if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); } }
   else window.scrollTo(0, keepScroll);
   runGaugeAnimations();
+  drawUpdateBanner();
+}
+
+/* ---------------- App updates: waiting service worker -> "New version ready" ---------------- */
+const upd = { reg: null, waiting: null, requested: false, reloading: false, lastCheck: 0 };
+const isBusy = () => ['add', 'edit'].includes(route().name) || !!document.querySelector('dialog[open]');
+function drawUpdateBanner() {
+  let el = document.getElementById('update-banner');
+  const show = !!upd.waiting && !isBusy() && !document.getElementById('intro');
+  if (!show) { if (el) el.remove(); return; }
+  if (el) return;
+  el = h('div', { id: 'update-banner', class: 'update-banner', role: 'status' },
+    h('span', { text: 'New version ready' }),
+    h('button', { type: 'button', class: 'btn primary small', onclick: applyUpdate }, 'Refresh'));
+  document.body.append(el);
+}
+function applyUpdate() {
+  if (!upd.waiting || isBusy()) return;
+  upd.requested = true;
+  upd.waiting.postMessage({ type: 'SKIP_WAITING' });
+}
+function setWaiting(w) { upd.waiting = w; drawUpdateBanner(); }
+function registerSW() {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!upd.requested || upd.reloading) return; // only reload when the user tapped Refresh, and only once
+    const last = Number(sessionStorage.getItem('ws-reloaded') || 0);
+    if (Date.now() - last < 10000) return;      // loop guard
+    upd.reloading = true; sessionStorage.setItem('ws-reloaded', String(Date.now()));
+    location.reload();
+  });
+  navigator.serviceWorker.register('./sw.js').then(reg => {
+    upd.reg = reg; upd.lastCheck = Date.now();
+    if (reg.waiting && navigator.serviceWorker.controller) setWaiting(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing; if (!w) return;
+      w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) setWaiting(w); });
+    });
+  }).catch(() => {});
+}
+function checkForUpdate() { // on return to the app, at most once an hour
+  if (!upd.reg || Date.now() - upd.lastCheck < 3600e3) return;
+  upd.lastCheck = Date.now(); upd.reg.update().catch(() => {});
 }
 
 /* ---------------- Install banner ---------------- */
@@ -932,6 +976,7 @@ function viewSettings() {
     icsStale ? h('p', { class: 'notice', role: 'status', text: 'Your schedule changed. Export again to update your calendar.' }) : null,
     h('button', { type: 'button', class: 'btn primary wide', disabled: s.calendarMode === 'plant' && !state.plants.length, onclick: exportICS }, icon('calendar'), 'Add watering reminders to my calendar'),
     h('p', { class: 'help', text: 'Exporting again replaces the old reminders instead of adding duplicates. If you switch reminder types, delete the old ones in your calendar app.' }),
+    isIOS ? h('p', { class: 'help', text: IOS_ICS_HINT }) : null,
     lastIcs ? h('p', { class: 'help', text: `Last exported ${fmt(lastIcs.date, { month: 'short', day: 'numeric', year: 'numeric' })}.` }) : null));
 
   const importI = h('input', { type: 'file', accept: 'application/json,.json', id: 's-import', class: 'sr-only', onchange: importJSON });
@@ -950,12 +995,12 @@ function viewSettings() {
     } }, `Remove ${plural(samples.length, 'example plant')}`)));
 
   wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-inst' }, h('h2', { id: 'h-inst', text: 'Install on your phone' }),
-    isStandalone() ? h('p', { class: 'status', text: 'Windowsill is installed. Nice.' }) : null,
-    h('h3', { class: 'small-h', text: 'iPhone or iPad' }),
-    h('p', null, 'Open this page in Safari, tap the Share button ', icon('share', 'ico inline'), ', then ', h('strong', null, 'Add to Home Screen'), '.'),
-    h('h3', { class: 'small-h', text: 'Android' }),
-    h('p', null, 'Open this page in Chrome, tap the menu ', h('strong', null, '⋮'), ', then ', h('strong', null, 'Install app'), ' or ', h('strong', null, 'Add to Home screen'), '.'),
-    state.installPrompt ? h('button', { type: 'button', class: 'btn primary', onclick: async () => { const e = state.installPrompt; state.installPrompt = null; e.prompt(); try { await e.userChoice; } catch (x) {} render(false); } }, 'Install app') : null));
+    isStandalone() ? h('p', { class: 'status', text: 'Windowsill is installed.' }) : [
+      h('h3', { class: 'small-h', text: 'iPhone or iPad' }),
+      h('p', null, 'Open this page in Safari, tap the Share button ', icon('share', 'ico inline'), ', then ', h('strong', null, 'Add to Home Screen'), '.'),
+      h('h3', { class: 'small-h', text: 'Android' }),
+      h('p', null, 'Open this page in Chrome, tap the menu ', h('strong', null, '⋮'), ', then ', h('strong', null, 'Install app'), ' or ', h('strong', null, 'Add to Home screen'), '.'),
+      state.installPrompt ? h('button', { type: 'button', class: 'btn primary', onclick: async () => { const e = state.installPrompt; state.installPrompt = null; e.prompt(); try { await e.userChoice; } catch (x) {} render(false); } }, 'Install app') : null]));
 
   const storeP = h('p', { class: 'help' });
   if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(({ usage = 0 }) => { storeP.textContent = `Windowsill is using about ${(usage / 1048576).toFixed(1)} MB on this phone.`; }).catch(() => {});
@@ -1007,8 +1052,9 @@ async function exportICS() {
   state.meta.lastIcsExport = { date: t, mode, signature: mode === 'plant' ? icsSignature() : state.settings.reminderTime };
   await DB.setMeta('lastIcsExport', state.meta.lastIcsExport);
   if (route().name === 'settings') render(false);
-  toast(how === 'shared' ? 'Choose Calendar to add the reminders.' : 'Calendar file ready. Open it to add the reminders.');
+  toast(how === 'shared' ? IOS_ICS_HINT : 'Calendar file ready. Open it to add the reminders.');
 }
+const IOS_ICS_HINT = 'Tap Save to Files, then open the file in the Files app to add it to Calendar.';
 
 /* ---------------- Files: share sheet on phones (works in the installed iPhone app), download elsewhere ---------------- */
 function download(name, type, text) {
@@ -1095,10 +1141,10 @@ async function init() {
   window.addEventListener('hashchange', () => render());
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); state.installPrompt = e; if (['today', 'settings'].includes(route().name)) render(false); });
   window.addEventListener('appinstalled', () => { state.installPrompt = null; render(false); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { updateBadge(); if (!document.querySelector('dialog[open]') && !['add', 'edit'].includes(route().name)) render(false); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { updateBadge(); checkForUpdate(); if (!document.querySelector('dialog[open]') && !['add', 'edit'].includes(route().name)) render(false); } });
   if (DB.mem) setTimeout(() => toast('This browser is not saving data. Plants will disappear when you close it.'), 600);
   render();
   updateBadge();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  registerSW();
 }
 init();

@@ -390,3 +390,16 @@ dialog::backdrop { background: rgba(10, 20, 14, .55); }
 .choice:has(input:checked) { border-color: var(--green-ink); background: var(--green-soft); }
 dialog .seg { margin-top: 12px; }
 dialog select.input, dialog input.input { margin-bottom: 4px; }
+
+/* ---------- v1.1.1: toast at the top (never covers Water buttons), update banner ---------- */
+.toast-region { top: calc(env(safe-area-inset-top) + 8px); bottom: auto; }
+body.is-sheet .toast-region { top: auto; bottom: calc(16px + env(safe-area-inset-bottom)); }
+.toast { min-height: 48px; padding: 2px 4px 2px 16px; }
+.toast-msg { padding: 8px 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.update-banner {
+  position: fixed; z-index: 25; left: 12px; right: 12px; margin: 0 auto; max-width: 520px;
+  bottom: calc(var(--tabbar-h) + 10px + env(safe-area-inset-bottom));
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 6px 6px 6px 16px; border-radius: 14px; background: var(--green-soft); color: var(--text);
+  border: 1.5px solid var(--line); box-shadow: var(--shadow); font-weight: 700;
+}

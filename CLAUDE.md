@@ -112,8 +112,14 @@ iPhone emulation is not standalone, so it exercises Safari mode. Top-level `stat
 ## Deploy / update
 1. Edit files. Bump `CACHE_VERSION` in `sw.js` (e.g. `windowsill-v2`), and `APP_VERSION` in app.js if user-visible.
 2. `git add -A && git commit -m "..." && git push` (branch `main`). Pages rebuilds in about a minute.
-3. Phones pick up the new version the next time the app is opened (new SW installs, old cache deleted);
-   if it looks stale, close and reopen the app.
+3. Update flow on phones: when the app is opened (or returns to the foreground, `reg.update()` at most once an
+   hour) the browser fetches sw.js; a changed file installs a new worker that WAITS (no skipWaiting on install).
+   app.js sees `registration.waiting` (or `updatefound` → `installed` while a controller exists) and shows the
+   "New version ready · Refresh" banner above the tab bar, but never while the add/edit sheet or a dialog is open
+   (`isBusy()`; redrawn on every render and when a dialog closes). Refresh posts `{type:'SKIP_WAITING'}`; on
+   `controllerchange` the page reloads once (only if the user asked; sessionStorage 10s loop guard).
+   Exception: if a v1/v2 cache exists (pages without the banner), the new worker skips waiting by itself once.
+   Toasts appear at the top of the screen (bottom in the add/edit sheet) so they never cover Water buttons.
 If a new file is added, also add it to `SHELL` in `sw.js` so it works offline.
 QR code / printable card: `python tools/make_qr.py <live-url> qr` (needs `pip install qrcode pillow`).
 
