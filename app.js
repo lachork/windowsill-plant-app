@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.10.2';
+const APP_VERSION = '1.10.3';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -697,7 +697,8 @@ function render(moveFocus = true) {
   if (r.name !== 'add' && r.name !== 'edit' && !(r.name === 'scan' && state.scanFrom === 'add')) state.draft = null;
   if (r.name !== 'scan' && r.name !== 'add') state.scanFrom = null;
   const main = $('#main');
-  const keepScroll = !moveFocus ? window.scrollY : 0;
+  const scroller = appScroller();
+  const keepScroll = moveFocus ? 0 : (scroller === window ? window.scrollY : main.scrollTop);
   main.replaceChildren(view(r));
   const sheet = r.name === 'add' || r.name === 'edit';
   document.body.classList.toggle('is-sheet', sheet);
@@ -706,8 +707,8 @@ function render(moveFocus = true) {
   state.renderedDay = todayKey(); state.renderedGreeting = greeting();
   const tab = { plant: 'plants', add: 'plants', edit: 'plants', scan: 'plants', sitter: 'settings' }[r.name] || r.name;
   document.querySelectorAll('.tabbar a').forEach(a => a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  if (moveFocus) { window.scrollTo(0, 0); const h1 = main.querySelector('h1'); if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); } }
-  else window.scrollTo(0, keepScroll);
+  scroller.scrollTo(0, keepScroll);
+  if (moveFocus) { const h1 = main.querySelector('h1'); if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); } }
   if (state.focusField) { const f = document.getElementById(state.focusField); state.focusField = null; if (f) { f.scrollIntoView({ block: 'center' }); f.focus({ preventScroll: true }); } }
   state.lastHash = location.hash;
   runGaugeAnimations();
@@ -780,44 +781,37 @@ const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel'
 const isAndroid = /android/i.test(ua);
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
-/* iOS Home Screen app: on a cold launch iOS sometimes lays the page out as if the status bar took up room, so
- * everything pinned to the bottom (tab bar, Add button, banner, toasts) floats ~50px up over a blank band until
- * iOS lays it out again. A zero-height probe pinned to bottom:0 shows where "the bottom" really is; the gap to the
- * screen's bottom goes into --ios-gap, which every bottom-pinned rule subtracts. 0 everywhere else. */
-let gapProbe = null;
-function fixIOSGap() {
-  if (!isIOS || !navigator.standalone || /ipad/i.test(ua) || navigator.maxTouchPoints > 1 && navigator.platform === 'MacIntel') return;
-  if (!gapProbe) {
-    gapProbe = document.createElement('div');
-    gapProbe.setAttribute('aria-hidden', 'true');
-    gapProbe.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:0;visibility:hidden;pointer-events:none';
-    document.body.append(gapProbe);
-  }
-  const portrait = innerHeight >= innerWidth;
-  const screenH = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-  let gap = Math.round(screenH - gapProbe.getBoundingClientRect().top);
-  if (!(gap >= 2 && gap <= 90)) gap = 0;
-  const px = gap + 'px';
-  if (document.documentElement.style.getPropertyValue('--ios-gap') !== px) document.documentElement.style.setProperty('--ios-gap', px);
+/* Installed iPhones use a two-row layout. The document stays still and only
+ * main scrolls. Never calculate tab placement from a moving fixed element. */
+function appScroller() {
+  return document.documentElement.classList.contains('iphone-shell') ? $('#main') : window;
 }
-function watchIOSGap() {
-  fixIOSGap();
-  if (!gapProbe) return;
-  // The visual viewport can move while the layout viewport is unchanged.
-  // Never feed those transient scroll offsets back into fixed elements.
-  let timer;
-  const settled = () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      if (document.hidden || (window.visualViewport && visualViewport.scale !== 1)) return;
-      fixIOSGap();
-    }, 180);
+function setupPhoneLayout() {
+  if (!isIOS || !isStandalone() || /ipad/i.test(ua) || navigator.platform === 'MacIntel') return;
+  const root = document.documentElement;
+  root.classList.add('iphone-shell');
+  // On some cold launches iOS reports a layout one status bar short. Use
+  // layout dimensions only, ignoring keyboard, zoom and overscroll offsets.
+  const layout = () => {
+    if (document.hidden || (window.visualViewport && visualViewport.scale !== 1)) return;
+    const portrait = innerHeight >= innerWidth;
+    const height = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+    const missing = Math.round(height - innerHeight);
+    const gap = missing >= 2 && missing <= 90 ? missing : 0;
+    const shell = (innerHeight + gap) + 'px';
+    if (root.style.getPropertyValue('--ios-gap') !== gap + 'px') root.style.setProperty('--ios-gap', gap + 'px');
+    if (root.style.getPropertyValue('--shell-height') !== shell) root.style.setProperty('--shell-height', shell);
   };
-  for (const event of ['resize', 'orientationchange', 'pageshow', 'focusout']) {
-    window.addEventListener(event, settled);
-  }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) settled(); });
-  settled();
+  layout();
+  // Coalesce genuine layout changes into the next frame. A delayed correction
+  // leaves the old row visible after rotation. No scroll or probe listeners.
+  let frame = 0;
+  const schedule = () => {
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; layout(); });
+  };
+  for (const event of ['resize', 'orientationchange', 'pageshow']) window.addEventListener(event, schedule);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) schedule(); });
+  schedule();
 }
 /* On iPhone, Safari and the Home Screen app have SEPARATE storage, and Safari may wipe it after ~7 days unused. */
 const safariMode = () => isIOS && !isStandalone();
@@ -1718,7 +1712,7 @@ function docAsk() {
         ans ? h('button', { type: 'button', class: 'btn secondary small', onclick: forward }, st.qi === st.qs.length - 1 ? 'See results' : 'Next', icon('next')) : null));
     if (card) card.replaceWith(nc); else body.append(nc);
     card = nc;
-    if (dir) { window.scrollTo(0, 0); nc.querySelector('#q-title').focus({ preventScroll: true }); }
+    if (dir) { appScroller().scrollTo(0, 0); nc.querySelector('#q-title').focus({ preventScroll: true }); }
   };
   let timer = null;
   const forward = () => { clearTimeout(timer); if (st.qi < st.qs.length - 1) { st.qi++; draw('fwd'); } else finishCheckup(); };
@@ -2290,7 +2284,7 @@ function scheduleMidnight() { // re-render at the next local midnight while the 
 }
 
 async function init() {
-  watchIOSGap();
+  setupPhoneLayout();
   runIntro();
   registerSW(); // first, so an update that activates during start-up is never missed
   const skip = document.querySelector('a.skip-link[href="#main"]'); // the hash router would treat "#main" as a route

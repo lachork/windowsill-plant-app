@@ -885,3 +885,40 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .pref-samples { padding-top: 14px; }
 .pref-reset { text-align: center; }
 .pref-reset .link-btn { color: var(--danger); text-decoration: none; }
+
+/* iPhone Home Screen: the tabs have their own row outside the scroll surface. */
+@media screen {
+  html.iphone-shell {
+    height: var(--shell-height, 100%); overflow: hidden; overscroll-behavior: none;
+  }
+  .iphone-shell body {
+    --home-inset: env(safe-area-inset-bottom, 0px);
+    --tabs-space: calc(var(--tabbar-h) + var(--home-inset));
+    position: relative; height: 100%;
+    display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+    overflow: hidden; overscroll-behavior: none;
+  }
+  .iphone-shell main {
+    grid-row: 1; width: 100%; min-height: 0; min-width: 0;
+    overflow: auto; overscroll-behavior-y: contain; padding-bottom: 0;
+  }
+  .iphone-shell .tabbar {
+    grid-row: 2; position: static; touch-action: manipulation;
+    padding-bottom: var(--home-inset);
+  }
+  .iphone-shell body:not(.is-sheet):not(.is-scan) main::after {
+    content: ''; display: block; height: 24px;
+  }
+  .iphone-shell body.has-update main { padding-bottom: 0; }
+  .iphone-shell body.has-update main::after { height: 96px; }
+  .iphone-shell body.is-sheet main { padding-bottom: calc(24px + var(--home-inset)); }
+  .iphone-shell body.sheet-open main { overflow: hidden; }
+  .iphone-shell .fab { position: absolute; bottom: calc(var(--tabs-space) + 16px); }
+  .iphone-shell body.has-update .fab { bottom: calc(var(--tabs-space) + 84px); }
+  .iphone-shell .update-banner { position: absolute; bottom: calc(var(--tabs-space) + 10px); }
+  .iphone-shell body.is-detail .toast-region { position: absolute; bottom: calc(var(--tabs-space) + 12px); }
+  .iphone-shell body.is-detail.has-update .toast-region { bottom: calc(var(--tabs-space) + 84px); }
+  .iphone-shell main:has(.doc-footer)::after { display: none; }
+  .iphone-shell .doc-footer { bottom: 0; }
+  .iphone-shell .sym-tile { scroll-margin-bottom: 100px; }
+}
