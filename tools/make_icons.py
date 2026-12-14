@@ -24,3 +24,27 @@ art(192,78).save(os.path.join(out,'icon-192.png'))
 art(180,74).save(os.path.join(out,'apple-touch-icon.png'))
 art(512,58).save(os.path.join(out,'icon-maskable-512.png'))
 print('icons written')
+
+# iPhone launch screens (apple-touch-startup-image): plain deep green, portrait.
+# (pixel width, pixel height, CSS device-width, CSS device-height, device pixel ratio)
+SPLASH = [
+    (1320, 2868, 440, 956, 3),  # 16 Pro Max, 17 Pro Max
+    (1206, 2622, 402, 874, 3),  # 16 Pro, 17 Pro, 17
+    (1290, 2796, 430, 932, 3),  # 14 Pro Max, 15 Plus/Pro Max, 16 Plus
+    (1179, 2556, 393, 852, 3),  # 14 Pro, 15, 15 Pro, 16
+    (1284, 2778, 428, 926, 3),  # 12/13 Pro Max, 14 Plus
+    (1170, 2532, 390, 844, 3),  # 12, 13, 14, 12/13 Pro, 16e
+    (1125, 2436, 375, 812, 3),  # X, XS, 11 Pro, 12/13 mini
+    (1242, 2688, 414, 896, 3),  # XS Max, 11 Pro Max
+    (828, 1792, 414, 896, 2),   # XR, 11
+    (750, 1334, 375, 667, 2),   # SE 2/3, 8
+]
+sdir = os.path.join(out, 'splash'); os.makedirs(sdir, exist_ok=True)
+tags = []
+for pw, ph, cw, chh, dpr in SPLASH:
+    name = f'splash-{pw}x{ph}.png'
+    im = Image.new('RGB', (pw, ph), GREEN).quantize(colors=1)
+    im.save(os.path.join(sdir, name), optimize=True)
+    tags.append(f'  <link rel="apple-touch-startup-image" media="screen and (device-width: {cw}px) and (device-height: {chh}px) and (-webkit-device-pixel-ratio: {dpr}) and (orientation: portrait)" href="./icons/splash/{name}">')
+open(os.path.join(sdir, 'tags.html'), 'w').write('\n'.join(tags) + '\n')
+print('splash written:', len(SPLASH))

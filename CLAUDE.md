@@ -16,7 +16,9 @@ manifest.webmanifest  relative paths (start_url/scope "./") so it works under th
 sw.js                 cache-first app shell; CACHE_VERSION constant (bump every deploy!)
 fonts/                self-hosted Outfit + Nunito Sans (latin, variable woff2)
 icons/                icon-192, icon-512, icon-maskable-512, apple-touch-icon (180)
-tools/make_icons.py   regenerates the icons with Pillow: `python tools/make_icons.py icons`
+icons/splash/         iPhone launch screens (plain #17452c PNGs, 10 portrait sizes), listed in sw.js SHELL
+tools/make_icons.py   regenerates icons + splash PNGs (prints nothing to paste; tags live in index.html):
+                      `python tools/make_icons.py icons`
 .nojekyll             stop GitHub Pages running Jekyll
 ```
 `qr/` (QR PNG + printable card) is generated output, kept in the repo for convenience.
@@ -28,7 +30,8 @@ tools/make_icons.py   regenerates the icons with Pillow: `python tools/make_icon
 - Dates: always the phone's local date. `todayKey()`, `parseKey()`, `addDays()`, `diffDays()` in app.js.
   Never `toISOString()` for "today"; parse `YYYY-MM-DD` as a local date.
 - No emoji as icons; inline SVG only (`ICONS` map in app.js).
-- One animation only: the soil gauge refilling after Water (`.gauge-fill` transition; off under reduced motion).
+- Two animations: the launch intro and the soil gauge refill (`.gauge-fill` transition). Both respect
+  prefers-reduced-motion (intro becomes a 200ms fade; gauge jumps). Animate transform/opacity only.
 - 44px minimum tap targets; 16px body; nothing under 13px; sentence-case labels; no horizontal scroll at 360px.
 
 ## Design
@@ -89,6 +92,23 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
 - `meta.lastIcsExport.signature` = sorted `id:interval` list + reminder time (`icsSignature()`); in per-plant mode
   Settings shows "Your schedule changed. Export again…" when it no longer matches.
 
+## Launch intro ("the windowsill wakes up", ~1.2s) + launch screen
+- Static `#intro` overlay in index.html (aria-hidden, no focusable content) so it shows on the first paint, plus an
+  inline safety timeout that removes it after 2.5s even if JS fails.
+- Phases 1–3 are CSS keyframes in styles.css (`intro-*`): pot drops 24px onto the ledge with a slight overshoot
+  (0–300ms); leaves unfold from the center out, staggered 60ms (200–620ms); a water drop falls (650–900ms) and the
+  gauge fills (760–980ms). The intro pot is a static copy of `potMarkup()`'s monstera with each leaf wrapped in
+  `<g class="il">` (a CSS transform on the rotated `<g>` would override its transform attribute).
+- Phase 4 (`runIntro()` in app.js, 900–1200ms, timed from the CSS animation's startTime): on Today, the green
+  background scales into the real `.sill` rect, the ledge moves onto the real ledge, the pot flies to the first
+  shelf pot and cross-fades, and main + tab bar fade in. Any other route: overlay fades out. Web Animations API.
+- Cold launch only (it is static markup, so it plays once per page load; never on visibilitychange or routing).
+  Tap (click, so the tap can't fall through) or any key skips straight to the end. The app renders underneath
+  immediately; the update banner waits until the overlay is gone.
+- Launch screen: manifest `background_color` #17452c (Android splash); `apple-touch-startup-image` tags for iPhone;
+  status bar `black-translucent` with a fixed green `body::before` strip of height env(safe-area-inset-top) so the
+  status bar never shows white and stays readable on white pages.
+
 ## iPhone specifics
 - Safari and the Home Screen app have SEPARATE storage; Safari can wipe data after ~7 days unused.
   `safariMode()` = isIOS && !standalone: empty state leads with install steps; with plants, Today shows a
@@ -105,7 +125,8 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
 ## Test (one pass, Playwright, iPhone 13 emulation)
 Serve the folder (`python -m http.server 8765`), then load at 390×844, add a plant, water it, screenshot
 Today + Plant detail in light and dark, and check `scrollWidth <= clientWidth` at 360/390/430 for every route.
-iPhone emulation is not standalone, so it exercises Safari mode. Top-level `state`, `byId`, `render`, `todayKey`,
+iPhone emulation is not standalone, so it exercises Safari mode. Wait for `#intro` to be detached after a cold
+load before clicking/screenshotting (or record it: frames at ~0/300/600/900/1200ms + a video). Top-level `state`, `byId`, `render`, `todayKey`,
 `addDays` are reachable from `page.evaluate` for seeding test data (e.g. watering history, hemisphere).
 - Copy is US English (fertilizer, color, gray, centimeters, drafts, fall) with metric + inch equivalents.
 

@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.1.1';
+const APP_VERSION = '1.2.0';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -1124,7 +1124,62 @@ function guessHemisphere() {
     return south.some(z => tz.startsWith(z)) ? 'south' : 'north';
   } catch (e) { return 'north'; }
 }
+/* Launch intro. Phases 1–3 (pot drop, leaves, water) are CSS keyframes on the static #intro markup in
+ * index.html, so they run from first paint. This drives phase 4 (900–1200ms): the overlay morphs into the
+ * real Today band (shared-element feel), or simply fades on other routes. Transform + opacity only.
+ * Never blocks: the app renders underneath straight away; tap/any key skips; removed from the DOM when done. */
+function runIntro() {
+  const ov = document.getElementById('intro');
+  if (!ov) return;
+  const anims = [];
+  let done = false, timer = null;
+  const finish = () => {
+    if (done) return; done = true; clearTimeout(timer);
+    anims.forEach(a => { try { a.cancel(); } catch (e) { /* ignore */ } });
+    ov.remove();
+    document.removeEventListener('keydown', finish, true);
+    drawUpdateBanner();
+  };
+  ov.addEventListener('click', finish);            // click (not pointerdown) so the tap can't fall through to a button
+  document.addEventListener('keydown', finish, true);
+  if (!ov.animate) { timer = setTimeout(finish, 900); return; }
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const a = ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-out', fill: 'forwards' });
+    anims.push(a); a.onfinish = finish; return;
+  }
+  const D = 300, ease = 'cubic-bezier(.4, 0, .2, 1)';
+  const fadeOut = () => { const a = ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: D, easing: 'ease-out', fill: 'forwards' }); anims.push(a); a.onfinish = finish; };
+  const morph = () => {
+    if (done) return;
+    const band = route().name === 'today' ? document.querySelector('.sill') : null;
+    const target = band && band.querySelector('.shelf-pot .potwrap');
+    const realLedge = band && band.querySelector('.ledge');
+    if (!band || !target || !realLedge) { fadeOut(); return; }
+    const W = innerWidth, H = innerHeight, br = band.getBoundingClientRect();
+    const bg = ov.querySelector('.intro-bg'), ledge = ov.querySelector('.intro-ledge'), fly = ov.querySelector('.intro-fly');
+    const lr = ledge.getBoundingClientRect(), rl = realLedge.getBoundingClientRect();
+    const pr = fly.getBoundingClientRect(), tr = target.getBoundingClientRect();
+    const opt = { duration: D, easing: ease, fill: 'forwards' };
+    const bgA = bg.animate([{ transform: 'none', opacity: 1 }, { opacity: 1, offset: 0.75 },
+      { transform: `translate(${br.left}px, ${br.top}px) scale(${br.width / W}, ${br.height / H})`, opacity: 0 }], opt);
+    anims.push(bgA,
+      ledge.animate([{ transform: 'none', opacity: 1 }, { opacity: 1, offset: 0.75 }, { transform: `translateY(${rl.top - lr.top}px)`, opacity: 0 }], opt),
+      fly.animate([{ transform: 'none', opacity: 1 }, { opacity: 1, offset: 0.6 },
+        { transform: `translate(${tr.left + tr.width / 2 - (pr.left + pr.width / 2)}px, ${tr.top + tr.height / 2 - (pr.top + pr.height / 2)}px) scale(${tr.width / pr.width})`, opacity: 0 }], opt));
+    for (const el of [$('#main'), $('.tabbar')]) anims.push(el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: D, easing: 'ease-out' }));
+    bgA.onfinish = finish;
+  };
+  // Anchor phase 4 to the CSS timeline (first paint), not to navigation start.
+  const potAnim = ov.querySelector('.intro-pot').getAnimations ? ov.querySelector('.intro-pot').getAnimations()[0] : null;
+  const schedule = () => {
+    const elapsed = potAnim && potAnim.startTime != null ? document.timeline.currentTime - potAnim.startTime : 0;
+    timer = setTimeout(morph, Math.max(0, 900 - elapsed));
+  };
+  if (potAnim) potAnim.ready.then(schedule, schedule); else schedule();
+}
+
 async function init() {
+  runIntro();
   document.querySelectorAll('.tabbar [data-icon]').forEach(el => el.replaceWith(icon(el.dataset.icon)));
   await DB.open();
   const saved = await DB.getMeta('settings');
