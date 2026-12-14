@@ -183,7 +183,10 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
 - Health check mode saves `{date, green, yellow, brown, pale}` to `p.health` (same day replaces, cap 24). Plant
   detail shows the latest, the change since the previous one (±5 points), and a Plant doctor link (symptom
   preselected) when yellow or brown rose 10+ points.
-- Key: config.js `PLANTNET_KEY` from my.plantnet.org; restrict it there to lachork.github.io and localhost.
+- Key: config.js `PLANTNET_KEY` from my.plantnet.org → /settings/api-key. There, "expose my API key" must be
+  ticked and Authorized domains must list full origins: `https://lachork.github.io` and `http://localhost:8765`
+  (scheme + host + non-default port; no trailing slash). A missing origin gives 403 "CORS error: Origin not
+  allowed". Verified 2026-12-13 from localhost: a non-plant test image returns 404 "Species not found" (= key + CORS OK).
 
 ## Other v1.4 features
 - Plant-sitter sheet (`#/sitter`, Settings → Going away?): each plant with thumb, room, next water, how much
