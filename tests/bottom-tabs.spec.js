@@ -49,11 +49,12 @@ test('installed iPhone handles rotation, safe area, keyboard-sized resizes and r
     await page.waitForTimeout(230);
     expect(await geometry(page)).toEqual([0, 0, 0, true]);
     await page.locator('main').evaluate(el => el.scrollTop = el.scrollHeight);
-    expect(await page.evaluate(() => Math.round(document.querySelector('.tabbar').getBoundingClientRect().top -
-      document.querySelector('.fab').getBoundingClientRect().bottom))).toBe(16);
+    expect(await page.evaluate(() => document.querySelector('.collection-add').getBoundingClientRect().bottom <=
+      document.querySelector('.grid').getBoundingClientRect().top)).toBe(true);
     expect(await geometry(page)).toEqual([0, 0, 0, true]);
   }
-  await page.click('.fab');
+  await page.click('.collection-add');
+  await page.getByText('Add manually', { exact: true }).click();
   await expect(page.locator('.tabbar')).toBeHidden();
   expect(await page.locator('main').evaluate(el => getComputedStyle(el).paddingBottom)).toBe('58px');
   await page.goBack();
@@ -70,7 +71,7 @@ test('installed iPhone handles rotation, safe area, keyboard-sized resizes and r
   expect(await geometry(page)).toEqual([0, 0, 0, true]);
 });
 
-test('real touch input scrolls the plant list without moving tabs or the Add button', async ({ page, errors, browserName }) => {
+test('real touch input scrolls the plant list without moving tabs or the scroll boundary', async ({ page, errors, browserName }) => {
   test.skip(browserName !== 'chromium', 'Touch injection uses CDP');
   await installed(page);
   const client = await page.context().newCDPSession(page);
@@ -81,8 +82,8 @@ test('real touch input scrolls the plant list without moving tabs or the Add but
     window.samples = [];
     function sample() {
       const bar = document.querySelector('.tabbar').getBoundingClientRect();
-      const fab = document.querySelector('.fab').getBoundingClientRect();
-      window.samples.push([scrollY, bar.bottom - innerHeight, bar.top - fab.bottom, document.querySelector('main').scrollTop]);
+      const main = document.querySelector('main').getBoundingClientRect();
+      window.samples.push([scrollY, bar.bottom - innerHeight, bar.top - main.bottom, document.querySelector('main').scrollTop]);
       if (window.samples.length < 150) requestAnimationFrame(sample);
     }
     sample();
@@ -96,7 +97,7 @@ test('real touch input scrolls the plant list without moving tabs or the Add but
   await page.waitForTimeout(350);
   const samples = await page.evaluate(() => window.samples);
   expect(Math.max(...samples.map(s => s[3]))).toBeGreaterThan(200);
-  expect(samples.every(([root, bottom, gap]) => root === 0 && bottom === 0 && gap === 16)).toBe(true);
+  expect(samples.every(([root, bottom, gap]) => root === 0 && bottom === 0 && gap === 0)).toBe(true);
 });
 
 test('glass selection follows rapid changes without moving the menu and respects reduced motion @webkit', async ({ page, errors }) => {
@@ -120,7 +121,7 @@ test('glass selection follows rapid changes without moving the menu and respects
   expect(await page.locator('.tabbar').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.click('[data-tab=plants]');
-  await page.waitForSelector('.fab');
+  await page.waitForSelector('.collection-add');
   expect(await position()).toBe(0);
   expect(await page.locator('.tabbar').evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
   await page.goBack();

@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.12.0';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -57,6 +57,10 @@ function h(tag, props, ...kids) {
 function trustedSVG(markup, cls = 'svgwrap') { const s = document.createElement('span'); s.className = cls; s.innerHTML = markup; return s; }
 
 const ICONS = {
+  grid: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
+  list: '<path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/>',
+  sort: '<path d="M4 7h4m4 0h8M4 17h8m4 0h4"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/>',
+  more: '<path stroke-width="3" d="M5 12h.1M12 12h.1M19 12h.1"/>',
   today: '<path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/><circle cx="12" cy="12" r="4"/>',
   plants: '<path d="M12 21v-8"/><path d="M12 13c0-4 3-7 7-7 0 4-3 7-7 7Z"/><path d="M12 15c0-3.3-2.7-6-6-6 0 3.3 2.7 6 6 6Z"/><path d="M8 21h8"/>',
   doctor: '<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z"/>',
@@ -275,7 +279,7 @@ const state = {
   plants: [],
   settings: { winterMode: 'auto', hemisphere: 'north', reminderTime: '09:00', calendarMode: 'daily' },
   meta: { lastBackup: null, firstUse: null, backupNudgeUntil: null, lastIcsExport: null, plantnetConsent: null, noteSeen: null },
-  filter: { room: null, q: '' },
+  filter: collectionPrefs(),
   doctor: null,           // the check-up in progress (docFresh(), set below the check-up code)
   doctorPreset: null,     // symptoms to preselect when a check-up starts from a plant
   focusField: null,       // id to focus after the next render ("Change watering schedule")
@@ -702,7 +706,9 @@ function render(moveFocus = true) {
   if (r.name !== 'scan' && r.name !== 'add') state.scanFrom = null;
   const main = $('#main');
   const scroller = appScroller();
-  const keepScroll = moveFocus ? 0 : (scroller === window ? window.scrollY : main.scrollTop);
+  const currentTop = scroller === window ? window.scrollY : main.scrollTop;
+  if (main.querySelector('.collection')) state.filter.top = currentTop;
+  const keepScroll = r.name === 'plants' ? state.filter.top : moveFocus ? 0 : currentTop;
   main.replaceChildren(view(r));
   const sheet = r.name === 'add' || r.name === 'edit';
   document.body.classList.toggle('is-sheet', sheet);
@@ -820,8 +826,13 @@ function setupPhoneLayout() {
     if (!frame) frame = requestAnimationFrame(() => { frame = 0; layout(); });
   };
   for (const event of ['resize', 'orientationchange', 'pageshow']) window.addEventListener(event, schedule);
+  // WebKit can report a new innerHeight before it dispatches window.resize.
+  window.visualViewport?.addEventListener('resize', schedule);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) schedule(); });
   schedule();
+  // During cold start WebKit can silently replace the initial Safari viewport
+  // with the installed app's full height. Recheck only during that handoff.
+  for (let ms = 150; ms <= 1200; ms += 150) setTimeout(schedule, ms);
 }
 /* On iPhone, Safari and the Home Screen app have SEPARATE storage, and Safari may wipe it after ~7 days unused. */
 const safariMode = () => isIOS && !isStandalone();
@@ -1073,41 +1084,214 @@ async function loadExamples() {
 }
 
 /* ---------------- Views: Plants ---------------- */
+function collectionPrefs() {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem('ws-collection')); } catch {}
+  return {
+    room: typeof saved?.room === 'string' ? saved.room : null,
+    layout: saved?.layout === 'list' ? 'list' : 'grid',
+    sort: ['recent', 'water'].includes(saved?.sort) ? saved.sort : 'name',
+    q: '', status: 'all', top: 0, limit: 24
+  };
+}
+
+function collectionSheet(title, choices) {
+  const sheet = h('dialog', { class: 'collection-sheet', 'aria-label': title },
+    h('h2', { text: title, tabindex: '-1', autofocus: true }),
+    choices.map(([text, glyph, run, selected]) => h('button', { type: 'button', class: 'sheet-choice',
+      'aria-pressed': selected == null ? null : String(selected),
+      onclick: () => { sheet.close(); run(); } },
+      icon(glyph), h('span', { text }), selected ? icon('check') : null)),
+    h('button', { type: 'button', class: 'btn secondary wide', onclick: () => sheet.close() }, 'Cancel'));
+  sheet.addEventListener('click', e => {
+    if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) sheet.close();
+  });
+  sheet.addEventListener('close', () => sheet.remove(), { once: true });
+  document.querySelector('.collection').append(sheet);
+  sheet.showModal();
+}
+
+function addToCollection() {
+  collectionSheet('Add a plant', [
+    ['Identify with camera', 'scan', () => go('#/scan')],
+    ['Search plant library', 'search', () => { state.focusField = 'f-species'; go('#/add'); }],
+    ['Add manually', 'plus', () => { state.focusField = 'f-name'; go('#/add'); }]
+  ]);
+}
+
+async function toggleFavorite(p) {
+  const previous = p.favorite;
+  p.favorite = !previous;
+  try { await savePlant(p); }
+  catch (e) { p.favorite = previous; saveFailed(e); return; }
+  render(false);
+  toast(p.favorite ? 'Added to favorites' : 'Removed from favorites');
+}
+
+function plantActions(p) {
+  const id = encodeURIComponent(p.id);
+  collectionSheet(p.name, [
+    ['Water', 'water', () => logAction(p, 'water')],
+    ['Feed', 'feed', () => logAction(p, 'feed')],
+    ['Start check-up', 'doctor', () => go('#/doctor/plant/' + id)],
+    [hasPhoto(p) ? 'Change photo' : 'Add photo', 'camera', () => { state.focusField = 'photo-select'; go('#/edit/' + id); }],
+    ['Edit plant', 'edit', () => go('#/edit/' + id)],
+    [p.favorite ? 'Remove from favorites' : 'Add to favorites', 'heart', () => toggleFavorite(p)]
+  ]);
+}
+
+function collectionCard({ p, d, recovery, needs }) {
+  const status = d < 0 ? 'overdue' : d === 0 ? 'due' : needs ? 'attention' : 'ready';
+  const source = state.filter.layout === 'grid' && p.photoId ? [p.photoId, null] : thumbOf(p);
+  const image = hasPhoto(p) ? photoImg(...source, { class: 'card-img', alt: '', loading: 'lazy' })
+    : h('span', { class: 'card-img card-pot' }, potEl(p));
+  const link = h('a', { class: 'card', href: '#/plant/' + encodeURIComponent(p.id), draggable: 'false' },
+    image,
+    h('span', { class: 'card-body' },
+      h('span', { class: 'card-name', text: p.name }),
+      h('span', { class: 'card-room', text: [p.room, p.sample ? 'Example' : ''].filter(Boolean).join(' · ') || CARE_BY_KEY[p.speciesKey]?.name || '' }),
+      h('span', { class: 'card-due ' + status, text: d > 0 && needs ? needs : dueText(d, p) }),
+      recovery ? h('span', { class: 'recovering' }, icon('doctor'), 'Recovering') : null),
+    p.favorite ? h('span', { class: 'marked', 'aria-label': 'Favorite', role: 'img' }, icon('heart')) : null);
+  const more = h('button', { type: 'button', class: 'plant-more', 'aria-label': 'Actions for ' + p.name,
+    'aria-haspopup': 'dialog', onclick: () => plantActions(p) }, icon('more'));
+  return h('div', { class: 'plant-item', role: 'listitem' }, link, more);
+}
+
+// One long-press handler for the entire grid. Leave scrolling and taps native.
+function collectionPress(grid) {
+  let timer, origin, held;
+  function cancel() { clearTimeout(timer); origin = null; }
+  grid.addEventListener('pointerdown', e => {
+    cancel();
+    held = null;
+    const card = e.target.closest('.card');
+    if (!card || !e.isPrimary || e.button !== 0) return;
+    origin = e;
+    timer = setTimeout(() => {
+      if (!card.isConnected || grid.closest('.collection').querySelector('dialog[open]')) return;
+      held = card;
+      card.nextElementSibling.click();
+    }, 500);
+  });
+  grid.addEventListener('pointermove', e => {
+    if (origin && Math.hypot(e.clientX - origin.clientX, e.clientY - origin.clientY) > 9) cancel();
+  });
+  for (const event of ['pointerup', 'pointercancel', 'pointerleave']) grid.addEventListener(event, cancel);
+  grid.addEventListener('contextmenu', e => { if (e.pointerType === 'touch' || held) e.preventDefault(); });
+  grid.addEventListener('click', e => {
+    if (held?.contains(e.target)) { e.preventDefault(); held = null; }
+  }, true);
+  return cancel;
+}
+
 function viewPlants() {
-  const wrap = h('div', { class: 'view' });
+  const f = state.filter, count = state.plants.length;
+  const summary = h('p', { class: 'muted', 'aria-live': 'polite' });
+  const wrap = h('div', { class: 'view collection' });
+  const button = (label, glyph, run, cls = '') => h('button', { type: 'button', class: 'glass-control ' + cls,
+    'aria-label': label, onclick: run }, icon(glyph));
+  const layouts = ['grid', 'list'].map(mode => button(mode === 'grid' ? 'Grid view' : 'List view', mode,
+    () => { if (mode !== f.layout) { f.layout = mode; refresh(); } }));
   wrap.append(h('header', { class: 'page-head with-action' },
-    h('div', null, h('h1', { text: 'Plants' }), h('p', { class: 'muted', text: state.plants.length ? plural(state.plants.length, 'plant') : 'No plants yet' })),
-    h('a', { class: 'btn secondary small', href: '#/scan' }, icon('scan'), 'Scan')));
-  const grid = h('div', { class: 'grid', role: 'list' });
-  const chipsBox = h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter by room' });
-  const drawChips = () => {
-    const rs = rooms();
-    if (state.filter.room && !rs.includes(state.filter.room)) state.filter.room = null;
-    chipsBox.replaceChildren(...(rs.length > 0 ? [null, ...rs] : []).map(r => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(state.filter.room === r),
-      onclick: () => { state.filter.room = r; drawChips(); drawGrid(); } }, r || 'All rooms')));
-  };
-  const drawGrid = () => {
-    const q = state.filter.q.trim().toLowerCase();
-    const list = state.plants.filter(p => (!state.filter.room || p.room.trim() === state.filter.room) &&
-      (!q || p.name.toLowerCase().includes(q) || p.room.toLowerCase().includes(q) || (CARE_BY_KEY[p.speciesKey] || { name: '' }).name.toLowerCase().includes(q)))
-      .sort((a, b) => a.name.localeCompare(b.name));
-    grid.replaceChildren(...list.map(p => {
-      const d = daysUntil(p);
-      return h('a', { class: 'card', role: 'listitem', href: `#/plant/${encodeURIComponent(p.id)}` },
-        hasPhoto(p) ? photoImg(...thumbOf(p), { class: 'card-img', alt: '' }) : h('span', { class: 'card-img card-pot' }, potEl(p, { badge: d <= 0 })),
-        h('span', { class: 'card-body' }, h('span', { class: 'card-name', text: p.name }), p.room ? h('span', { class: 'card-room', text: p.room }) : null,
-          h('span', { class: 'card-due ' + (d < 0 ? 'late-text' : d === 0 ? 'due-text' : ''), text: dueText(d, p) }),
-          p.sample ? h('span', { class: 'tag', text: 'Example' }) : null));
-    }));
-    if (!list.length) grid.append(h('p', { class: 'muted grid-empty', text: state.plants.length ? 'No plants match that search.' : 'Tap + to add your first plant.' }));
-  };
-  if (state.plants.length) {
-    wrap.append(h('div', { class: 'search' }, icon('search'), h('label', { class: 'sr-only', for: 'plant-search', text: 'Search plants' }),
-      h('input', { id: 'plant-search', class: 'input', type: 'search', placeholder: 'Search plants', value: state.filter.q, autocomplete: 'off',
-        oninput: e => { state.filter.q = e.target.value; drawGrid(); } })), chipsBox);
+    h('div', null, h('h1', { text: 'Plants' }), summary),
+    count ? h('div', { class: 'layout-toggle', role: 'group', 'aria-label': 'Collection view' }, layouts) : null,
+    button('Add plant', 'plus', addToCollection, 'collection-add')));
+  if (!count) {
+    f.top = 0; f.q = ''; f.status = 'all'; f.room = null;
+    wrap.append(h('section', { class: 'collection-welcome' },
+      h('div', { class: 'welcome-art', 'aria-hidden': 'true' }, potEl(normalizePlant({ id: 'welcome', name: 'Fern', speciesKey: 'pothos' }))),
+      h('h2', { text: 'Grow your windowsill' }),
+      h('p', { class: 'muted', text: 'Start with a photo, choose a plant from the library, or set your own care schedule.' }),
+      h('button', { type: 'button', class: 'btn primary', onclick: addToCollection }, icon('plus'), 'Add your first plant')));
+    return wrap;
   }
-  drawChips(); drawGrid();
-  wrap.append(grid, h('a', { class: 'fab', href: '#/add', 'aria-label': 'Add plant' }, icon('plus')));
+  const rs = rooms();
+  if (!rs.includes(f.room)) f.room = null;
+  const today = todayKey(), season = growingSeason();
+  const entries = state.plants.map(p => {
+    const sp = CARE_BY_KEY[p.speciesKey];
+    const follow = p.checkups.filter(c => c.followUp && !c.outcome);
+    const needs = follow.some(c => c.followUp <= today) ? 'Check-up due' :
+      season && p.feedEveryDays && feedDays(p) <= 0 ? 'Feed today' : '';
+    return { p, d: daysUntil(p), recovery: !!follow.length, needs,
+      added: p.addedAt || Date.parse(p.acquiredDate),
+      search: [p.name, p.room, p.sci, sp?.name, sp?.botanical, ...(sp?.aliases || [])].join(' ').toLowerCase() };
+  });
+  const input = h('input', { id: 'plant-search', class: 'input', type: 'search', placeholder: 'Search plants',
+    'aria-label': 'Search plants', value: f.q, autocomplete: 'off', oninput: () => { f.q = input.value; refresh(); } });
+  const sorts = [['name', 'Alphabetical', 'list'], ['recent', 'Recently added', 'calendar'], ['water', 'Next watering', 'water']];
+  const filters = [['all', 'All plants', 'plants'], ['favorites', 'Favorites', 'heart'], ['due', 'Needs care', 'today'], ['recovery', 'Recovering', 'doctor']];
+  const options = (choices, key) => choices.map(([value, label, glyph]) =>
+    [label, glyph, () => { f[key] = value; refresh(); }, f[key] === value]);
+  const sort = button('Sort and filter', 'sort', () => collectionSheet('Sort and filter',
+    [...options(sorts, 'sort'), ...options(filters, 'status')]));
+  const roomsBar = h('div', { class: 'room-strip', role: 'group', 'aria-label': 'Filter by room' });
+  const roomButtons = [null, ...rs].map(room => h('button', { type: 'button', class: 'chip',
+    onclick: () => { f.room = room; refresh(); } }, room || 'All rooms'));
+  if (rs.length) roomsBar.append(...roomButtons);
+  const grid = h('div', { class: 'grid', role: 'list', 'aria-label': 'Plant collection' });
+  const more = h('button', { type: 'button', class: 'btn secondary load-plants', text: 'Show more plants', onclick: appendBatch });
+  const clear = h('button', { type: 'button', class: 'link-btn', onclick: () => {
+    f.room = null; input.value = f.q = ''; f.status = 'all'; refresh();
+  } });
+  wrap.append(h('div', { class: 'collection-tools' }, h('div', { class: 'search' }, icon('search'), input), sort),
+    roomsBar, clear, grid, more);
+  let matches, drawn;
+  const byName = new Intl.Collator(undefined, { numeric: true });
+  const stopPress = collectionPress(grid);
+  const observer = 'IntersectionObserver' in window ? new IntersectionObserver(events => {
+    if (events.some(e => e.isIntersecting) && more.isConnected && !more.hidden) appendBatch();
+  }, { rootMargin: '360px' }) : null;
+  function appendBatch(size) {
+    const batch = matches.slice(drawn, drawn + (typeof size === 'number' ? size : 24));
+    grid.append(...batch.map(collectionCard));
+    drawn += batch.length;
+    f.limit = Math.max(24, drawn);
+    more.hidden = drawn >= matches.length;
+    if (more.hidden) observer?.unobserve(more);
+    else observer?.observe(more);
+  }
+  function cleanup() {
+    stopPress();
+    observer?.disconnect();
+    grid.querySelectorAll('img[data-photo-id]').forEach(img => photoIO?.unobserve(img));
+  }
+  function refresh(initial = false) {
+    cleanup();
+    const { room, sort: order, layout, status } = f;
+    const prefs = JSON.stringify({ room, sort: order, layout });
+    if (prefs !== f.saved) {
+      try { localStorage.setItem('ws-collection', prefs); f.saved = prefs; } catch {}
+    }
+    layouts.forEach((b, i) => b.setAttribute('aria-pressed', String(layout === (i ? 'list' : 'grid'))));
+    roomButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(room === (rs[i - 1] || null))));
+    sort.classList.toggle('active', order !== 'name' || status !== 'all');
+    clear.hidden = status === 'all';
+    clear.textContent = filters.find(x => x[0] === status)[1] + ' · Clear filters';
+    const q = f.q.trim().toLowerCase();
+    matches = entries.filter(x => (!room || x.p.room.trim() === room) && (!q || x.search.includes(q)) &&
+      (status === 'all' || (status === 'favorites' && x.p.favorite) ||
+       (status === 'due' && (x.d <= 0 || x.needs)) || (status === 'recovery' && x.recovery)));
+    matches.sort((a, b) => (order === 'recent' ? b.added - a.added : order === 'water' ? a.d - b.d : 0)
+      || byName.compare(a.p.name, b.p.name));
+    summary.textContent = matches.length === count ? plural(count, 'plant') : matches.length + ' of ' + count;
+    grid.classList.toggle('compact-list', layout === 'list');
+    grid.replaceChildren();
+    drawn = 0;
+    appendBatch(initial ? f.limit : 24);
+    if (!drawn) {
+      grid.append(h('p', { role: 'listitem', class: 'muted grid-empty', text: 'No plants match these filters.' }));
+      clear.hidden = false;
+      clear.textContent = 'Clear filters';
+    }
+    if (!initial && !reduceMotion()) grid.animate?.([{ opacity: .6 }, { opacity: 1 }], { duration: 160 });
+  }
+  refresh(true);
+  requestAnimationFrame(() => {
+    if (wrap.isConnected && f.room) roomsBar.scrollLeft = roomsBar.querySelector('[aria-pressed=true]').offsetLeft - 16;
+  });
+  state.leave = cleanup;
   return wrap;
 }
 
@@ -1445,7 +1629,7 @@ function viewEdit(r) {
     if (!editing && (!isKey(draft.lastWatered) || draft.lastWatered > t)) bad(lastI, 'Pick a date that is today or earlier.');
     if (draft.acquiredDate && (!isKey(draft.acquiredDate) || draft.acquiredDate > t)) bad(acqI, 'Pick a date that is today or earlier, or leave it empty.');
     if (errs.length) { errs[0].focus(); return; }
-    let base = editing || { id: uid(), log: [], growth: [] };
+    let base = editing || { id: uid(), addedAt: Date.now(), log: [], growth: [] };
     if (editing) { const cur = await DB.getPlant(editing.id).catch(() => null); if (cur) base = { ...editing, log: cur.log, growth: cur.growth, health: cur.health }; } // care logged in another window meanwhile
     const np = draft.newPhoto, recs = [];
     let photoId = draft.photoId || null, thumbId = draft.thumbId || null;
@@ -1486,7 +1670,7 @@ function viewEdit(r) {
       field('f-room', 'Room', roomI),
       h('datalist', { id: 'room-list' }, rooms().map(rm => h('option', { value: rm }))),
       h('div', { class: 'field' }, h('span', { class: 'label', text: 'Photo' }), photoPrev,
-        h('div', { class: 'photo-btns' },
+        h('div', { class: 'photo-btns', id: 'photo-select', tabindex: '-1' },
           h('input', { type: 'file', accept: 'image/*', capture: 'environment', id: 'f-cam', class: 'sr-only', onchange: onPhoto }),
           h('label', { for: 'f-cam', class: 'btn secondary small' }, icon('camera'), 'Take photo'),
           h('input', { type: 'file', accept: 'image/*', id: 'f-lib', class: 'sr-only', onchange: onPhoto }),
@@ -1517,6 +1701,8 @@ function normalizePlant(x) {
   const pid = v => typeof v === 'string' && v && v.length <= 80 ? v : null;
   return {
     id: str(x.id, 80) || uid(),
+    ...(x.favorite === true ? { favorite: true } : {}),
+    ...(Number.isSafeInteger(x.addedAt) && x.addedAt > 0 ? { addedAt: x.addedAt } : {}),
     name: str(x.name, 60).trim() || 'My plant',
     speciesKey: own(CARE_BY_KEY, x.speciesKey) ? x.speciesKey : null,
     room: str(x.room, 40),
@@ -2284,6 +2470,8 @@ async function resetAll() {
   if (!ok) return;
   await DB.clearPlants(); await DB.clearPhotos(); forgetAllPhotos();
   clearDoctorDraft(); state.doctor = docFresh(); state.plants = [];
+  try { localStorage.removeItem('ws-collection'); } catch {}
+  state.filter = collectionPrefs();
   state.settings = { winterMode: 'auto', hemisphere: guessHemisphere(), reminderTime: '09:00', calendarMode: 'daily' };
   await saveSettings();
   for (const k of ['lastIcsExport', 'lastBackup', 'backupNudgeUntil', 'plantnetConsent', 'noteSeen']) { state.meta[k] = null; await DB.setMeta(k, null); }

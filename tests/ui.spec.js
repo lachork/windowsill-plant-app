@@ -14,7 +14,7 @@ async function setup(page) {
 }
 const routes = ids => ['#/today', '#/plants', `#/plant/${ids[0]}`, `#/edit/${ids[0]}`, '#/add', '#/doctor', '#/settings', '#/sitter', '#/scan'];
 
-// Is the element's centre actually reachable (not under the tab bar, banner, toast or FAB)?
+// Is the element's centre actually reachable (not under the tab bar, banner, toast or Add button)?
 const covered = (page, sel) => page.evaluate(sel => [...document.querySelectorAll(sel)].filter(el => el.offsetParent).map(el => {
   el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
   const hit = document.elementFromPoint(x, y);
@@ -33,13 +33,13 @@ for (const scheme of ['light', 'dark']) {
         for (const h of routes(ids)) {
           await page.evaluate(h => { location.hash = h; }, h); await page.waitForTimeout(60);
           if (!(await noHScroll(page))) bad.push(`${w} ${h} scrolls sideways`);
-          for (const c of await covered(page, '.btn.water, .btn.feed, .primary-action, .fab, .sheet-head button[type="submit"], #update-banner button'))
+          for (const c of await covered(page, '.btn.water, .btn.feed, .primary-action, .collection-add, .sheet-head button[type="submit"], #update-banner button'))
             bad.push(`${w}${banner ? ' +banner' : ''} ${h}: "${c.text || c.sel}" ${c.inside ? 'covered' : 'off screen'}`);
         }
         if (banner) { // the last plant card must not sit under the FAB or the banner
           await page.evaluate(() => { location.hash = '#/plants'; }); await page.waitForTimeout(60);
           const last = await page.evaluate(() => { scrollTo(0, document.body.scrollHeight); const c = [...document.querySelectorAll('main a[href^="#/plant/"]')].pop(); const r = c.getBoundingClientRect();
-            const blockers = ['.fab', '#update-banner', '.tabbar'].map(s => document.querySelector(s)).filter(Boolean).map(e => e.getBoundingClientRect());
+            const blockers = ['.collection-add', '#update-banner', '.tabbar'].map(s => document.querySelector(s)).filter(Boolean).map(e => e.getBoundingClientRect());
             return blockers.some(b => !(r.bottom <= b.top || r.top >= b.bottom || r.right <= b.left || r.left >= b.right)); });
           if (last) bad.push(`${w} +banner #/plants: last card under FAB/banner`);
         }

@@ -28,7 +28,7 @@ test('backup round trip is exact: export -> reset -> import (with photos, growth
     const bin = atob(png.split(',')[1]), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
     const blob = new Blob([u], { type: 'image/png' });
     for (let i = 0; i < 4; i++) {
-      const p = normalizePlant({ name: `Round ${i} ${['<b>', 'é', '🌿', '"'][i]}`, room: 'Room ' + i, notes: 'n' + i, speciesKey: ['monstera', 'pothos', null, 'boston-fern'][i], waterEveryDays: 5 + i, feedEveryDays: i ? 30 : null, potColor: ['white', 'sage', 'blue', 'terracotta'][i], potSize: 'Small', light: 'low', acquiredDate: '2026-0' + (i + 1) + '-15', sci: i === 2 ? 'Polystichum munitum' : null,
+      const p = normalizePlant({ favorite: i === 1, addedAt: Date.now() - i, name: `Round ${i} ${['<b>', 'é', '🌿', '"'][i]}`, room: 'Room ' + i, notes: 'n' + i, speciesKey: ['monstera', 'pothos', null, 'boston-fern'][i], waterEveryDays: 5 + i, feedEveryDays: i ? 30 : null, potColor: ['white', 'sage', 'blue', 'terracotta'][i], potSize: 'Small', light: 'low', acquiredDate: '2026-0' + (i + 1) + '-15', sci: i === 2 ? 'Polystichum munitum' : null,
         log: [{ type: 'water', date: '2027-06-01' }, { type: 'note', date: '2027-06-02', text: 'note ' + i }], health: [{ date: '2027-05-01', green: 80, yellow: 10, brown: 5, pale: 5 }], snoozeUntil: i === 1 ? '2027-06-11' : null });
       p.photoId = uid(); p.thumbId = uid(); const g = uid(); p.growth = [{ id: g, date: '2027-05-05' }];
       await DB.putPlantAndPhotos(p, [{ id: p.photoId, plantId: p.id, kind: 'main', date: '2027-06-01', blob }, { id: p.thumbId, plantId: p.id, kind: 'thumb', date: '2027-06-01', blob }, { id: g, plantId: p.id, kind: 'growth', date: '2027-05-05', blob }]);
@@ -44,6 +44,7 @@ test('backup round trip is exact: export -> reset -> import (with photos, growth
   const before = await snapshot();
   await page.evaluate(() => { location.hash = '#/settings'; resetAll(); });
   await page.fill('#dlg-input', 'RESET'); await page.click('dialog[open] .btn.danger');
+  await expect(page.locator('#toast')).toContainText('Everything has been reset');
   await expect.poll(() => page.evaluate(() => state.plants.length)).toBe(0);
   await page.evaluate(() => { location.hash = '#/settings'; });
   await page.setInputFiles('#s-import', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(text) });

@@ -242,8 +242,8 @@ test('A25 iOS Home Screen app: bottom bars sit on the real bottom of the screen 
     tab: Math.round(document.querySelector('.tabbar').getBoundingClientRect().bottom - innerHeight) }));
   await expect.poll(bars).toEqual({ gap: '50px', tab: 50 });          // pushed down onto the screen's real bottom
   await page.evaluate(() => { location.hash = '#/plants'; });
-  const fab = await page.evaluate(() => Math.round(document.querySelector('.tabbar').getBoundingClientRect().top - document.querySelector('.fab').getBoundingClientRect().bottom));
-  expect(Math.abs(fab - 16)).toBeLessThanOrEqual(1);                   // the Add button moved with it (16px above the bar)
+  await expect(page.locator('.collection-add')).toBeInViewport();
+  await expect(page.locator('.collection-add')).toHaveCSS('position', 'static');
   await page.evaluate(() => { window.__short = 0; dispatchEvent(new Event('resize')); });  // iOS fixes its layout
   await expect.poll(bars).toEqual({ gap: '0px', tab: 0 });
 });
