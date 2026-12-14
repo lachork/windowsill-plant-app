@@ -17,7 +17,8 @@ sw.js                 cache-first app shell; CACHE_VERSION constant (bump every 
 fonts/                self-hosted Outfit + Nunito Sans (latin, variable woff2)
 icons/                icon-192, icon-512, icon-maskable-512, apple-touch-icon (180)
 icons/splash/         iPhone launch screens (plain #17452c PNGs, 10 portrait sizes), listed in sw.js SHELL
-tools/make_icons.py   regenerates icons + splash PNGs (prints nothing to paste; tags live in index.html):
+tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/tags.html (the <link> tags
+                      already in index.html; delete it after use):
                       `python tools/make_icons.py icons`
 .nojekyll             stop GitHub Pages running Jekyll
 ```
