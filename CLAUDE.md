@@ -16,7 +16,7 @@ manifest.webmanifest  relative paths (start_url/scope "./") so it works under th
 sw.js                 cache-first app shell; CACHE_VERSION constant (bump every deploy!)
 fonts/                self-hosted Outfit + Nunito Sans (latin, variable woff2)
 icons/                icon-192, icon-512, icon-maskable-512, apple-touch-icon (180)
-icons/splash/         iPhone launch screens (plain #17452c PNGs, 10 portrait sizes), listed in sw.js SHELL
+icons/splash/         iPhone launch screens (plain #17452c PNGs, 11 portrait sizes), listed in sw.js SHELL
 tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/tags.html (the <link> tags
                       already in index.html; delete it after use):
                       `python tools/make_icons.py icons`
@@ -46,13 +46,14 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   Overdue → droopy, desaturated leaves. Shelf scrolls horizontally with scroll-snap.
 - Bottom tab bar: Today, Plants, Plant doctor, Settings (safe-area padding). Add/edit is a full-screen sheet.
 
-## Data model (IndexedDB `windowsill`, stores `plants` keyPath id, `meta` key/value)
+## Data model (IndexedDB `windowsill` v2: stores `plants` keyPath id, `meta` key/value, `photos` keyPath id + index plantId)
 ```
 plant = { id, name, speciesKey|null, room, light: "low"|"medium"|"bright indirect"|"direct",
           waterEveryDays, feedEveryDays|null, potSize: ""|"Small"|"Medium"|"Large", acquiredDate,
-          notes, photo (JPEG dataURL ≤600px q0.7), thumb (160px square), sample (bool, example plants),
+          notes, photoId|null, thumbId|null, sample (bool, example plants),
+          photo|null, thumb|null,             // LEGACY data URLs: only present if converting them failed
           log: [{ type: "water"|"feed"|"repot"|"mist"|"note", date: "YYYY-MM-DD", text? }],
-          growth: [{ id, date, photo }],      // max 30 per plant
+          growth: [{ id, date, photo? }],     // max 30; id = photo record id (photo = legacy data URL fallback)
           snoozeUntil: "YYYY-MM-DD"|null,      // "Still damp": not due until this date; watering clears it
           suggestDismissedUntil: "YYYY-MM-DD"|null }  // "Keep" on a smart-schedule suggestion (60 days)
 meta.settings = { winterMode: "auto"|"on"|"off", hemisphere: "north"|"south", reminderTime: "09:00",
@@ -62,8 +63,23 @@ meta.firstUse = "YYYY-MM-DD"        // set on first launch (backup nudge timing)
 meta.lastBackup = "YYYY-MM-DD"|null // set on every backup export
 meta.backupNudgeUntil = date|null   // backup card dismissed (14 days)
 meta.lastIcsExport = { date, mode, signature }|null   // see Calendar below
+photo  = { id, plantId, kind: "main"|"thumb"|"growth", date, blob }   // JPEG Blob via canvas.toBlob, q0.7
+         // main ≤600px, thumb 160px square, growth ≤600px
 localStorage "ws-install-dismissed" = Android/desktop install banner dismissed
 ```
+Photos (v1.3): plant records stay tiny (a few hundred bytes), so watering/editing never rewrites image data.
+- All writes that touch photos go through `DB.putPlantAndPhotos(p, newRecs, deleteIds)` (one transaction);
+  `DB.deletePlantAndPhotos(id)` uses the plantId index. Reset clears both stores. Plain care changes: `savePlant(p)`.
+- Display: `photoImg(id, legacyDataURL, props)` gives an `<img decoding=async>` whose src is set only when it nears
+  the screen (IntersectionObserver). Object URLs are cached (`photoURLs`, LRU 200) and revoked on delete/eviction
+  (`forgetPhoto`). Lists use thumbs (`thumbOf(p)`); the full photo and growth photos only on plant detail.
+- Migration v1 -> v2 runs in `onupgradeneeded` (`migratePhotosInUpgrade`, synchronous `dataURLToBlob`), then
+  `migrateLeftoverPhotos()` retries anything left on every start. `extractPhotos()` is idempotent and lossless:
+  only data-URL fields are touched and a failed conversion keeps the data URL on the plant (still displayed).
+- Backup format is unchanged: export inlines photos as data URLs (`photo`, `thumb`, `growth[].photo`; ids
+  stripped), built plant by plant as Blob parts with a progress toast. Import replaces everything and converts
+  the data URLs back to Blobs plant by plant (progress toast, yields between plants). On phones, if preparing
+  took > 2.5s, a "Backup ready · Save backup" dialog gets a fresh tap for the share sheet.
 `normalizePlant()` sanitizes every plant (incl. snoozeUntil/suggestDismissedUntil) on load and on backup
 import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plants }` (plants include all fields).
 
@@ -104,11 +120,24 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
   background scales into the real `.sill` rect, the ledge moves onto the real ledge, the pot flies to the first
   shelf pot and cross-fades, and main + tab bar fade in. Any other route: overlay fades out. Web Animations API.
 - Cold launch only (it is static markup, so it plays once per page load; never on visibilitychange or routing).
+  Not at all after an update reload: the inline script removes #intro if sessionStorage `ws-reloaded` is < 10s old.
+- The morph lands on the first non-overdue pot that is on screen (else the first pot); the intro ledge fades out
+  in the first 30% of the morph so no grey bar is left under the shrinking band.
   Tap (click, so the tap can't fall through) or any key skips straight to the end. The app renders underneath
   immediately; the update banner waits until the overlay is gone.
-- Launch screen: manifest `background_color` #17452c (Android splash); `apple-touch-startup-image` tags for iPhone;
+- Launch screen: manifest `background_color` #17452c (Android splash); `apple-touch-startup-image` tags for iPhone
+  (11 sizes incl. iPhone Air 1260×2736);
   status bar `black-translucent` with a fixed green `body::before` strip of height env(safe-area-inset-top) so the
   status bar never shows white and stays readable on white pages.
+
+## Layout rules (v1.3)
+- Today rows (`li.row`) are a grid: [thumb + text (min-width 0)] [button, never shrinks]; "Still damp"
+  (`.row-extra`) sits in row 2 under the text column. Names clamp to 2 lines; rooms (`.row-room`) are one line
+  with ellipsis and wrap below the status when both don't fit. Cards: name 2 lines, room 1 line.
+- Toast: top of screen; bottom in the add/edit sheet and on plant detail (top would cover Back/Edit), lifted
+  above the update banner when that shows (`body.has-update`).
+- Coming back to the app (visibilitychange) only re-renders if the day changed (`state.renderedDay`), so focus and
+  the keyboard survive; a timer also re-renders at local midnight while the app stays open.
 
 ## iPhone specifics
 - Safari and the Home Screen app have SEPARATE storage; Safari can wipe data after ~7 days unused.
@@ -127,7 +156,22 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
 Serve the folder (`python -m http.server 8765`), then load at 390×844, add a plant, water it, screenshot
 Today + Plant detail in light and dark, and check `scrollWidth <= clientWidth` at 360/390/430 for every route.
 iPhone emulation is not standalone, so it exercises Safari mode. Wait for `#intro` to be detached after a cold
-load before clicking/screenshotting (or record it: frames at ~0/300/600/900/1200ms + a video). Top-level `state`, `byId`, `render`, `todayKey`,
+load before clicking/screenshotting (or record it: frames every ~250ms + a video). In-app confirms are a
+`<dialog>`: click its button (page.on('dialog') does not see them).
+v1.3 checks (all must pass):
+- Layout: plant name "Grandma's enormous variegated monstera", room "Upstairs guest bathroom window"; every route
+  (today, plants, plant, edit, add, doctor with that plant picked, settings) at 360/375/390/430:
+  `scrollWidth <= clientWidth` and every `.btn.water`/`.btn.feed` fully inside the viewport. Toast with the long
+  name stays inside; toast on plant detail doesn't overlap `.detail-bar a` or `.primary-action`.
+- Migration: create a v1 DB (on a 404 page of the same origin) with data-URL photo/thumb/growth plus one corrupt
+  data URL; load the app: DB version 2, Blobs in `photos`, no `data:` left in the good plant, corrupt one kept,
+  photos display, reload doesn't duplicate.
+- Perf: seed 15 plants × (main + thumb + 30 growth) Blobs, reload, log time to Today rendered, JS heap
+  (CDP Runtime.getHeapUsage) and median `logAction(p,'water')` time; compare with the same 15 plants without
+  photos (1.3.0: ~50ms, 2.4MB, ~5ms both ways). Gallery images load only when scrolled to.
+- Backup round trip (17.6MB for that seed): export has data URLs and no ids; import restores 15×32 photo records.
+- Intro absent when `ws-reloaded` was just set; present on a normal cold load. visibilitychange keeps focus in
+  the Plants search. Top-level `state`, `byId`, `render`, `todayKey`,
 `addDays` are reachable from `page.evaluate` for seeding test data (e.g. watering history, hemisphere).
 - Copy is US English (fertilizer, color, gray, centimeters, drafts, fall) with metric + inch equivalents.
 

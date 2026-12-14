@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.3.0';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -81,12 +81,18 @@ const DB = {
   async open() {
     try {
       this.db = await new Promise((res, rej) => {
-        const r = indexedDB.open('windowsill', 1);
-        r.onupgradeneeded = () => { r.result.createObjectStore('plants', { keyPath: 'id' }); r.result.createObjectStore('meta'); };
-        r.onsuccess = () => res(r.result);
+        const r = indexedDB.open('windowsill', 2);
+        r.onupgradeneeded = e => {
+          const db = r.result;
+          if (!db.objectStoreNames.contains('plants')) db.createObjectStore('plants', { keyPath: 'id' });
+          if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+          if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'id' }).createIndex('plantId', 'plantId');
+          if (e.oldVersion >= 1) migratePhotosInUpgrade(r.transaction); // v1 -> v2: data-URL photos -> Blobs
+        };
+        r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); res(r.result); };
         r.onerror = () => rej(r.error);
       });
-    } catch (e) { this.mem = { plants: new Map(), meta: new Map() }; }
+    } catch (e) { this.mem = { plants: new Map(), meta: new Map(), photos: new Map() }; }
   },
   run(store, mode, fn) {
     if (this.mem) return Promise.resolve(fn(null, this.mem[store]));
@@ -102,8 +108,106 @@ const DB = {
   delPlant(id) { return this.run('plants', 'readwrite', (s, m) => s ? s.delete(id) : m.delete(id)); },
   clearPlants() { return this.run('plants', 'readwrite', (s, m) => s ? s.clear() : m.clear()); },
   getMeta(k) { return this.run('meta', 'readonly', (s, m) => s ? s.get(k) : m.get(k)); },
-  setMeta(k, v) { return this.run('meta', 'readwrite', (s, m) => s ? s.put(v, k) : m.set(k, v)); }
+  setMeta(k, v) { return this.run('meta', 'readwrite', (s, m) => s ? s.put(v, k) : m.set(k, v)); },
+  getPhoto(id) { return this.run('photos', 'readonly', (s, m) => s ? s.get(id) : m.get(id)); },
+  clearPhotos() { return this.run('photos', 'readwrite', (s, m) => s ? s.clear() : m.clear()); },
+  // One transaction: the plant record plus any photo writes/deletes, so a photo is never half-saved.
+  putPlantAndPhotos(p, recs = [], delIds = []) {
+    if (this.mem) { recs.forEach(x => this.mem.photos.set(x.id, x)); delIds.forEach(id => this.mem.photos.delete(id)); this.mem.plants.set(p.id, p); return Promise.resolve(); }
+    return new Promise((res, rej) => {
+      const t = this.db.transaction(['plants', 'photos'], 'readwrite'), ph = t.objectStore('photos');
+      recs.forEach(x => ph.put(x)); delIds.forEach(id => ph.delete(id)); t.objectStore('plants').put(p);
+      t.oncomplete = () => res(); t.onerror = t.onabort = () => rej(t.error);
+    });
+  },
+  deletePlantAndPhotos(id) {
+    if (this.mem) { for (const [k, v] of this.mem.photos) if (v.plantId === id) this.mem.photos.delete(k); this.mem.plants.delete(id); return Promise.resolve(); }
+    return new Promise((res, rej) => {
+      const t = this.db.transaction(['plants', 'photos'], 'readwrite'), ph = t.objectStore('photos');
+      ph.index('plantId').openKeyCursor(IDBKeyRange.only(id)).onsuccess = e => { const c = e.target.result; if (c) { ph.delete(c.primaryKey); c.continue(); } };
+      t.objectStore('plants').delete(id);
+      t.oncomplete = () => res(); t.onerror = t.onabort = () => rej(t.error);
+    });
+  }
 };
+
+/* ---------------- Photo storage ----------------
+ * Photos live in the "photos" store as Blobs: { id, plantId, kind: 'main'|'thumb'|'growth', date, blob }.
+ * Plants keep only ids (photoId, thumbId, growth[].id). A plant may still carry a legacy data URL in
+ * photo/thumb/growth[].photo if converting it ever failed: we never drop a photo, we just show it from there. */
+const isDataURL = v => typeof v === 'string' && v.startsWith('data:');
+function dataURLToBlob(u) {
+  const i = u.indexOf(','), head = u.slice(5, i), body = u.slice(i + 1);
+  if (i < 0) throw new Error('bad data URL');
+  const b64 = /;base64$/i.test(head), type = head.replace(/;base64$/i, '') || 'image/jpeg';
+  const bin = b64 ? atob(body) : decodeURIComponent(body);
+  const a = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) a[k] = bin.charCodeAt(k);
+  return new Blob([a], { type });
+}
+const hasInlinePhotos = p => isDataURL(p.photo) || isDataURL(p.thumb) || (p.growth || []).some(g => g && isDataURL(g.photo));
+/* Moves a plant's inline data-URL photos into photo records. Synchronous (safe inside an upgrade transaction),
+ * idempotent (only touches fields that still hold data URLs), and lossless (on failure the data URL stays). */
+function extractPhotos(p) {
+  const recs = [];
+  const conv = (u, kind, date, id) => { try { const r = { id: id || uid(), plantId: p.id, kind, date: isKey(date) ? date : todayKey(), blob: dataURLToBlob(u) }; recs.push(r); return r.id; } catch (e) { return null; } };
+  if (isDataURL(p.photo)) { const id = conv(p.photo, 'main', p.acquiredDate); if (id) { p.photoId = id; p.photo = null; } }
+  if (isDataURL(p.thumb)) { const id = conv(p.thumb, 'thumb', p.acquiredDate); if (id) { p.thumbId = id; p.thumb = null; } }
+  if (Array.isArray(p.growth)) for (const g of p.growth) {
+    if (g && isDataURL(g.photo)) { const id = conv(g.photo, 'growth', g.date, typeof g.id === 'string' && g.id ? g.id : null); if (id) { g.id = id; delete g.photo; } }
+  }
+  return recs;
+}
+function migratePhotosInUpgrade(tx) {
+  const plants = tx.objectStore('plants'), photos = tx.objectStore('photos');
+  plants.openCursor().onsuccess = e => {
+    const c = e.target.result; if (!c) return;
+    const p = c.value;
+    if (p && hasInlinePhotos(p)) { const recs = extractPhotos(p); if (recs.length) { recs.forEach(r => photos.put(r)); c.update(p); } }
+    c.continue();
+  };
+}
+async function migrateLeftoverPhotos() { // re-run safety: anything the upgrade could not convert gets another try
+  for (let i = 0; i < state.plants.length; i++) {
+    const p = state.plants[i]; if (!hasInlinePhotos(p)) continue;
+    const q = JSON.parse(JSON.stringify(p)), recs = extractPhotos(q);
+    if (!recs.length) continue;
+    try { await DB.putPlantAndPhotos(q, recs); state.plants[i] = q; } catch (e) { /* keep the data URLs */ }
+  }
+}
+
+/* Lazy photo loading: <img> gets its src only when it scrolls near the screen. Object URLs are cached
+ * (Map id -> URL, small LRU) so re-renders don't flash; URLs are revoked on delete and on eviction. */
+const photoURLs = new Map();
+const PHOTO_CACHE_MAX = 200;
+async function photoURL(id) {
+  if (photoURLs.has(id)) { const u = photoURLs.get(id); photoURLs.delete(id); photoURLs.set(id, u); return u; }
+  const rec = await DB.getPhoto(id);
+  if (!rec || !rec.blob) return null;
+  if (photoURLs.has(id)) return photoURLs.get(id);
+  const u = URL.createObjectURL(rec.blob); photoURLs.set(id, u);
+  while (photoURLs.size > PHOTO_CACHE_MAX) { const [k, v] = photoURLs.entries().next().value; photoURLs.delete(k); URL.revokeObjectURL(v); }
+  return u;
+}
+function forgetPhoto(id) { const u = id && photoURLs.get(id); if (u) { URL.revokeObjectURL(u); photoURLs.delete(id); } }
+function forgetAllPhotos() { photoURLs.forEach(u => URL.revokeObjectURL(u)); photoURLs.clear(); }
+let photoIO = null;
+async function loadPhotoInto(img) {
+  const id = img.dataset.photoId;
+  const u = await photoURL(id).catch(() => null);
+  if (u && img.dataset.photoId === id) { img.src = u; img.removeAttribute('data-photo-id'); }
+}
+function photoImg(id, legacy, props) { // id = photo record id; legacy = data URL fallback
+  const img = h('img', { decoding: 'async', ...props });
+  if (!id) { if (legacy) img.src = legacy; return img; }
+  if (photoURLs.has(id)) { img.src = photoURLs.get(id); return img; }
+  img.dataset.photoId = id;
+  if (!('IntersectionObserver' in window)) { loadPhotoInto(img); return img; }
+  photoIO = photoIO || new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { photoIO.unobserve(e.target); loadPhotoInto(e.target); } }), { rootMargin: '300px' });
+  photoIO.observe(img);
+  return img;
+}
+const hasPhoto = p => !!(p.photoId || p.photo);
+const thumbOf = p => p.thumbId ? [p.thumbId, null] : p.thumb ? [null, p.thumb] : p.photoId ? [p.photoId, null] : [null, p.photo];
 
 /* ---------------- State ---------------- */
 const state = {
@@ -114,7 +218,8 @@ const state = {
   doctor: { symptom: null, plantId: '' },
   animate: null,          // Map plantId -> moisture before watering (refills the soil gauge)
   installPrompt: null,
-  draft: null             // add/edit form working copy
+  draft: null,            // add/edit form working copy
+  renderedDay: null       // todayKey() of the last render (re-render on a new day only)
 };
 const byId = id => state.plants.find(p => p.id === id);
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
@@ -234,7 +339,7 @@ function potEl(p, opts = {}) {
   return trustedSVG(potMarkup(p, { ...opts, animateFrom: anim }), 'potwrap');
 }
 function thumbEl(p, cls = 'thumb') {
-  if (p.thumb) return h('img', { class: cls, src: p.thumb, alt: '', loading: 'lazy' });
+  if (hasPhoto(p)) { const [id, legacy] = thumbOf(p); return photoImg(id, legacy, { class: cls, alt: '' }); }
   const w = h('span', { class: cls + ' thumb-pot' }); w.append(potEl(p)); return w;
 }
 function runGaugeAnimations() {
@@ -382,13 +487,13 @@ function drawResized(img, max, square) {
     const k = Math.min(1, max / Math.max(w, hh)); c.width = Math.round(w * k); c.height = Math.round(hh * k);
     ctx.drawImage(img, 0, 0, c.width, c.height);
   }
-  return c.toDataURL('image/jpeg', 0.7);
+  return new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('Could not encode photo')), 'image/jpeg', 0.7));
 }
-async function processPhoto(file) {
+async function processPhoto(file, withThumb = true) { // -> { photo: Blob (600px), thumb: Blob (160px square) }
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Could not read that image')); i.src = url; });
-    return { photo: drawResized(img, 600, false), thumb: drawResized(img, 160, true) };
+    return { photo: await drawResized(img, 600, false), thumb: withThumb ? await drawResized(img, 160, true) : null };
   } finally { URL.revokeObjectURL(url); }
 }
 async function storageWarning() {
@@ -416,6 +521,8 @@ function render(moveFocus = true) {
   main.replaceChildren(view(r));
   const sheet = r.name === 'add' || r.name === 'edit';
   document.body.classList.toggle('is-sheet', sheet);
+  document.body.classList.toggle('is-detail', r.name === 'plant'); // toast moves to the bottom: never over Back/Edit
+  state.renderedDay = todayKey();
   const tab = { plant: 'plants', add: 'plants', edit: 'plants' }[r.name] || r.name;
   document.querySelectorAll('.tabbar a').forEach(a => a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (moveFocus) { window.scrollTo(0, 0); const h1 = main.querySelector('h1'); if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); } }
@@ -428,6 +535,7 @@ function render(moveFocus = true) {
 const upd = { reg: null, waiting: null, requested: false, reloading: false, lastCheck: 0 };
 const isBusy = () => ['add', 'edit'].includes(route().name) || !!document.querySelector('dialog[open]');
 function drawUpdateBanner() {
+  queueMicrotask(() => document.body.classList.toggle('has-update', !!document.getElementById('update-banner')));
   let el = document.getElementById('update-banner');
   const show = !!upd.waiting && !isBusy() && !document.getElementById('intro');
   if (!show) { if (el) el.remove(); return; }
@@ -548,7 +656,7 @@ function viewToday() {
   else needs.append(h('ul', { class: 'rows' }, due.map(({ p, d }) => h('li', { class: 'row' },
     h('a', { class: 'row-link', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p),
       h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }),
-        h('span', { class: 'row-sub' }, p.room ? h('span', { text: p.room }) : null, h('span', { class: d < 0 ? 'late-text' : 'due-text', text: d < 0 ? dueText(d) : 'Due today' })))),
+        h('span', { class: 'row-sub' }, p.room ? h('span', { class: 'row-room', text: p.room }) : null, h('span', { class: d < 0 ? 'late-text' : 'due-text', text: d < 0 ? dueText(d) : 'Due today' })))),
     h('button', { class: 'btn water', type: 'button', 'aria-label': `Water ${p.name}`, onclick: () => logAction(p, 'water') }, icon('water'), 'Water'),
     h('div', { class: 'row-extra' }, h('button', { class: 'link-btn', type: 'button', 'aria-label': `${p.name}: soil still damp, check again later`, onclick: () => snooze(p) }, 'Still damp'))))));
   wrap.append(needs);
@@ -558,7 +666,7 @@ function viewToday() {
     h('ul', { class: 'rows' }, feeds.map(({ p, d }) => h('li', { class: 'row' },
       h('a', { class: 'row-link', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p),
         h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }),
-          h('span', { class: 'row-sub' }, p.room ? h('span', { text: p.room }) : null, h('span', { class: d < 0 ? 'late-text' : 'feed-text', text: d < 0 ? (d === -1 ? '1 day late' : `${-d} days late`) : 'Due today' })))),
+          h('span', { class: 'row-sub' }, p.room ? h('span', { class: 'row-room', text: p.room }) : null, h('span', { class: d < 0 ? 'late-text' : 'feed-text', text: d < 0 ? (d === -1 ? '1 day late' : `${-d} days late`) : 'Due today' })))),
       h('button', { class: 'btn feed', type: 'button', 'aria-label': `Feed ${p.name}`, onclick: () => logAction(p, 'feed') }, icon('feed'), 'Feed'))))));
 
   const coming = h('section', { class: 'section', 'aria-labelledby': 'h-coming' }, h('h2', { id: 'h-coming', text: 'Coming up' }));
@@ -570,7 +678,7 @@ function viewToday() {
     const key = addDays(t, i);
     coming.append(h('div', { class: 'day' }, h('h3', { class: 'day-label', text: i === 1 ? 'Tomorrow' : fmtLong(key) }),
       h('ul', { class: 'rows compact' }, day.map(({ p }) => h('li', null, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm'),
-        h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), p.room ? h('span', { class: 'row-sub', text: p.room }) : null)))))));
+        h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), p.room ? h('span', { class: 'row-sub row-room', text: p.room }) : null)))))));
   }
   if (!any) coming.append(h('p', { class: 'muted', text: 'Nothing else in the next 7 days.' }));
   wrap.append(coming);
@@ -629,7 +737,7 @@ function viewPlants() {
     grid.replaceChildren(...list.map(p => {
       const d = daysUntil(p);
       return h('a', { class: 'card', role: 'listitem', href: `#/plant/${encodeURIComponent(p.id)}` },
-        p.photo ? h('img', { class: 'card-img', src: p.thumb || p.photo, alt: '', loading: 'lazy' }) : h('span', { class: 'card-img card-pot' }, potEl(p, { badge: d <= 0 })),
+        hasPhoto(p) ? photoImg(...thumbOf(p), { class: 'card-img', alt: '' }) : h('span', { class: 'card-img card-pot' }, potEl(p, { badge: d <= 0 })),
         h('span', { class: 'card-body' }, h('span', { class: 'card-name', text: p.name }), p.room ? h('span', { class: 'card-room', text: p.room }) : null,
           h('span', { class: 'card-due ' + (d < 0 ? 'late-text' : d === 0 ? 'due-text' : ''), text: dueText(d, p) }),
           p.sample ? h('span', { class: 'tag', text: 'Example' }) : null));
@@ -653,11 +761,11 @@ function viewPlant(r) {
   const sp = CARE_BY_KEY[p.speciesKey];
   const d = daysUntil(p), next = nextWater(p);
   const wrap = h('div', { class: 'view detail' });
-  const top = h('div', { class: 'detail-top' + (p.photo ? ' has-photo' : '') },
+  const top = h('div', { class: 'detail-top' + (hasPhoto(p) ? ' has-photo' : '') },
     h('div', { class: 'detail-bar' },
       h('a', { class: 'icon-btn on-dark', href: '#/plants', 'aria-label': 'Back to plants' }, icon('back')),
       h('a', { class: 'icon-btn on-dark', href: `#/edit/${encodeURIComponent(p.id)}`, 'aria-label': `Edit ${p.name}` }, icon('edit'))),
-    p.photo ? h('img', { class: 'detail-photo', src: p.photo, alt: `Photo of ${p.name}` }) : h('div', { class: 'detail-pot' }, potEl(p, { badge: d <= 0 })));
+    hasPhoto(p) ? photoImg(p.photoId, p.photoId ? null : p.photo, { class: 'detail-photo', alt: `Photo of ${p.name}` }) : h('div', { class: 'detail-pot' }, potEl(p, { badge: d <= 0 })));
   wrap.append(top);
 
   const head = h('div', { class: 'detail-head pad' },
@@ -716,7 +824,11 @@ function viewPlant(r) {
   const gInput = h('input', { type: 'file', accept: 'image/*', class: 'sr-only', id: 'growth-input', onchange: async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     if (p.growth.length >= MAX_GROWTH_PHOTOS) { toast(`You have ${MAX_GROWTH_PHOTOS} photos for this plant. Delete an old one first.`); return; }
-    try { const { photo } = await processPhoto(f); p.growth.push({ id: uid(), date: todayKey(), photo }); await savePlant(p); render(false); toast('Photo added'); storageWarning(); }
+    try {
+      const { photo } = await processPhoto(f, false), id = uid(), date = todayKey();
+      p.growth.push({ id, date }); await DB.putPlantAndPhotos(p, [{ id, plantId: p.id, kind: 'growth', date, blob: photo }]);
+      render(false); toast('Photo added'); storageWarning();
+    }
     catch (x) { toast('Sorry, that photo could not be read.'); }
   } });
   growth.append(gInput, h('label', { for: 'growth-input', class: 'btn secondary' }, icon('camera'), 'Add growth photo'));
@@ -724,11 +836,11 @@ function viewPlant(r) {
     const gs = [...p.growth].sort((a, b) => b.date.localeCompare(a.date));
     growth.append(h('p', { class: 'muted small', text: `${p.growth.length} of ${MAX_GROWTH_PHOTOS} photos. Scroll back to see how it has grown.` }),
       h('ul', { class: 'gallery' }, gs.map(g => h('li', { class: 'gallery-item' },
-        h('img', { src: g.photo, alt: `${p.name} on ${fmt(g.date, { month: 'long', day: 'numeric', year: 'numeric' })}`, loading: 'lazy' }),
+        photoImg(g.photo ? null : g.id, g.photo, { alt: `${p.name} on ${fmt(g.date, { month: 'long', day: 'numeric', year: 'numeric' })}` }),
         h('div', { class: 'gallery-cap' }, h('span', { text: fmt(g.date, { month: 'short', day: 'numeric', year: 'numeric' }) }),
           h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Delete photo from ${fmt(g.date)}`, onclick: async () => {
             if (!(await ask({ title: 'Delete this photo?', body: 'This cannot be undone.', confirmLabel: 'Delete', danger: true }))) return;
-            p.growth = p.growth.filter(x => x !== g); await savePlant(p); render(false); toast('Photo deleted');
+            p.growth = p.growth.filter(x => x !== g); await DB.putPlantAndPhotos(p, [], g.photo ? [] : [g.id]); forgetPhoto(g.id); render(false); toast('Photo deleted');
           } }, icon('trash')))))));
   } else growth.append(h('p', { class: 'muted small', text: 'Take a photo every month or so to watch it grow.' }));
   wrap.append(growth);
@@ -761,7 +873,7 @@ function notFound() {
 function viewEdit(r) {
   const editing = r.name === 'edit' ? byId(r.id) : null;
   if (r.name === 'edit' && !editing) return notFound();
-  const src = editing || { name: '', speciesKey: null, room: '', light: 'medium', waterEveryDays: 7, feedEveryDays: 30, potSize: '', acquiredDate: todayKey(), notes: '', photo: null, thumb: null };
+  const src = editing || { name: '', speciesKey: null, room: '', light: 'medium', waterEveryDays: 7, feedEveryDays: 30, potSize: '', acquiredDate: todayKey(), notes: '', photo: null, thumb: null, photoId: null, thumbId: null };
   const draft = state.draft && state.draft.for === (editing ? editing.id : 'new') ? state.draft : { for: editing ? editing.id : 'new', ...src, lastWatered: todayKey(), speciesChosen: !!editing };
   state.draft = draft;
   const t = todayKey();
@@ -802,12 +914,15 @@ function viewEdit(r) {
 
   // Photo
   const photoPrev = h('div', { class: 'photo-prev' });
-  const drawPhoto = () => photoPrev.replaceChildren(draft.photo
-    ? h('div', { class: 'photo-row' }, h('img', { src: draft.thumb || draft.photo, alt: 'Selected photo' }), h('button', { type: 'button', class: 'link-btn', onclick: () => { draft.photo = draft.thumb = null; drawPhoto(); } }, 'Remove photo'))
+  const dropNew = () => { if (draft.newPhoto) URL.revokeObjectURL(draft.newPhoto.url); draft.newPhoto = null; };
+  const drawPhoto = () => photoPrev.replaceChildren(draft.newPhoto || hasPhoto(draft)
+    ? h('div', { class: 'photo-row' },
+      draft.newPhoto ? h('img', { src: draft.newPhoto.url, alt: 'Selected photo', decoding: 'async' }) : photoImg(...thumbOf(draft), { alt: 'Selected photo' }),
+      h('button', { type: 'button', class: 'link-btn', onclick: () => { dropNew(); draft.photo = draft.thumb = draft.photoId = draft.thumbId = null; drawPhoto(); } }, 'Remove photo'))
     : h('p', { class: 'muted small', text: 'Optional. Without a photo, we draw a little pot.' }));
   const onPhoto = async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    try { Object.assign(draft, await processPhoto(f)); drawPhoto(); } catch (x) { toast('Sorry, that photo could not be read.'); }
+    try { const r = await processPhoto(f); dropNew(); draft.newPhoto = { ...r, url: URL.createObjectURL(r.thumb) }; drawPhoto(); } catch (x) { toast('Sorry, that photo could not be read.'); }
   };
   drawPhoto();
 
@@ -834,15 +949,24 @@ function viewEdit(r) {
     if (draft.acquiredDate && (!isKey(draft.acquiredDate) || draft.acquiredDate > t)) bad(acqI, 'Pick a date that is today or earlier, or leave it empty.');
     if (errs.length) { errs[0].focus(); return; }
     const base = editing || { id: uid(), log: [], growth: [] };
+    const np = draft.newPhoto, recs = [];
+    let photoId = draft.photoId || null, thumbId = draft.thumbId || null;
+    if (np) {
+      photoId = uid(); thumbId = uid();
+      recs.push({ id: photoId, plantId: base.id, kind: 'main', date: t, blob: np.photo }, { id: thumbId, plantId: base.id, kind: 'thumb', date: t, blob: np.thumb });
+    }
+    const gone = editing ? [editing.photoId, editing.thumbId].filter(x => x && x !== photoId && x !== thumbId) : [];
     const p = normalizePlant({ ...base, name: draft.name.trim(), speciesKey: draft.speciesKey, room: draft.room.trim(), light: draft.light, waterEveryDays: wv,
-      feedEveryDays: fv ? Number(fv) : null, potSize: draft.potSize, acquiredDate: draft.acquiredDate || t, notes: draft.notes.trim(), photo: draft.photo, thumb: draft.thumb });
+      feedEveryDays: fv ? Number(fv) : null, potSize: draft.potSize, acquiredDate: draft.acquiredDate || t, notes: draft.notes.trim(),
+      photoId, thumbId, photo: np ? null : draft.photo, thumb: np ? null : draft.thumb });
     if (!editing) p.log.push({ type: 'water', date: draft.lastWatered });
     if (editing) Object.assign(editing, p); else state.plants.push(p);
-    await savePlant(editing || p);
+    await DB.putPlantAndPhotos(editing || p, recs, gone);
+    gone.forEach(forgetPhoto); if (np) { URL.revokeObjectURL(np.url); draft.newPhoto = null; }
     state.draft = null; updateBadge();
     toast(editing ? 'Saved' : `${p.name} is on your windowsill`);
     go(`#/plant/${encodeURIComponent(p.id)}`);
-    if (p.photo) storageWarning();
+    if (np) storageWarning();
   } },
     h('header', { class: 'sheet-head' },
       h('button', { type: 'button', class: 'link-btn', onclick: close }, 'Cancel'),
@@ -871,7 +995,7 @@ function viewEdit(r) {
         h('button', { type: 'submit', class: 'btn primary wide' }, editing ? 'Save changes' : 'Add plant'),
         editing ? h('button', { type: 'button', class: 'btn danger-outline wide', onclick: async () => {
           if (!(await ask({ title: `Delete ${editing.name}?`, body: 'Its care history and photos will be deleted too. This cannot be undone.', confirmLabel: 'Delete plant', danger: true }))) return;
-          await DB.delPlant(editing.id); state.plants = state.plants.filter(x => x !== editing); state.draft = null; updateBadge();
+          await DB.deletePlantAndPhotos(editing.id); [editing.photoId, editing.thumbId, ...editing.growth.map(g => g.id)].forEach(forgetPhoto); state.plants = state.plants.filter(x => x !== editing); state.draft = null; updateBadge();
           toast(`${editing.name} deleted`); go('#/plants');
         } }, icon('trash'), 'Delete plant') : null)));
   return h('div', { class: 'view sheet' }, form);
@@ -881,6 +1005,7 @@ function normalizePlant(x) {
   const str = (v, max) => (typeof v === 'string' ? v : '').slice(0, max);
   const img = v => typeof v === 'string' && v.startsWith('data:image/') ? v : null;
   const int = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
+  const pid = v => typeof v === 'string' && v && v.length <= 80 ? v : null;
   return {
     id: str(x.id, 80) || uid(),
     name: str(x.name, 60).trim() || 'My plant',
@@ -892,9 +1017,11 @@ function normalizePlant(x) {
     potSize: POT_SIZES.includes(x.potSize) ? x.potSize : '',
     acquiredDate: isKey(x.acquiredDate) ? x.acquiredDate : todayKey(),
     notes: str(x.notes, 500),
-    photo: img(x.photo), thumb: img(x.thumb),
+    photoId: pid(x.photoId), thumbId: pid(x.thumbId),
+    photo: img(x.photo), thumb: img(x.thumb), // legacy data URLs: only kept if converting them failed (or in a backup being imported)
     log: (Array.isArray(x.log) ? x.log : []).filter(e => e && LOG_LABEL[e.type] && isKey(e.date)).map(e => e.text ? { type: e.type, date: e.date, text: str(e.text, 500) } : { type: e.type, date: e.date }),
-    growth: (Array.isArray(x.growth) ? x.growth : []).filter(g => g && isKey(g.date) && img(g.photo)).slice(-MAX_GROWTH_PHOTOS).map(g => ({ id: str(g.id, 80) || uid(), date: g.date, photo: g.photo })),
+    growth: (Array.isArray(x.growth) ? x.growth : []).filter(g => g && isKey(g.date) && (img(g.photo) || pid(g.id))).slice(-MAX_GROWTH_PHOTOS)
+      .map(g => img(g.photo) ? { id: str(g.id, 80) || uid(), date: g.date, photo: g.photo } : { id: g.id, date: g.date }),
     sample: !!x.sample,
     snoozeUntil: isKey(x.snoozeUntil) ? x.snoozeUntil : null,
     suggestDismissedUntil: isKey(x.suggestDismissedUntil) ? x.suggestDismissedUntil : null
@@ -1074,10 +1201,38 @@ async function saveFile(name, type, text, title) { // -> 'shared' | 'cancelled' 
   download(name, type, text);
   return 'downloaded';
 }
+const yieldUI = () => new Promise(r => setTimeout(r, 0));
+function progress(msg) { // a toast that stays until replaced (long backups)
+  const t = $('#toast'); clearTimeout(toastTimer);
+  t.replaceChildren(h('span', { class: 'toast-msg', text: msg })); t.hidden = false;
+}
+const blobToDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+async function photoDataURL(id) { try { const r = await DB.getPhoto(id); return r && r.blob ? await blobToDataURL(r.blob) : null; } catch (e) { return null; } }
+/* Same backup format as before: photos inlined as data URLs on each plant, so older backups still import
+ * and newer ones import into older versions. Built plant by plant (Blob parts) to stay responsive. */
 async function exportJSON() {
-  const t = todayKey();
-  const data = { app: 'windowsill', version: APP_VERSION, exportedAt: new Date().toISOString(), settings: state.settings, plants: state.plants };
-  const how = await saveFile(`windowsill-backup-${t}.json`, 'application/json', JSON.stringify(data), 'Windowsill backup');
+  const t = todayKey(), started = Date.now(), n = state.plants.length;
+  const showProgress = state.plants.some(p => hasPhoto(p) || p.growth.length);
+  const head = JSON.stringify({ app: 'windowsill', version: APP_VERSION, exportedAt: new Date().toISOString(), settings: state.settings });
+  const parts = [head.slice(0, -1) + ',"plants":['];
+  for (let i = 0; i < n; i++) {
+    const p = state.plants[i];
+    if (showProgress) progress(`Preparing backup: ${i + 1} of ${n} plants`);
+    const { photoId, thumbId, ...out } = p;
+    out.photo = photoId ? await photoDataURL(photoId) : p.photo;
+    out.thumb = thumbId ? await photoDataURL(thumbId) : p.thumb;
+    out.growth = [];
+    for (const g of p.growth) { const ph = g.photo || await photoDataURL(g.id); if (ph) out.growth.push({ id: g.id, date: g.date, photo: ph }); }
+    parts.push((i ? ',' : '') + JSON.stringify(out));
+    await yieldUI();
+  }
+  parts.push(']}');
+  const blob = new Blob(parts, { type: 'application/json' });
+  if (showProgress) hideToast();
+  // The share sheet needs a fresh tap: if preparing took a while, ask for one.
+  if (Date.now() - started > 2500 && (isIOS || isAndroid) &&
+      !(await ask({ title: 'Backup ready', body: `${plural(n, 'plant')}, ${(blob.size / 1e6).toFixed(1)} MB.`, confirmLabel: 'Save backup' }))) return;
+  const how = await saveFile(`windowsill-backup-${t}.json`, 'application/json', blob, 'Windowsill backup');
   if (how === 'cancelled') return;
   state.meta.lastBackup = t; state.meta.backupNudgeUntil = null;
   await DB.setMeta('lastBackup', t); await DB.setMeta('backupNudgeUntil', null);
@@ -1092,9 +1247,17 @@ async function importJSON(e) {
   const plants = data.plants.filter(p => p && typeof p === 'object').map(normalizePlant);
   const ok = await ask({ title: 'Replace your plants?', body: [`The backup has ${plural(plants.length, 'plant')}.`, `This replaces the ${plural(state.plants.length, 'plant')} on this phone now. This cannot be undone.`], confirmLabel: 'Replace', danger: true });
   if (!ok) return;
-  await DB.clearPlants();
-  for (const p of plants) await DB.putPlant(p);
-  state.plants = plants;
+  await DB.clearPlants(); await DB.clearPhotos(); forgetAllPhotos();
+  state.plants = [];
+  for (let i = 0; i < plants.length; i++) {
+    const p = plants[i];
+    if (plants.length > 3) progress(`Importing: ${i + 1} of ${plants.length} plants`);
+    p.photoId = p.thumbId = null; p.growth = p.growth.filter(g => g.photo); // a backup's photos are inline
+    const recs = extractPhotos(p);
+    await DB.putPlantAndPhotos(p, recs);
+    state.plants.push(p);
+    await yieldUI();
+  }
   if (data.settings) {
     const s = data.settings;
     if (['auto', 'on', 'off'].includes(s.winterMode)) state.settings.winterMode = s.winterMode;
@@ -1108,7 +1271,7 @@ async function importJSON(e) {
 async function resetAll() {
   const ok = await ask({ title: 'Reset everything?', body: 'This deletes every plant, photo and setting on this phone. Export a backup first if you might want them back.', confirmLabel: 'Delete everything', danger: true, typeToConfirm: 'RESET' });
   if (!ok) return;
-  await DB.clearPlants();
+  await DB.clearPlants(); await DB.clearPhotos(); forgetAllPhotos();
   state.plants = [];
   state.settings = { winterMode: 'auto', hemisphere: guessHemisphere(), reminderTime: '09:00', calendarMode: 'daily' };
   await saveSettings();
@@ -1152,7 +1315,9 @@ function runIntro() {
   const morph = () => {
     if (done) return;
     const band = route().name === 'today' ? document.querySelector('.sill') : null;
-    const target = band && band.querySelector('.shelf-pot .potwrap');
+    const onScreen = el => { const b = el.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; };
+    const fresh = band && band.querySelector('.shelf-pot:not(.late) .potwrap');
+    const target = band && (fresh && onScreen(fresh) ? fresh : band.querySelector('.shelf-pot .potwrap'));
     const realLedge = band && band.querySelector('.ledge');
     if (!band || !target || !realLedge) { fadeOut(); return; }
     const W = innerWidth, H = innerHeight, br = band.getBoundingClientRect();
@@ -1163,7 +1328,8 @@ function runIntro() {
     const bgA = bg.animate([{ transform: 'none', opacity: 1 }, { opacity: 1, offset: 0.75 },
       { transform: `translate(${br.left}px, ${br.top}px) scale(${br.width / W}, ${br.height / H})`, opacity: 0 }], opt);
     anims.push(bgA,
-      ledge.animate([{ transform: 'none', opacity: 1 }, { opacity: 1, offset: 0.75 }, { transform: `translateY(${rl.top - lr.top}px)`, opacity: 0 }], opt),
+      // The ledge fades out before it can separate from the shrinking green (no stray bar under the band).
+      ledge.animate([{ transform: 'none', opacity: 1 }, { opacity: 0, offset: 0.3 }, { transform: `translateY(${rl.top - lr.top}px)`, opacity: 0 }], opt),
       fly.animate([{ transform: 'none', opacity: 1 }, { opacity: 1, offset: 0.6 },
         { transform: `translate(${tr.left + tr.width / 2 - (pr.left + pr.width / 2)}px, ${tr.top + tr.height / 2 - (pr.top + pr.height / 2)}px) scale(${tr.width / pr.width})`, opacity: 0 }], opt));
     for (const el of [$('#main'), $('.tabbar')]) anims.push(el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: D, easing: 'ease-out' }));
@@ -1176,6 +1342,15 @@ function runIntro() {
     timer = setTimeout(morph, Math.max(0, 1700 - elapsed));
   };
   if (potAnim) potAnim.ready.then(schedule, schedule); else schedule();
+}
+
+function refreshIfNewDay() {
+  if (state.renderedDay === todayKey() || isBusy()) return;
+  render(false); updateBadge();
+}
+function scheduleMidnight() { // re-render at the next local midnight while the app stays open
+  const now = new Date(), next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 5);
+  setTimeout(() => { if (document.visibilityState === 'visible') refreshIfNewDay(); scheduleMidnight(); }, next - now);
 }
 
 async function init() {
@@ -1193,10 +1368,13 @@ async function init() {
     await DB.setMeta('persistAsked', true);
   }
   state.plants = (await DB.allPlants()).map(normalizePlant);
+  await migrateLeftoverPhotos();
   window.addEventListener('hashchange', () => render());
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); state.installPrompt = e; if (['today', 'settings'].includes(route().name)) render(false); });
   window.addEventListener('appinstalled', () => { state.installPrompt = null; render(false); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { updateBadge(); checkForUpdate(); if (!document.querySelector('dialog[open]') && !['add', 'edit'].includes(route().name)) render(false); } });
+  // Coming back to the app: keep the view (and focus / keyboard) unless the day changed.
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { updateBadge(); checkForUpdate(); refreshIfNewDay(); } });
+  scheduleMidnight();
   if (DB.mem) setTimeout(() => toast('This browser is not saving data. Plants will disappear when you close it.'), 600);
   render();
   updateBadge();

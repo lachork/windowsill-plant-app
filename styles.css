@@ -432,3 +432,30 @@ body::before { /* sits under the black-translucent iOS status bar so it never sh
 @media (prefers-reduced-motion: reduce) {
   .intro-pot, .intro .il, .intro .idrop, .intro .ig { animation: none; }
 }
+
+/* ---------- v1.3: overflow-proof rows (grid), long names everywhere ---------- */
+/* [thumb + text] [button]; "Still damp" sits in the text column under the status line. */
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 10px; row-gap: 0; align-items: center; }
+.row > .row-link { grid-column: 1; grid-row: 1; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; min-width: 0; }
+.row > .btn { grid-column: 2; grid-row: 1 / span 2; align-self: center; flex: none; white-space: nowrap; }
+.row > .row-extra { grid-column: 1; grid-row: 2; flex-basis: auto; padding-left: 68px; margin-top: -4px; min-width: 0; }
+.row-link.small { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+.row-text { min-width: 0; }
+.row-name, .card-name { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.25; }
+.row-sub { flex-wrap: nowrap; min-width: 0; }
+.row-room { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-sub > :not(.row-room) { flex: none; white-space: nowrap; }
+.section-head { min-width: 0; gap: 8px; }
+.section-head h2 { min-width: 0; }
+.section-head .btn { flex: none; white-space: nowrap; }
+.detail-head h1 { overflow-wrap: anywhere; }
+.species { overflow-wrap: anywhere; }
+.toast-msg { min-width: 0; overflow-wrap: anywhere; }
+.toast-btn { flex: none; }
+select.input { max-width: 100%; text-overflow: ellipsis; }
+/* Plant detail: toast at the bottom above the tab bar (top would cover Back / Edit); above the update banner if shown */
+body.is-detail .toast-region { top: auto; bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom)); }
+body.is-detail.has-update .toast-region { bottom: calc(var(--tabbar-h) + 84px + env(safe-area-inset-bottom)); }
+/* Room + status share a line when they fit; otherwise the room gets its own (ellipsized) line. */
+.row-sub { flex-wrap: wrap; column-gap: 8px; row-gap: 0; }
+.row-room { flex: 0 1 auto; max-width: 100%; }

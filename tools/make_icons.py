@@ -29,6 +29,7 @@ print('icons written')
 # (pixel width, pixel height, CSS device-width, CSS device-height, device pixel ratio)
 SPLASH = [
     (1320, 2868, 440, 956, 3),  # 16 Pro Max, 17 Pro Max
+    (1260, 2736, 420, 912, 3),  # iPhone Air
     (1206, 2622, 402, 874, 3),  # 16 Pro, 17 Pro, 17
     (1290, 2796, 430, 932, 3),  # 14 Pro Max, 15 Plus/Pro Max, 16 Plus
     (1179, 2556, 393, 852, 3),  # 14 Pro, 15, 15 Pro, 16
