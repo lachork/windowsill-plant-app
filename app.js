@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.6.2';
+const APP_VERSION = '1.6.3';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -215,7 +215,7 @@ const thumbOf = p => p.thumbId ? [p.thumbId, null] : p.thumb ? [null, p.thumb] :
 /* ---------------- State ---------------- */
 const state = {
   plants: [],
-  settings: { winterMode: 'auto', hemisphere: 'north', reminderTime: '09:00', calendarMode: 'daily', name: 'Bri' },
+  settings: { winterMode: 'auto', hemisphere: 'north', reminderTime: '09:00', calendarMode: 'daily' },
   meta: { lastBackup: null, firstUse: null, backupNudgeUntil: null, lastIcsExport: null, plantnetConsent: null },
   filter: { room: null, q: '' },
   doctor: { symptom: null, plantId: '' },
@@ -359,10 +359,10 @@ function runGaugeAnimations() {
 
 /* ---------------- Persistence helpers ---------------- */
 async function savePlant(p) { await DB.putPlant(p); }
-const cleanName = v => (typeof v === 'string' ? v : '').replace(/\s+/g, ' ').trim().slice(0, 20);
+const OWNER = 'Bri'; // the app is made for one person
 function greeting(d = new Date()) { // shown instead of "Today" at the top of the Today screen
   const hr = d.getHours(), g = hr >= 5 && hr < 12 ? 'Good morning' : hr >= 12 && hr < 17 ? 'Good afternoon' : 'Good evening';
-  return state.settings.name ? `${g}, ${state.settings.name}!` : `${g}!`;
+  return `${g}, ${OWNER}!`;
 }
 async function saveSettings() { await DB.setMeta('settings', state.settings); }
 function updateBadge() {
@@ -1230,11 +1230,6 @@ function viewSettings() {
     h('div', { class: 'seg' }, opts.map(([v, label]) => h('label', { class: 'seg-opt' },
       h('input', { type: 'radio', name, value: v, checked: val === v, onchange: () => onPick(v) }), h('span', { text: label })))));
 
-  const nameI = h('input', { id: 's-name', class: 'input', type: 'text', maxlength: 20, value: s.name, autocomplete: 'given-name', autocapitalize: 'words', 'aria-describedby': 's-name-help',
-    onchange: async e => { s.name = cleanName(e.target.value); e.target.value = s.name; await saveSettings(); toast(s.name ? `Hello, ${s.name}!` : 'Name removed'); } });
-  wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-you' }, h('h2', { id: 'h-you', text: 'You' }),
-    h('div', { class: 'field' }, h('label', { class: 'label', for: 's-name', text: 'Your name' }), nameI,
-      h('p', { class: 'help', id: 's-name-help', text: 'Used for the greeting on Today, like “Good morning, Bri!”. Leave it empty for no name.' }))));
   wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-season' }, h('h2', { id: 'h-season', text: 'Seasons' }),
     radios('winter', 'Winter watering', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']], s.winterMode, async v => { s.winterMode = v; await saveSettings(); render(false); updateBadge(); },
       'Plants drink less in winter, so we wait 30% longer between waterings. Auto uses the months below.'),
@@ -1424,7 +1419,6 @@ async function importJSON(e) {
     if (['north', 'south'].includes(s.hemisphere)) state.settings.hemisphere = s.hemisphere;
     if (/^\d{2}:\d{2}$/.test(s.reminderTime || '')) state.settings.reminderTime = s.reminderTime;
     if (['daily', 'plant'].includes(s.calendarMode)) state.settings.calendarMode = s.calendarMode;
-    if (typeof s.name === 'string') state.settings.name = cleanName(s.name);
     await saveSettings();
   }
   updateBadge(); render(false); toast(`Imported ${plural(plants.length, 'plant')}`);
@@ -1545,7 +1539,7 @@ async function init() {
   const saved = await DB.getMeta('settings');
   if (saved) Object.assign(state.settings, saved);
   else { state.settings.hemisphere = guessHemisphere(); await saveSettings(); }
-  state.settings.name = cleanName(state.settings.name);
+  delete state.settings.name; // 1.6.1–1.6.2 had an editable name; the app is just for Bri now
   if (!['daily', 'plant'].includes(state.settings.calendarMode)) state.settings.calendarMode = 'daily';
   for (const k of Object.keys(state.meta)) state.meta[k] = (await DB.getMeta(k)) ?? null;
   if (!state.meta.firstUse) { state.meta.firstUse = todayKey(); await DB.setMeta('firstUse', state.meta.firstUse); }

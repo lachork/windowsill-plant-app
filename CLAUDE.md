@@ -65,7 +65,7 @@ plant = { id, name, speciesKey|null, room, light: "low"|"medium"|"bright indirec
           suggestDismissedUntil: "YYYY-MM-DD"|null,  // "Keep" on a smart-schedule suggestion (60 days)
           health: [{ date, green, yellow, brown, pale }] }  // leaf color checks, whole percents, max 24
 meta.settings = { winterMode: "auto"|"on"|"off", hemisphere: "north"|"south", reminderTime: "09:00",
-                  calendarMode: "daily"|"plant", name: "Bri" }   // name: Settings → You; "" = no name
+                  calendarMode: "daily"|"plant" }
 meta.persistAsked = true            // navigator.storage.persist() requested once
 meta.firstUse = "YYYY-MM-DD"        // set on first launch (backup nudge timing)
 meta.lastBackup = "YYYY-MM-DD"|null // set on every backup export
@@ -152,11 +152,11 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
   status bar `black-translucent` with a fixed green `body::before` strip of height env(safe-area-inset-top) so the
   status bar never shows white and stays readable on white pages.
 
-## Greeting (v1.6.1)
-- The Today heading is `greeting()`: "Good morning" 5:00–11:59, "Good afternoon" 12:00–16:59, "Good evening"
-  otherwise, plus ", <name>!" (default name "Bri", the person the app is for; editable in Settings → You, max 20
-  chars, empty = "Good morning!"). The tab is still called Today. Coming back to the app re-renders when the
-  greeting changed (`state.renderedGreeting`), not only on a new day. Font size clamps so it fits one line at 360px.
+## Greeting (v1.6.1, fixed name since 1.6.3)
+- The app is made for one person, Bri. The Today heading is `greeting()`: "Good morning" 5:00–11:59, "Good
+  afternoon" 12:00–16:59, "Good evening" otherwise, + ", Bri!" (`OWNER` in app.js; no setting, by request). The tab
+  is still called Today. Coming back to the app re-renders when the greeting changed (`state.renderedGreeting`),
+  not only on a new day. Font size clamps so it fits one line at 360px.
 
 ## Layout rules (v1.3)
 - Today rows (`li.row`) are a grid: [thumb + text (min-width 0)] [button, never shrinks]; "Still damp"
