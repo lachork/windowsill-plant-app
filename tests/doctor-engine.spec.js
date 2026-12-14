@@ -1,0 +1,82 @@
+// Plant check-up engine (care-library.js) unit tests: pure functions, run in Node (no browser).
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const { test, expect } = require('@playwright/test');
+
+const ctx = vm.createContext({ console });
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'care-library.js'), 'utf8') +
+  '\n;this.E = { diagnose, doctorQuestions, CAUSES, CAUSE_BY_KEY, DOC_SYMPTOMS, DOC_QUESTIONS, CARE_BY_KEY, TRAIT_TIPS };', ctx);
+const E = ctx.E;
+const traitFlags = key => Object.fromEntries(Object.keys(E.CARE_BY_KEY[key].traits).map(t => [t, `${E.CARE_BY_KEY[key].name} trait`]));
+const run = (symptoms, answers = {}, flags = {}) => E.diagnose({ symptoms, answers, flags });
+
+const CASES = [
+  ['yellow + soft + soggy soil + watered 2 days ago -> too much water (Likely)', ['yellow'], { soil: 'wet', feel: 'soft' }, { recent: 'Watered 2 days ago' }, ['overwater'], 'Likely'],
+  ['yellow + soft + slightly damp + watered recently -> too much water', ['yellow'], { soil: 'damp', feel: 'soft' }, { recent: 'Watered 2 days ago' }, ['overwater'], 'Likely'],
+  ['drooping + crispy + dry soil + overdue -> thirsty', ['droop'], { soil: 'dry', feel: 'crispy' }, { overdue: '3 days overdue' }, ['underwater'], 'Likely'],
+  ['mushy stem + sour smell -> root rot, act today', ['mushy'], { smell: 'sour' }, {}, ['rootrot'], 'Likely'],
+  ['webbing / tiny dots -> spider mites', ['bugs'], { under: 'mites' }, {}, ['mites'], 'Likely'],
+  ['cottony blobs -> mealybugs', ['bugs'], { under: 'cotton' }, {}, ['mealybugs'], 'Likely'],
+  ['sticky + brown bumps -> scale', ['sticky'], { under: 'bumps' }, {}, ['scale'], 'Likely'],
+  ['tiny flies + damp soil -> fungus gnats', ['flies'], { soil: 'damp' }, {}, ['gnats'], 'Likely'],
+  ['brown tips + calathea -> tap water or dry air', ['tips'], {}, traitFlags('calathea'), ['tapwater', 'humidity'], null],
+  ['leaf drop + moved + fiddle leaf fig -> getting used to a new spot', ['drop'], { change: 'moved' }, traitFlags('fiddle-leaf-fig'), ['moved'], 'Likely'],
+  ['leggy + dim room -> not enough light', ['leggy'], { light: 'dim' }, {}, ['lowlight'], 'Likely'],
+  ['white crust -> salt buildup', ['crust'], {}, {}, ['salts'], 'Likely'],
+  ['white crust + fed recently -> salt buildup', ['crust', 'tips'], { change: 'fed' }, {}, ['salts'], 'Likely'],
+  ['oldest leaves yellow, rest fine -> old leaves retiring', ['yellow'], { where: 'old', feel: 'normal', soil: 'damp' }, {}, ['aging'], null],
+  ['no growth in winter -> winter rest', ['nogrowth'], {}, { winter: 'Winter pace is on' }, ['dormancy'], null],
+  ['drooping after a repot -> settling in', ['droop'], { change: 'repotted', soil: 'damp' }, {}, ['transplant'], 'Likely'],
+  ['spots + direct sun -> too much sun', ['spots', 'pale'], { light: 'direct' }, {}, ['sunburn'], 'Likely'],
+  ['snake plant + yellow + wet soil -> too much water', ['yellow', 'droop'], { soil: 'wet' }, traitFlags('snake-plant'), ['overwater', 'rootrot'], null],
+  ['brown tips + dry air in winter, fern -> dry air', ['tips', 'curl'], { feel: 'crispy' }, { winter: 'Winter pace is on', ...traitFlags('boston-fern') }, ['humidity'], null],
+  ['pale + not fed in months -> needs feeding', ['pale'], { where: 'old', light: 'bright' }, { notFed: 'Not fed since March', growing: 'Growing season' }, ['hungry'], null]
+];
+
+for (const [name, sy, an, fl, want, conf] of CASES) {
+  test(`engine: ${name}`, () => {
+    const r = run(sy, an, fl);
+    expect(want, JSON.stringify(r.slice(0, 3).map(x => [x.key, x.score]))).toContain(r[0].key);
+    if (conf) expect(r[0].conf).toBe(conf);
+    expect(r[0].why.length).toBeGreaterThan(0);
+    expect(r[0].why.length).toBeLessThanOrEqual(3);
+  });
+}
+
+test('engine: root rot is "Act today", pests say to move it away first, pet line only for treatments', () => {
+  expect(E.CAUSE_BY_KEY.rootrot.urgency).toBe('today');
+  for (const k of ['mites', 'mealybugs', 'scale']) { expect(E.CAUSE_BY_KEY[k].urgency).toBe('today'); expect(E.CAUSE_BY_KEY[k].steps[0]).toMatch(/away from other plants first/); }
+  expect(E.CAUSES.filter(c => c.treat).every(c => c.steps.join(' ').match(/alcohol|neem|insecticidal soap/))).toBe(true);
+});
+
+test('engine: "Not sure" everywhere still gives a sensible, non-empty result for every symptom', () => {
+  for (const s of E.DOC_SYMPTOMS) {
+    const qs = E.doctorQuestions([s.key]);
+    expect(qs.length).toBeGreaterThanOrEqual(2); expect(qs.length).toBeLessThanOrEqual(4);
+    const r = run([s.key], Object.fromEntries(qs.map(q => [q, 'unsure'])));
+    expect(r.length).toBe(E.CAUSES.length);
+    expect(r[0].score, s.key).toBeGreaterThan(0);
+    expect(r[0].why.length).toBeGreaterThan(0);
+    expect(['Likely', 'Possible']).toContain(r[0].conf);
+  }
+});
+
+test('engine: deterministic, negative evidence lowers a cause, confidence labels only', () => {
+  expect(JSON.stringify(run(['yellow', 'droop'], { soil: 'wet' }))).toBe(JSON.stringify(run(['yellow', 'droop'], { soil: 'wet' })));
+  const dry = run(['droop'], { soil: 'dry' }).find(x => x.key === 'underwater').score, wet = run(['droop'], { soil: 'wet' }).find(x => x.key === 'underwater').score;
+  expect(wet).toBeLessThan(dry);
+  for (const x of run(['spots'], {})) expect(['Likely', 'Possible', 'Less likely']).toContain(x.conf);
+});
+
+test('engine: questions follow the symptoms, most informative first', () => {
+  expect(E.doctorQuestions(['bugs'])[0]).toBe('under');
+  expect(E.doctorQuestions(['mushy'])[0]).toBe('smell');
+  expect(E.doctorQuestions(['leggy'])[0]).toBe('light');
+  expect(E.doctorQuestions(['yellow', 'droop', 'drop'])).toContain('soil');
+});
+
+test('copy: inches only, no metric lengths anywhere in the app text', () => {
+  for (const f of ['care-library.js', 'app.js', 'scanner.js']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+    expect(src.match(/\d\s?cm\b|centimet/g), f).toBeNull();
+  }
+});

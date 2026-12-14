@@ -12,7 +12,8 @@ plant ID (Pl@ntNet), described under "Scanner" below.
 index.html            shell: <main>, bottom tab bar, toast region (aria-live), <dialog>
 styles.css            all styles; light + dark (prefers-color-scheme); mobile-first 390px
 app.js                everything else: dates, IndexedDB, routing, views, pot SVG, ics, backup
-care-library.js       CARE_LIBRARY (161 species + 20 general-care entries), CARE_GROUPS, ASPCA_FIXES, GENUS_GROUP/FAMILY_GROUP, CARE_BY_KEY, SYMPTOMS
+care-library.js       CARE_LIBRARY (161 species + 20 general-care entries), CARE_GROUPS, ASPCA_FIXES, GENUS_GROUP/FAMILY_GROUP, CARE_BY_KEY,
+                      species traits, and the check-up engine (DOC_SYMPTOMS, DOC_QUESTIONS, CAUSES, diagnose())
 scanner.js            plant scanner: camera, overlay, on-device color check, capture, Pl@ntNet identify (loaded before app.js)
 config.js             PLANTNET_KEY ('YOUR_KEY' = plant ID off; the color check still works)
 manifest.webmanifest  relative paths (start_url/scope "./") so it works under the Pages subpath
@@ -64,7 +65,10 @@ plant = { id, name, speciesKey|null, room, light: "low"|"medium"|"bright indirec
           growth: [{ id, date, photo? }],     // max 30; id = photo record id (photo = legacy data URL fallback)
           snoozeUntil: "YYYY-MM-DD"|null,      // "Still damp": not due until this date; watering clears it
           suggestDismissedUntil: "YYYY-MM-DD"|null,  // "Keep" on a smart-schedule suggestion (60 days)
-          health: [{ date, green, yellow, brown, pale }] }  // leaf color checks, whole percents, max 24
+          health: [{ date, green, yellow, brown, pale }],   // leaf color checks, whole percents, max 24
+          checkups: [{ id, date, symptoms: [DOC_SYMPTOMS keys ≤3], answers: { question: value }, fromLog: { question: true },
+                       flags: { flag: sentence }, topCause, ranked: [3 CAUSES keys], checklistDone: ['cause:stepIndex'],
+                       followUp: date|null, outcome: 'better'|'same'|'worse'|null }] }  // max 20, normalizeCheckup()
 meta.settings = { winterMode: "auto"|"on"|"off", hemisphere: "north"|"south", reminderTime: "09:00",
                   calendarMode: "daily"|"plant" }
 meta.persistAsked = true            // navigator.storage.persist() requested once
@@ -110,6 +114,43 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
   the base by 2+ days in the same direction, suggest the median of the last 8 gaps. "Keep" hides it for 60 days.
 - App badge (`navigator.setAppBadge`) = number of plants due or overdue; updated on open, water, edits.
 - Backup nudge card on Today: plants exist and lastBackup is 30+ days old, or never and firstUse is 14+ days ago.
+
+## Plant check-up (v1.8, the "Plant doctor" tab; replaced the flat symptom list)
+- Routes: `#/doctor` (1 which plant: scroll-snap row of thumbs + "Not one of mine") → `#/doctor/see` (2 up to 3 of 14
+  symptom tiles) → `#/doctor/ask` (3: 2–4 questions, one card at a time) → `#/doctor/result` (4). `#/doctor/plant/<id>`
+  starts for a plant (plant detail "Something wrong?", or the color-check link with `state.doctorPreset`) and
+  `replaceState`s to /see, so the back gesture goes plant ← symptoms ← questions ← result. A step reached without its
+  state (reload, restart) falls back to step 1. Progress bar 1–4 and "Start over" on every step.
+- No re-render on taps: tiles, chips, checklist ticks and actions patch the tapped element / a status line in place
+  (tests assert the tapped element and scrollY don't move). Only a step change renders: scroll to top, focus the h1
+  (preventScroll), CSS slide-in (`.doc-step.anim-fwd|back`, 220ms transform/opacity, `.view.doctor { overflow-x: clip }`
+  so the 28px start never widens the page). NOT the View Transitions API: `document.startViewTransition()` crashed
+  Playwright's WebKit (page closed) even with no named elements, so it is never called (test asserts it).
+  Reduced motion: no animations or transitions. The hint "up to 3" floats above the sticky Next (never moves layout);
+  the sticky footer subtracts `--ios-gap` like every bottom-pinned rule.
+- Questions (`DOC_QUESTIONS`: soil, under, smell, where, feel, change, light; each + "Not sure"): `doctorQuestions()` picks
+  the 2–4 most relevant to the symptoms (`rel` weights). Prefilled from the app (`doctorPrefill`): soil dry if overdue /
+  damp if watered recently, light from the plant's setting, change = repotted / new / fed from the log; shown with a
+  "From your log" tag; changing the answer drops it. Tapping an answer auto-advances after 260ms; Back steps back.
+- Engine (`diagnose()` in care-library.js, pure, unit-tested in Node): evidence ids `s:<symptom>`, `a:<q>=<value>`,
+  `c:<flag>`; each of the 22 CAUSES has weights (negative = contradicting). Score = sum; rank (ties by CAUSES order);
+  top = Likely if score ≥ 6 and 3+ ahead, else Possible; others Possible if ≥ max(3, 60% of top), else Less likely.
+  "Why we think so" = the top 3 positive evidence sentences. Flags come from `doctorFlags(p)`: overdue, recent, winter /
+  growing, repotted (≤45 days), longPot (≥18 months), newPlant (≤30 days), fedRecently (≤14 d), notFed (90+ days in
+  season), scanYellow/scanBrown (color check ≤30 days, ≥15%), and species traits (`sp.traits`: tapWater, humidity,
+  moveSensitive, rotProne from TRAIT_GROUPS/TRAIT_KEYS). Urgency: today (terracotta: root rot, spreading pests, thirst;
+  pests start with "Move it away from other plants first"), week, watch. `treat` causes add a pets line;
+  `TRAIT_TIPS` add a species note when the trait matches the top cause.
+- Result actions (plant only): Log what I did (note, prefilled with the ticked steps), Pause watering (snooze 3/5/7),
+  Change watering schedule (`state.focusField = 'f-water'` then #/edit), Remind me to re-check (follow-up 3/7/14,
+  default 7). Check-ups save on reaching the result (one record per session; going back and changing answers updates
+  it). Today shows "How's <name> doing?" on the follow-up date: Better closes it; Same/Worse saves the outcome and
+  reopens the result with the next cause in `ranked` highlighted ("Next most likely"). Plant detail lists check-ups.
+- Copy: warm and brief; lengths in inches only (test greps for metric lengths). Symptom art: flat two-tone inline SVG
+  `<symbol>`s injected once (`ensureDocArt`, `#doc-art`), drawn with `<use>`.
+- Tests: tests/doctor-engine.spec.js (20+ fixture cases), tests/doctor.spec.js (flows light/dark, Chromium + WebKit,
+  360/390/430, back gesture, no jumps, follow-up with the clock, history, backup round trip, hostile import).
+  Contact sheet: `node tests/doctor-sheet.js` → tests/.out/doctor-contact-sheet.png.
 
 ## Calendar (.ics)
 - Default `calendarMode: "daily"`: ONE timed event "Check Windowsill" at the reminder time (floating local time),
@@ -237,7 +278,7 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
   Scan again) in place of the scan button, and the species
   list is collapsed behind "Change". Picking another species removes the card. Test: pw/check5.js.
 - Health check mode saves `{date, green, yellow, brown, pale}` to `p.health` (same day replaces, cap 24). Plant
-  detail shows the latest, the change since the previous one (±5 points), and a Plant doctor link (symptom
+  detail shows the latest, the change since the previous one (±5 points), and a check-up link (symptom
   preselected) when yellow or brown rose 10+ points.
 - Key: config.js `PLANTNET_KEY` from my.plantnet.org → /settings/api-key. There, "expose my API key" must be
   ticked and Authorized domains must list full origins: `https://lachork.github.io` and `http://localhost:8765`
@@ -323,7 +364,7 @@ v1.4 checks (scanner):
   health check saves + comparison + doctor link, sitter file escaped, backup keeps health, no overflow at
   360/375/390/430 on every route incl. #/scan (live), the results sheet, #/sitter. Top-level `state`, `byId`, `render`, `todayKey`,
 `addDays` are reachable from `page.evaluate` for seeding test data (e.g. watering history, hemisphere).
-- Copy is US English (fertilizer, color, gray, centimeters, drafts, fall) with metric + inch equivalents.
+- Copy is US English (fertilizer, color, gray, inches, drafts, fall) with lengths in inches only (v1.8; temperatures keep °F + °C).
 
 ## Deploy / update
 1. Edit files. Bump `CACHE_VERSION` in `sw.js` (e.g. `windowsill-v2`), and `APP_VERSION` in app.js if user-visible.

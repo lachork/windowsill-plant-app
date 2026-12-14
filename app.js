@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.7.4';
+const APP_VERSION = '1.8.0';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -13,7 +13,7 @@ const POT_COLORS = { // [pot, rim, overdue pot, overdue rim]
   terracotta: ['#c8643b', '#b0532d', '#b48a76', '#a67a66'], white: ['#efebe4', '#d8d1c6', '#d4cfc7', '#c3bdb3'],
   sage: ['#86a88c', '#6f9277', '#a1ab9f', '#919c90'], blue: ['#4d7fb9', '#3d69a0', '#8a99ae', '#7b8aa0'] };
 const POT_COLOR_LABEL = { terracotta: 'Terracotta', white: 'White', sage: 'Sage', blue: 'Blue glaze' };
-const POT_SIZE_LABEL = { '': 'Not set', Small: 'Small (under 12 cm / 5 in)', Medium: 'Medium (12–20 cm / 5–8 in)', Large: 'Large (over 20 cm / 8 in)' };
+const POT_SIZE_LABEL = { '': 'Not set', Small: 'Small (under 5 inches)', Medium: 'Medium (5–8 inches)', Large: 'Large (over 8 inches)' };
 
 /* ---------------- Dates: always the phone's local calendar day ---------------- */
 const pad = n => String(n).padStart(2, '0');
@@ -253,7 +253,10 @@ const state = {
   settings: { winterMode: 'auto', hemisphere: 'north', reminderTime: '09:00', calendarMode: 'daily' },
   meta: { lastBackup: null, firstUse: null, backupNudgeUntil: null, lastIcsExport: null, plantnetConsent: null, noteSeen: null },
   filter: { room: null, q: '' },
-  doctor: { symptom: null, plantId: '' },
+  doctor: null,           // the check-up in progress (docFresh(), set below the check-up code)
+  doctorPreset: null,     // symptoms to preselect when a check-up starts from a plant
+  focusField: null,       // id to focus after the next render ("Change watering schedule")
+  docDir: null,           // slide direction of the next check-up step (fallback when there are no View Transitions)
   animate: null,          // Map plantId -> moisture before watering (refills the soil gauge)
   installPrompt: null,
   draft: null,            // add/edit form working copy
@@ -592,10 +595,11 @@ async function snooze(p) {
     collect: () => Number(group.querySelector('input:checked').value), confirmLabel: 'Check again later' });
   if (!n) return;
   const prev = p.snoozeUntil;
-  p.snoozeUntil = addDays(todayKey(), n);
+  const until = addDays(todayKey(), n); // kept: a watering during the save clears p.snoozeUntil
+  p.snoozeUntil = until;
   try { await savePlant(p); } catch (e) { p.snoozeUntil = prev; render(false); saveFailed(e); return; }
   render(false); updateBadge();
-  toast(`Checking ${p.name} again ${fmt(p.snoozeUntil, { weekday: 'long' })}`, { label: 'Undo', fn: async () => {
+  toast(`Checking ${p.name} again ${fmt(until, { weekday: 'long' })}`, { label: 'Undo', fn: async () => {
     const cur = p.snoozeUntil; p.snoozeUntil = prev;
     try { await savePlant(p); } catch (e) { p.snoozeUntil = cur; saveFailed(e); return; }
     render(false); updateBadge(); toast('Undone');
@@ -648,10 +652,20 @@ async function storageWarning() {
 function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/');
   let id = parts[1] || null; try { if (id) id = decodeURIComponent(id); } catch (e) { /* malformed link: use as is */ }
-  return { name: parts[0] || 'today', id };
+  let sub = parts[2] || null; try { if (sub) sub = decodeURIComponent(sub); } catch (e) { /* as is */ }
+  return { name: parts[0] || 'today', id, sub };
 }
 const go = hash => { location.hash = hash; };
 
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const docStepOf = hash => { const m = /^#\/?doctor(?:\/([a-z]*))?/.exec(hash || ''); return m ? (DOC_STEP[m[1] || ''] || 1) : 0; };
+/* Check-up steps slide in with a CSS animation (transform/opacity). Not the View Transitions API: in testing,
+ * document.startViewTransition() crashed the WebKit engine (the one iPhones use), so it is never called. */
+function onHashChange() {
+  const a = docStepOf(state.lastHash), b = docStepOf(location.hash);
+  if (a && b && a !== b && !reduceMotion()) state.docDir = b > a ? 'fwd' : 'back';
+  render();
+}
 function render(moveFocus = true) {
   const r = route();
   const views = { today: viewToday, plants: viewPlants, plant: viewPlant, add: viewEdit, edit: viewEdit, doctor: viewDoctor, settings: viewSettings, scan: viewScan, sitter: viewSitter };
@@ -671,6 +685,8 @@ function render(moveFocus = true) {
   document.querySelectorAll('.tabbar a').forEach(a => a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (moveFocus) { window.scrollTo(0, 0); const h1 = main.querySelector('h1'); if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); } }
   else window.scrollTo(0, keepScroll);
+  if (state.focusField) { const f = document.getElementById(state.focusField); state.focusField = null; if (f) { f.scrollIntoView({ block: 'center' }); f.focus({ preventScroll: true }); } }
+  state.lastHash = location.hash;
   runGaugeAnimations();
   drawUpdateBanner();
   if (sync.pending && !isBusy()) setTimeout(reloadFromDB, 0); // another window saved while a form was open
@@ -682,7 +698,7 @@ function render(moveFocus = true) {
  * runs the new version, and an app left open reloads quietly when she comes back to it (not mid-task). The
  * "New version ready · Refresh" banner still shows while the old page is on screen, as a shortcut. */
 const upd = { reg: null, ready: false, waiting: null, reloading: false, lastCheck: 0, hiddenAt: 0 };
-const isBusy = () => !!state.importing || ['add', 'edit', 'scan'].includes(route().name) || !!document.querySelector('dialog[open]');
+const isBusy = () => !!state.importing || ['add', 'edit', 'scan'].includes(route().name) || (route().name === 'doctor' && ['see', 'ask'].includes(route().id)) || !!document.querySelector('dialog[open]');
 function drawUpdateBanner() {
   queueMicrotask(() => document.body.classList.toggle('has-update', !!document.getElementById('update-banner')));
   let el = document.getElementById('update-banner');
@@ -842,6 +858,7 @@ function viewToday() {
   const note = noteCard(); if (note) wrap.append(h('div', { class: 'pad' }, note));
   const banner = safariMode() ? safariNotice() : (installBanner() || backupNudge());
   if (banner) wrap.append(h('div', { class: 'pad' }, banner));
+  const fus = followUpCards(); if (fus.length) wrap.append(h('div', { class: 'pad' }, fus));
 
   const needs = h('section', { class: 'section', 'aria-labelledby': 'h-needs' },
     h('div', { class: 'section-head' }, h('h2', { id: 'h-needs', text: 'Needs water' }),
@@ -1022,11 +1039,11 @@ function viewPlant(r) {
     row('Pets', petText(sp));
     row('Common problems', h('ul', { class: 'bullets' }, sp.problems.map(x => h('li', { text: x }))));
   } else row('Care guide', 'This is a custom plant, so there is no care guide. Check the soil before watering.');
-  care.append(dl, h('p', { class: 'hint', text: 'Intervals are starting points: always check the soil first. Push a finger in about 3 cm (an inch). Dry? Water. Damp? Wait.' }));
+  care.append(dl, h('p', { class: 'hint', text: 'Intervals are starting points: always check the soil first. Push a finger in about an inch. Dry? Water. Damp? Wait.' }));
   if (p.notes) care.append(h('div', { class: 'notes' }, h('h3', { text: 'Notes' }), h('p', { text: p.notes })));
   wrap.append(care);
 
-  wrap.append(healthSection(p), calendarSection(p));
+  wrap.append(checkupSection(p), healthSection(p), calendarSection(p));
 
   // Growth photos
   const growth = h('section', { class: 'section', 'aria-labelledby': 'h-growth' }, h('h2', { id: 'h-growth', text: 'Growth photos' }));
@@ -1091,9 +1108,9 @@ function healthSection(p) {
         if (Math.abs(dlt) >= 5) lines.push(`${label} ${dlt > 0 ? 'up' : 'down'} from ${prev[k]}% to ${last[k]}% since ${fmt(prev.date)}.`);
       }
       sec.append(h('p', { class: 'muted', text: lines.length ? lines.join(' ') : `About the same as on ${fmt(prev.date)}.` }));
-      const doc = (sym, label) => h('button', { type: 'button', class: 'link-btn', onclick: () => { state.doctor = { symptom: sym, plantId: p.id }; go('#/doctor'); } }, label);
-      if (last.yellow - prev.yellow >= 10) sec.append(doc('yellow', 'Look up yellow leaves in the Plant doctor'));
-      else if (last.brown - prev.brown >= 10) sec.append(doc('tips', 'Look up brown leaves in the Plant doctor'));
+      const doc = (sym, label) => h('button', { type: 'button', class: 'link-btn', onclick: () => { state.doctorPreset = [sym]; go(`#/doctor/plant/${encodeURIComponent(p.id)}`); } }, label);
+      if (last.yellow - prev.yellow >= 10) sec.append(doc('yellow', 'Start a check-up for yellow leaves'));
+      else if (last.brown - prev.brown >= 10) sec.append(doc('tips', 'Start a check-up for brown leaves'));
     }
   } else sec.append(h('p', { class: 'muted small', text: 'Point the camera at the leaves for a quick color estimate. Do it now and then to see changes.' }));
   sec.append(h('a', { class: 'btn secondary', href: `#/scan/${encodeURIComponent(p.id)}` }, icon('heart'), 'Health check'),
@@ -1384,57 +1401,394 @@ function normalizePlant(x) {
     health: (Array.isArray(x.health) ? x.health : []).filter(e => e && isKey(e.date)).slice(-24)
       .map(e => ({ date: e.date, green: int(e.green, 0, 100) ?? 0, yellow: int(e.yellow, 0, 100) ?? 0, brown: int(e.brown, 0, 100) ?? 0, pale: int(e.pale, 0, 100) ?? 0 })),
     snoozeUntil: isKey(x.snoozeUntil) ? x.snoozeUntil : null,
-    suggestDismissedUntil: isKey(x.suggestDismissedUntil) ? x.suggestDismissedUntil : null
+    suggestDismissedUntil: isKey(x.suggestDismissedUntil) ? x.suggestDismissedUntil : null,
+    checkups: (Array.isArray(x.checkups) ? x.checkups : []).map(normalizeCheckup).filter(Boolean).slice(-MAX_CHECKUPS)
   };
 }
 
-/* ---------------- Views: Plant doctor ---------------- */
-const OPPOSITE = new Set(['yellow', 'droop', 'drop']);
-function viewDoctor() {
+/* ---------------- Plant check-up (v1.8): #/doctor -> /see -> /ask -> /result, #/doctor/plant/<id> ----------------
+ * Each step is its own route (the back gesture works). Taps patch the tapped element in place; only a step
+ * change renders. The engine (diagnose, CAUSES, DOC_QUESTIONS…) lives in care-library.js. */
+const MAX_CHECKUPS = 20;
+const DOC_STEP = { '': 1, see: 2, ask: 3, result: 4 };
+const docFresh = (plantId = null) => ({ plantId, none: false, symptoms: [], answers: {}, fromLog: {}, flags: {}, qs: [], qi: 0, result: null, checkupId: null, done: [], highlight: null, viewing: false });
+const docPlant = () => byId(state.doctor.plantId);
+const docRecord = () => { const p = docPlant(); return p && state.doctor.checkupId ? p.checkups.find(c => c.id === state.doctor.checkupId) : null; };
+const speciesShort = sp => (sp.generic ? sp.groupLabel : sp.name).split(' / ')[0];
+
+/* Symptom pictures: flat two-tone, defined once as <symbol>s and drawn with <use> (constant markup only). */
+const docLeaf = (f, r, tr = '') => `<g${tr ? ` transform="${tr}"` : ''}><path d="M24 5C35 12 37 26 24 43C11 26 13 12 24 5Z" fill="${f}"/><path d="M24 11V40" stroke="${r}" stroke-width="1.6" stroke-linecap="round" fill="none"/></g>`;
+const docTilt = (dx, a, s) => `translate(${dx} 0) rotate(${a} 24 44) translate(24 44) scale(${s}) translate(-24 -44)`;
+const DOC_POT = '<path d="M13 33h22l-2.6 12H15.6Z" fill="#c8643b"/><path d="M11 30h26v4.5H11Z" fill="#a9532e"/>';
+const docDrop = (x, y, s = 1) => `<path transform="translate(${x} ${y}) scale(${s})" d="M0-5C1.8-2.6 3-1.2 3 .8A3 3 0 0 1-3 .8C-3-1.2-1.8-2.6 0-5Z" fill="#d4ecf7" stroke="#8fbfd6" stroke-width=".7"/>`;
+const docFly = (x, y) => `<ellipse cx="${x - 1.7}" cy="${y - 1.5}" rx="1.8" ry="1" fill="#b8c6cf"/><ellipse cx="${x + 1.7}" cy="${y - 1.5}" rx="1.8" ry="1" fill="#b8c6cf"/><circle cx="${x}" cy="${y}" r="1.6" fill="#2d2a26"/>`;
+const DOC_ART = {
+  yellow: docLeaf('#4f9a63', '#2e6b43', docTilt(-6, -26, 0.8)) + docLeaf('#e8c24a', '#b8932b', docTilt(6, 20, 0.92)),
+  tips: docLeaf('#4f9a63', '#2e6b43') + '<path d="M24 5C29.5 8.5 31 11 31.6 13.5C27 15.6 21 15.6 16.4 13.5C17 11 18.5 8.5 24 5Z" fill="#9b5a2c"/><path d="M33.6 20c1.2 4 .9 8-1 12l-2.2-1.2c1.4-3.4 1.6-6.6.9-10Z" fill="#9b5a2c"/>',
+  spots: docLeaf('#4f9a63', '#2e6b43') + '<g fill="#5b3a22" stroke="#e8c24a" stroke-width="1.1"><circle cx="20" cy="19" r="2.6"/><circle cx="28.5" cy="26" r="2.3"/><circle cx="21" cy="32" r="1.9"/></g>',
+  droop: DOC_POT + '<path d="M24 31C24 22 25 16 29 13" stroke="#2e6b43" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M29 13C37 14 40 21 38.5 28.5C33.5 24.5 30 19.5 29 13Z" fill="#7aa86f"/><path d="M25 21C18 21 13 26 13 32C19 30.5 23 26.5 25 21Z" fill="#8bb37c"/>',
+  mushy: DOC_POT + '<path d="M22 31V15h4v16Z" fill="#4f9a63"/><path d="M22 31v-8.5h4V31Z" fill="#4b3020"/><path d="M24 16C16 15 12 9.5 13 4.5C20 5.5 24 10.5 24 16Z" fill="#4f9a63"/><path d="M24 16C32 15 36 9.5 35 4.5C28 5.5 24 10.5 24 16Z" fill="#3f8a55"/>',
+  curl: docLeaf('#4f9a63', '#2e6b43') + '<path d="M24 5C35 12 37 26 24 43C30.5 30 31.5 17.5 24 5Z" fill="#2e6b43"/><path d="M24 5C29 7 31.5 10.5 30.5 14C27.5 12.5 25.5 9.5 24 5Z" fill="#8bb37c"/>',
+  pale: docLeaf('#d3e8bd', '#a3c48c'),
+  leggy: DOC_POT + '<path d="M24 31V6" stroke="#2e6b43" stroke-width="2" stroke-linecap="round"/><path d="M24 24c4-4.5 9-4.6 11.5-2.4C32.5 24.8 28 25 24 24Z" fill="#8bb37c"/><path d="M24 13c-4-4.5-9-4.6-11.5-2.4C15.5 13.8 20 14 24 13Z" fill="#8bb37c"/><path d="M24 6c2-2.5 5-3 6.5-2C29 6 26.5 6.8 24 6Z" fill="#8bb37c"/>',
+  drop: DOC_POT + '<path d="M21 31V13" stroke="#2e6b43" stroke-width="2" stroke-linecap="round"/><path d="M21 15C14.5 14 11 9 12 4.5C17.5 5.5 21 9.5 21 15Z" fill="#4f9a63"/><path d="M21 22C15 21.5 11.5 17.5 12 13.5C17 14 20.5 17.5 21 22Z" fill="#3f8a55"/><path d="M33 15C39 13 44 17 44.5 23.5C38.5 24.5 34 20.5 33 15Z" fill="#e8c24a"/><path d="M28 7c2.6 1.6 3.8 3.6 4 6" stroke="#a3c48c" stroke-width="1.5" fill="none" stroke-dasharray="2 2" stroke-linecap="round"/>',
+  nogrowth: DOC_POT + '<path d="M24 31V17" stroke="#2e6b43" stroke-width="2" stroke-linecap="round"/><path d="M24 22C17 21.5 13.5 17 14 12.5C19.5 13 23.5 16.5 24 22Z" fill="#4f9a63"/><path d="M24 22C31 21.5 34.5 17 34 12.5C28.5 13 24.5 16.5 24 22Z" fill="#3f8a55"/><circle cx="24" cy="9" r="4.5" fill="none" stroke="#a3c48c" stroke-width="1.6" stroke-dasharray="2.6 2"/>',
+  sticky: docLeaf('#4f9a63', '#2e6b43') + docDrop(19.5, 22) + docDrop(28, 30, 0.85) + docDrop(22, 35, 0.7) + '<path d="M18.3 20.5l1-1.2" stroke="#fff" stroke-width=".9" stroke-linecap="round"/>',
+  bugs: docLeaf('#4f9a63', '#2e6b43') + '<path d="M17 12l14 18M31 12L17 30M15 21h18" stroke="#f4f1e8" stroke-width=".8" opacity=".85"/><g fill="#f7f4ec" stroke="#c9c2b2" stroke-width=".7"><circle cx="20.5" cy="30" r="2.6"/><circle cx="23.2" cy="28.2" r="2.1"/><circle cx="28.5" cy="20.5" r="1.9"/></g>',
+  flies: DOC_POT + '<path d="M12.5 30.2h23" stroke="#5d4330" stroke-width="2.4"/>' + docFly(16, 21) + docFly(27, 12) + docFly(33.5, 23),
+  crust: '<path d="M11 24h26l-3 20H14Z" fill="#c8643b"/><path d="M9 19.5h30v5.5H9Z" fill="#a9532e"/><ellipse cx="24" cy="19.5" rx="14" ry="3.4" fill="#5d4330"/><g fill="#f2efe6"><ellipse cx="17.5" cy="19.2" rx="3.3" ry="1.2"/><ellipse cx="27" cy="20.4" rx="4" ry="1.1"/><ellipse cx="33.5" cy="18.8" rx="2" ry=".9"/></g><path d="M10 23.6h28" stroke="#f2efe6" stroke-width="1.3" stroke-dasharray="3 2"/>'
+};
+function ensureDocArt() {
+  if (document.getElementById('doc-art')) return;
+  const s = trustedSVG(`<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">${Object.entries(DOC_ART).map(([k, v]) => `<symbol id="sy-${k}" viewBox="0 0 48 48">${v}</symbol>`).join('')}</svg>`, 'doc-art');
+  s.id = 'doc-art'; document.body.append(s);
+}
+const docArt = k => trustedSVG(`<svg class="sym-art" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><use href="#sy-${k}"/></svg>`, 'sym-artwrap');
+
+/* What the app already knows about this plant: each flag carries its own sentence for "Why we think so". */
+function doctorFlags(p) {
+  const f = {}, t = todayKey();
+  if (winterActive()) f.winter = 'Winter pace is on, and plants drink and grow less in winter'; else f.growing = 'It’s the growing season';
+  if (!p) return f;
+  const last = lastOf(p, 'water'), d = daysUntil(p);
+  if (d < 0) f.overdue = `${p.name} is ${plural(-d, 'day')} past its watering day`;
+  else if (last) { const since = diffDays(last, t); if (since <= Math.max(2, Math.round(interval(p) * 0.35))) f.recent = `${p.name} was watered ${since === 0 ? 'today' : since === 1 ? 'yesterday' : `${since} days ago`}`; }
+  const rep = lastOf(p, 'repot');
+  if (rep && diffDays(rep, t) <= 45) f.repotted = `${p.name} was repotted on ${fmt(rep)}`;
+  else if (!p.sample && diffDays(rep || p.acquiredDate, t) >= 540) f.longPot = `${p.name} hasn’t been repotted in over a year and a half`;
+  if (!p.sample && diffDays(p.acquiredDate, t) <= 30) f.newPlant = `${p.name} came home on ${fmt(p.acquiredDate)}`;
+  const fed = lastOf(p, 'feed');
+  if (fed && diffDays(fed, t) <= 14) f.fedRecently = `${p.name} was fed on ${fmt(fed)}`;
+  else if (growingSeason() && p.feedEveryDays && (!fed || diffDays(fed, t) >= 90)) f.notFed = fed ? `${p.name} hasn’t been fed since ${fmt(fed)}` : `No feeding is logged for ${p.name}`;
+  const hs = p.health || [], hc = hs[hs.length - 1];
+  if (hc && diffDays(hc.date, t) <= 30) {
+    if (hc.yellow >= 15) f.scanYellow = `Your color check on ${fmt(hc.date)} found ${hc.yellow}% yellow`;
+    if (hc.brown >= 15) f.scanBrown = `Your color check on ${fmt(hc.date)} found ${hc.brown}% brown`;
+  }
+  const sp = CARE_BY_KEY[p.speciesKey];
+  if (sp && sp.traits) {
+    const n = speciesShort(sp);
+    if (sp.traits.tapWater) f.tapWater = `${n} is sensitive to tap water`;
+    if (sp.traits.humidity) f.humidity = `${n} likes humid air`;
+    if (sp.traits.moveSensitive) f.moveSensitive = `${n} doesn’t like being moved`;
+    if (sp.traits.rotProne) f.rotProne = `${n} rots easily in wet soil`;
+  }
+  return f;
+}
+function doctorPrefill(p, f) {
+  const a = {};
+  if (!p) return a;
+  if (f.overdue) a.soil = 'dry'; else if (f.recent) a.soil = 'damp';
+  const light = { low: 'dim', 'bright indirect': 'bright', direct: 'direct' }[p.light]; if (light) a.light = light;
+  if (f.repotted) a.change = 'repotted'; else if (f.newPlant) a.change = 'new'; else if (f.fedRecently) a.change = 'fed';
+  return a;
+}
+function startCheckup(p, preset = []) {
+  const st = state.doctor = docFresh(p ? p.id : null);
+  st.none = !p; st.symptoms = preset.filter(k => own(DOC_SYMPTOM, k)).slice(0, DOC_MAX_SYMPTOMS); st.flags = doctorFlags(p);
+}
+function openCheckup(p, c, next = false) { // a saved check-up (plant detail), or the follow-up's "Same / Worse"
+  const st = state.doctor = docFresh(p.id);
+  Object.assign(st, { symptoms: [...c.symptoms], answers: { ...c.answers }, fromLog: { ...c.fromLog }, flags: { ...c.flags }, checkupId: c.id, done: [...c.checklistDone], viewing: true });
+  st.qs = doctorQuestions(st.symptoms).filter(q => q in st.answers);
+  st.result = { ranked: diagnose(st) };
+  if (next) st.highlight = c.ranked.find(k => k !== c.topCause) || null;
+  go('#/doctor/result');
+}
+
+/* Step chrome: progress (1–4), Start over, and the slide-in direction. */
+function docShell(step, title, sub) {
+  const wrap = h('div', { class: 'view doctor' });
+  const head = h('header', { class: 'page-head doc-head' },
+    h('div', { class: 'doc-top' },
+      h('div', { class: 'doc-progress', role: 'progressbar', 'aria-label': 'Check-up progress', 'aria-valuemin': '1', 'aria-valuemax': '4', 'aria-valuenow': String(step), 'aria-valuetext': `Step ${step} of 4` },
+        [1, 2, 3, 4].map(i => h('span', { class: i <= step ? 'on' : '' }))),
+      h('button', { type: 'button', class: 'link-btn doc-restart', onclick: () => { state.doctor = docFresh(); if (route().id) go('#/doctor'); else render(); } }, 'Start over')),
+    h('p', { class: 'doc-step-label', text: `Step ${step} of 4` }),
+    h('h1', { text: title }),
+    sub ? h('p', { class: 'muted', text: sub }) : null);
+  const body = h('div', { class: 'doc-step' + (state.docDir ? ' anim-' + state.docDir : '') });
+  state.docDir = null;
+  wrap.append(head, body);
+  return { wrap, body };
+}
+function viewDoctor(r) {
+  ensureDocArt();
+  const st = state.doctor, step = r.id || '';
+  if (step === 'plant') { // started from a plant's page: skip step 1
+    const p = byId(r.sub);
+    if (p) { startCheckup(p, state.doctorPreset || []); state.doctorPreset = null; history.replaceState(null, '', '#/doctor/see'); return docSee(); }
+    history.replaceState(null, '', '#/doctor'); return docPick();
+  }
+  const ready = { see: st.plantId || st.none, ask: st.symptoms.length && st.qs.length, result: !!st.result };
+  if (step && (!own(ready, step) || !ready[step])) { history.replaceState(null, '', '#/doctor'); return docPick(); } // e.g. reopened after a restart
+  return step === 'see' ? docSee() : step === 'ask' ? docAsk() : step === 'result' ? docResult() : docPick();
+}
+
+// Step 1: which plant?
+function docPick() {
   const st = state.doctor;
-  if (st.plantId && !byId(st.plantId)) st.plantId = '';
-  const wrap = h('div', { class: 'view' }, h('header', { class: 'page-head' }, h('h1', { text: 'Plant doctor' }), h('p', { class: 'muted', text: 'Tap what you are seeing. We will list the likely causes, most likely first.' })));
-  if (state.plants.length) wrap.append(h('div', { class: 'pad field' }, h('label', { class: 'label', for: 'doc-plant', text: 'Which plant? (optional)' }),
-    h('select', { id: 'doc-plant', class: 'input', onchange: e => { st.plantId = e.target.value; render(false); } },
-      h('option', { value: '' }, 'Not sure / any plant'), [...state.plants].sort((a, b) => a.name.localeCompare(b.name)).map(p => h('option', { value: p.id, selected: st.plantId === p.id }, p.name)))));
-  wrap.append(h('div', { class: 'symptoms pad', role: 'group', 'aria-label': 'Symptoms' }, SYMPTOMS.map(s => h('button', { type: 'button', class: 'symptom', 'aria-pressed': String(st.symptom === s.key),
-    onclick: () => { st.symptom = st.symptom === s.key ? null : s.key; render(false); const res = $('#doc-results'); if (res && st.symptom) res.focus(); } }, s.label))));
-  const sym = SYMPTOMS.find(s => s.key === st.symptom);
-  if (!sym) return wrap;
-  const p = byId(st.plantId);
-  const res = h('section', { id: 'doc-results', class: 'section', tabindex: '-1', 'aria-labelledby': 'h-doc' }, h('h2', { id: 'h-doc', text: `${sym.label}: likely causes` }));
-  const ctx = p ? plantContext(p) : null;
-  if (ctx) res.append(h('p', { class: 'context', text: ctx.text }));
-  if (OPPOSITE.has(sym.key) || sym.opposite) res.append(h('div', { class: 'callout' }, h('strong', { text: 'This can mean opposite things.' }),
-    h('p', { text: 'Too little water and too much water can look the same. Check the soil: push a finger 3–5 cm (up to the second knuckle) into it. Dry and dusty means thirsty. Damp, cold or sour-smelling means too wet. Lifting the pot helps too: a light pot is a dry pot.' })));
-  const ranked = sym.causes.map((c, i) => ({ c, score: sym.causes.length - i })).map(x => {
-    if (ctx) for (const tg of x.c.tags) {
-      if (tg === 'under' && ctx.dry) x.score += 10;
-      if (tg === 'over' && ctx.wet) x.score += 10;
-      if (tg === 'lowlight' && p.light === 'low') x.score += 5;
-      if (tg === 'sun' && p.light === 'direct') x.score += 5;
-      if ((tg === 'cold' || tg === 'dry') && winterActive()) x.score += 2;
-    }
-    return x;
-  }).sort((a, b) => b.score - a.score);
-  res.append(h('ol', { class: 'causes' }, ranked.map(({ c }, i) => h('li', { class: 'cause' },
-    h('h3', null, h('span', { class: 'rank', text: String(i + 1) }), c.title),
-    h('p', null, h('strong', { text: 'How to tell: ' }), c.tell),
-    h('p', null, h('strong', { text: 'What to do: ' }), c.fix)))));
-  if (p && CARE_BY_KEY[p.speciesKey]) res.append(h('p', { class: 'hint', text: `${CARE_BY_KEY[p.speciesKey].name} tip: ${CARE_BY_KEY[p.speciesKey].tip}` }));
-  wrap.append(res);
+  const { wrap, body } = docShell(1, 'Plant check-up', state.plants.length ? 'Something not quite right? Let’s take a look together. Which plant is it?' : 'Something not quite right? Let’s take a look together.');
+  const pick = p => { if (!p) { startCheckup(null); } else if (st.plantId !== p.id) { const keep = st.symptoms; startCheckup(p, keep); } go('#/doctor/see'); };
+  const tiles = [...state.plants].sort((a, b) => daysUntil(a) - daysUntil(b) || a.name.localeCompare(b.name)).map(p => {
+    const d = daysUntil(p), status = isSnoozed(p) ? 'Paused' : d < 0 ? 'Overdue' : '';
+    return h('li', null, h('button', { type: 'button', class: 'doc-plant', 'aria-pressed': String(st.plantId === p.id), onclick: () => pick(p) },
+      thumbEl(p, 'thumb doc-thumb'), h('span', { class: 'doc-plant-name', text: p.name }),
+      h('span', { class: 'doc-plant-status' + (status === 'Overdue' ? ' late-text' : ''), text: status || ' ' })));
+  });
+  tiles.push(h('li', null, h('button', { type: 'button', class: 'doc-plant doc-none', 'aria-pressed': String(st.none), onclick: () => pick(null) },
+    h('span', { class: 'thumb doc-thumb doc-none-art' }, icon('search')), h('span', { class: 'doc-plant-name', text: 'Not one of mine' }), h('span', { class: 'doc-plant-status', text: ' ' }))));
+  body.append(h('ul', { class: 'doc-plants', 'aria-label': 'Your plants' }, tiles));
   return wrap;
 }
-function plantContext(p) {
-  const last = lastOf(p, 'water'), iv = interval(p);
-  if (!last) return { dry: false, wet: false, text: `${p.name} has no watering logged yet.` };
-  const since = diffDays(last, todayKey());
-  const dry = since > iv, wet = since < Math.max(2, Math.round(iv * 0.35));
-  let text = `${p.name} was last watered ${since === 0 ? 'today' : since === 1 ? 'yesterday' : `${since} days ago`} and is set to every ${plural(iv, 'day')}.`;
-  if (dry) text += ' It is overdue, so thirst is more likely.';
-  else if (wet) text += ' The soil is probably still damp, so too much water is more likely.';
-  return { dry, wet, text };
+
+// Step 2: what do you see? (up to 3)
+function docSee() {
+  const st = state.doctor, p = docPlant();
+  const { wrap, body } = docShell(2, 'What do you see?', `Pick up to ${DOC_MAX_SYMPTOMS}${p ? ` for ${p.name}` : ''}.`);
+  const hint = h('p', { class: 'doc-hint', role: 'status', 'aria-live': 'polite' });
+  const next = h('button', { type: 'button', class: 'btn primary wide doc-next', onclick: () => {
+    if (!st.symptoms.length) return;
+    st.qs = doctorQuestions(st.symptoms);
+    const pre = doctorPrefill(p, st.flags);
+    for (const q of st.qs) if (!(q in st.answers) && q in pre) { st.answers[q] = pre[q]; st.fromLog[q] = true; }
+    for (const q of Object.keys(st.answers)) if (!st.qs.includes(q)) { delete st.answers[q]; delete st.fromLog[q]; }
+    st.qi = 0; st.result = null; go('#/doctor/ask');
+  } });
+  const tiles = [];
+  const sync = () => { // patch in place: never re-render, never move the page
+    const full = st.symptoms.length >= DOC_MAX_SYMPTOMS;
+    for (const b of tiles) {
+      const on = st.symptoms.includes(b.dataset.key);
+      b.setAttribute('aria-pressed', String(on)); b.classList.toggle('dim', full && !on);
+      if (full && !on) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
+    }
+    next.disabled = !st.symptoms.length;
+    next.textContent = st.symptoms.length ? `Next (${st.symptoms.length} picked)` : 'Pick what you see';
+  };
+  const toggle = b => {
+    const k = b.dataset.key, i = st.symptoms.indexOf(k);
+    if (i >= 0) st.symptoms.splice(i, 1);
+    else if (st.symptoms.length >= DOC_MAX_SYMPTOMS) { hint.textContent = `You can pick up to ${DOC_MAX_SYMPTOMS}. Tap one again to unpick it.`; return; }
+    else { st.symptoms.push(k); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
+    hint.textContent = ''; st.result = null; sync();
+  };
+  for (const s of DOC_SYMPTOMS) {
+    const b = h('button', { type: 'button', class: 'sym-tile', 'data-key': s.key, 'aria-pressed': 'false', onclick: e => toggle(e.currentTarget) },
+      docArt(s.key), h('span', { class: 'sym-label', text: s.label }), h('span', { class: 'sym-check', 'aria-hidden': 'true' }, icon('check')));
+    tiles.push(b);
+  }
+  body.append(h('div', { class: 'sym-grid pad', role: 'group', 'aria-label': 'What you see' }, tiles), h('div', { class: 'doc-footer' }, hint, next));
+  sync();
+  return wrap;
 }
+
+// Step 3: a few quick questions, one card at a time (the card swaps in place)
+function docAsk() {
+  const st = state.doctor;
+  const { wrap, body } = docShell(3, 'A few quick questions', 'Tap the answer that fits best. “Not sure” is fine.');
+  let card = null;
+  const draw = dir => {
+    st.qi = Math.min(Math.max(0, st.qi), st.qs.length - 1);
+    const q = DOC_Q[st.qs[st.qi]], ans = st.answers[q.key];
+    const chips = q.opts.map(([v, label]) => h('button', { type: 'button', role: 'radio', class: 'chip' + (v === 'unsure' ? ' chip-unsure' : ''), 'aria-checked': String(ans === v), 'data-v': v,
+      onclick: e => choose(q, v, e.currentTarget) }, label));
+    const nc = h('section', { class: 'q-card' + (dir ? ' anim-' + dir : ''), 'aria-labelledby': 'q-title' },
+      h('p', { class: 'q-count', text: `Question ${st.qi + 1} of ${st.qs.length}` }),
+      h('h2', { id: 'q-title', tabindex: '-1', text: q.q }),
+      st.fromLog[q.key] ? h('p', { class: 'tag tag-log', text: 'From your log: change it if it’s different' }) : null,
+      h('div', { class: 'chips', role: 'radiogroup', 'aria-labelledby': 'q-title' }, chips),
+      h('div', { class: 'q-nav' },
+        h('button', { type: 'button', class: 'btn ghost small', onclick: back }, icon('back'), 'Back'),
+        ans ? h('button', { type: 'button', class: 'btn secondary small', onclick: forward }, st.qi === st.qs.length - 1 ? 'See results' : 'Next', icon('next')) : null));
+    if (card) card.replaceWith(nc); else body.append(nc);
+    card = nc;
+    if (dir) { window.scrollTo(0, 0); nc.querySelector('#q-title').focus({ preventScroll: true }); }
+  };
+  let timer = null;
+  const forward = () => { clearTimeout(timer); if (st.qi < st.qs.length - 1) { st.qi++; draw('fwd'); } else finishCheckup(); };
+  const back = () => { clearTimeout(timer); if (st.qi > 0) { st.qi--; draw('back'); } else history.back(); };
+  const choose = (q, v, btn) => {
+    if (st.answers[q.key] !== v) delete st.fromLog[q.key];
+    st.answers[q.key] = v; st.result = null;
+    card.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-checked', String(c === btn)));
+    const log = card.querySelector('.tag-log'); if (log && !st.fromLog[q.key]) log.style.visibility = 'hidden'; // keep its space: nothing moves
+    timer = setTimeout(forward, 260); // auto-advance after a beat, so the pick registers visually
+  };
+  state.leave = () => clearTimeout(timer);
+  draw(null);
+  return wrap;
+}
+async function finishCheckup() {
+  const st = state.doctor, p = docPlant();
+  const ranked = diagnose(st);
+  st.result = { ranked }; st.highlight = null; st.done = st.done.filter(k => k.startsWith(ranked[0].key + ':'));
+  if (p) {
+    const t = todayKey();
+    let c = docRecord();
+    const fresh = !c;
+    if (!c) c = { id: uid(), date: t, checklistDone: [], followUp: null, outcome: null };
+    Object.assign(c, { symptoms: [...st.symptoms], answers: { ...st.answers }, fromLog: { ...st.fromLog }, flags: { ...st.flags }, topCause: ranked[0].key, ranked: ranked.slice(0, 3).map(x => x.key) });
+    const prev = p.checkups;
+    if (fresh) p.checkups = [...p.checkups, c].slice(-MAX_CHECKUPS);
+    try { await savePlant(p); st.checkupId = c.id; } catch (e) { p.checkups = prev; saveFailed(e); }
+  }
+  go('#/doctor/result');
+}
+
+// Step 4: the result
+function docResult() {
+  const st = state.doctor, p = docPlant(), rec = docRecord();
+  let order = st.result.ranked;
+  if (st.highlight) order = [order.find(x => x.key === st.highlight), ...order.filter(x => x.key !== st.highlight)].filter(Boolean);
+  const top = order[0], cause = CAUSE_BY_KEY[top.key];
+  const { wrap, body } = docShell(4, p ? `${p.name}’s check-up` : 'Your check-up', rec && st.viewing ? `From ${fmtLong(rec.date)}` : null);
+  if (st.highlight) body.append(h('p', { class: 'context pad-in', text: `Sorry ${p ? p.name : 'it'} isn’t better yet. Here’s the next most likely cause to look at.` }));
+  const urg = cause.urgency;
+  body.append(h('section', { class: 'res-top urg-' + urg, 'aria-labelledby': 'res-title' },
+    h('p', { class: 'res-kicker', text: st.highlight ? 'Next most likely' : 'Most likely' }),
+    h('h2', { id: 'res-title', text: cause.title }),
+    h('div', { class: 'res-pills' }, h('span', { class: 'pill pill-conf', text: top.conf }), h('span', { class: 'pill pill-urg', text: URGENCY_LABEL[urg] })),
+    cause.pests ? h('p', { class: 'res-first', text: 'Move it away from other plants first.' }) : null,
+    h('p', { text: cause.summary })));
+  if (top.why.length) body.append(h('section', { class: 'section', 'aria-labelledby': 'h-why' }, h('h2', { id: 'h-why', text: 'Why we think so' }),
+    h('ul', { class: 'why' }, top.why.map(w => h('li', { text: w.text + '.' })))));
+  const steps = h('ul', { class: 'checklist' }, cause.steps.map((s, i) => {
+    const key = `${cause.key}:${i}`;
+    return h('li', null, h('label', { class: 'check' },
+      h('input', { type: 'checkbox', checked: st.done.includes(key), onchange: e => tick(key, e.target.checked) }), h('span', { text: s })));
+  }));
+  const todo = h('section', { class: 'section', 'aria-labelledby': 'h-todo' }, h('h2', { id: 'h-todo', text: 'What to do' }), steps);
+  if (cause.treat) todo.append(h('p', { class: 'hint', text: 'Keep pets away from the plant while you treat it, until the leaves are dry.' }));
+  const sp = p && CARE_BY_KEY[p.speciesKey];
+  const tip = sp && TRAIT_TIPS.find(x => sp.traits && sp.traits[x.trait] && x.causes.includes(cause.key));
+  if (tip) todo.append(h('p', { class: 'hint species-tip', text: tip.text(speciesShort(sp)) }));
+  body.append(todo);
+
+  const status = h('p', { class: 'doc-status', role: 'status', 'aria-live': 'polite' });
+  if (p) {
+    const act = (ic, label, fn) => h('button', { type: 'button', class: 'btn secondary wide', onclick: fn }, icon(ic), label);
+    body.append(h('section', { class: 'section', 'aria-labelledby': 'h-act' }, h('h2', { id: 'h-act', text: 'Keep track' }),
+      h('div', { class: 'btn-col' },
+        act('note', 'Log what I did', () => docLogNote(p, cause, status)),
+        act('water', 'Pause watering', () => docPause(p, status)),
+        act('edit', 'Change watering schedule', () => { state.focusField = 'f-water'; go(`#/edit/${encodeURIComponent(p.id)}`); }),
+        act('today', 'Remind me to re-check', () => docRemind(p, status))),
+      status));
+  }
+  const others = order.slice(1, 4).filter(x => x.score > 0 || order[0].score <= 0);
+  if (others.length) body.append(h('section', { class: 'section', 'aria-labelledby': 'h-other' }, h('h2', { id: 'h-other', text: 'Other possibilities' }),
+    others.map(o => { const c = CAUSE_BY_KEY[o.key]; return h('details', { class: 'more-cause' },
+      h('summary', null, h('span', { class: 'more-title', text: c.title }), h('span', { class: 'pill pill-conf', text: o.conf })),
+      h('div', { class: 'more-body' }, h('p', null, h('strong', { text: 'How to tell: ' }), c.tell), h('p', null, h('strong', { text: 'What to do: ' }), c.steps.join(' ')))); })));
+  body.append(h('div', { class: 'pad doc-end' },
+    p ? h('a', { class: 'btn primary wide', href: `#/plant/${encodeURIComponent(p.id)}` }, `Back to ${p.name}`) : h('a', { class: 'btn primary wide', href: '#/today' }, 'Done'),
+    h('button', { type: 'button', class: 'link-btn', onclick: () => { state.doctor = docFresh(); go('#/doctor'); } }, 'Start a new check-up')));
+  setTimeout(() => announce2(`Most likely: ${cause.title}. ${top.conf}. ${URGENCY_LABEL[urg]}.`), 400);
+  return wrap;
+
+  function tick(key, on) {
+    st.done = on ? [...new Set([...st.done, key])] : st.done.filter(k => k !== key);
+    const c = docRecord(); if (!c) return;
+    const prev = c.checklistDone; c.checklistDone = [...st.done];
+    savePlant(p).catch(e => { c.checklistDone = prev; saveFailed(e); });
+  }
+}
+function announce2(text) { // polite screen-reader line for a new result (the toast region is for toasts)
+  let el = document.getElementById('doc-live');
+  if (!el) { el = h('div', { id: 'doc-live', class: 'sr-only', role: 'status', 'aria-live': 'polite' }); document.body.append(el); }
+  el.textContent = ''; setTimeout(() => { el.textContent = text; }, 50);
+}
+const docDays = (name, opts, def) => h('div', { class: 'seg', role: 'radiogroup', 'aria-label': name },
+  opts.map(n => h('label', { class: 'seg-opt' }, h('input', { type: 'radio', name: 'docdays', value: n, checked: n === def }), h('span', { text: `${n} days` }))));
+async function docLogNote(p, cause, status) {
+  const ticked = cause.steps.filter((s, i) => state.doctor.done.includes(`${cause.key}:${i}`));
+  const text = await ask({ title: 'Log what you did', body: `This adds a note to ${p.name}’s log.`, confirmLabel: 'Add to log',
+    textarea: { label: 'Note', value: `Check-up: ${cause.title.toLowerCase()}.${ticked.length ? ' Did: ' + ticked.join(' ') : ''}`.slice(0, 500) } });
+  if (!text) return;
+  const entry = { type: 'note', date: todayKey(), text: text.slice(0, 500) };
+  p.log.push(entry);
+  try { await savePlant(p); } catch (e) { p.log.splice(p.log.indexOf(entry), 1); saveFailed(e); return; }
+  status.textContent = `Added to ${p.name}’s log.`;
+  toast(`Note added to ${p.name}`, { label: 'Undo', fn: async () => {
+    const i = p.log.indexOf(entry); if (i < 0) return; p.log.splice(i, 1);
+    try { await savePlant(p); } catch (e) { p.log.push(entry); saveFailed(e); return; }
+    status.textContent = ''; toast('Undone');
+  } });
+}
+async function docPause(p, status) {
+  const group = docDays('Pause watering for', [3, 5, 7], 5);
+  const n = await ask({ title: 'Pause watering?', body: `${p.name} won’t show as due until then. Check the soil before you water again.`, content: [group],
+    collect: () => Number(group.querySelector('input:checked').value), confirmLabel: 'Pause watering' });
+  if (!n) return;
+  const prev = p.snoozeUntil; p.snoozeUntil = addDays(todayKey(), n);
+  try { await savePlant(p); } catch (e) { p.snoozeUntil = prev; saveFailed(e); return; }
+  updateBadge(); status.textContent = `Watering paused until ${fmtLong(p.snoozeUntil)}.`;
+  toast(`Watering paused for ${p.name}`, { label: 'Undo', fn: async () => {
+    const cur = p.snoozeUntil; p.snoozeUntil = prev;
+    try { await savePlant(p); } catch (e) { p.snoozeUntil = cur; saveFailed(e); return; }
+    updateBadge(); status.textContent = ''; toast('Undone');
+  } });
+}
+async function docRemind(p, status) {
+  const c = docRecord();
+  if (!c) { saveFailed(new Error('check-up not saved')); return; }
+  const group = docDays('Re-check in', [3, 7, 14], 7);
+  const n = await ask({ title: 'Remind me to re-check', body: `Today will ask how ${p.name} is doing.`, content: [group],
+    collect: () => Number(group.querySelector('input:checked').value), confirmLabel: 'Set reminder' });
+  if (!n) return;
+  const prev = [c.followUp, c.outcome]; c.followUp = addDays(todayKey(), n); c.outcome = null;
+  try { await savePlant(p); } catch (e) { [c.followUp, c.outcome] = prev; saveFailed(e); return; }
+  status.textContent = `We’ll ask about ${p.name} on ${fmtLong(c.followUp)}.`;
+}
+
+/* Today: "How's <name> doing?" on the follow-up date. */
+function followUpCards() {
+  const t = todayKey(), out = [];
+  for (const p of state.plants) for (const c of p.checkups) if (c.followUp && c.followUp <= t && !c.outcome) out.push({ p, c });
+  return out.slice(0, 3).map(({ p, c }) => h('aside', { class: 'followup', 'aria-labelledby': `fu-${c.id}` },
+    h('h2', { id: `fu-${c.id}`, text: `How’s ${p.name} doing?` }),
+    h('p', { class: 'muted', text: `Check-up on ${fmt(c.date)}: ${CAUSE_BY_KEY[c.topCause].title.toLowerCase()}.` }),
+    h('div', { class: 'btn-row' }, ['better', 'same', 'worse'].map(o => h('button', { type: 'button', class: 'btn small ' + (o === 'better' ? 'primary' : 'secondary'), onclick: () => setOutcome(p, c, o) }, o[0].toUpperCase() + o.slice(1))))));
+}
+async function setOutcome(p, c, o) {
+  const prev = [c.outcome, c.followUp];
+  c.outcome = o; c.followUp = null;
+  try { await savePlant(p); } catch (e) { [c.outcome, c.followUp] = prev; saveFailed(e); return; }
+  if (o === 'better') { render(false); toast(`So glad ${p.name} is doing better.`); }
+  else openCheckup(p, c, true);
+}
+
+/* Plant detail: "Something wrong?" and past check-ups. */
+function checkupSection(p) {
+  const sec = h('section', { class: 'section', 'aria-labelledby': 'h-checkups' }, h('h2', { id: 'h-checkups', text: 'Check-ups' }));
+  if (p.checkups.length) sec.append(h('ul', { class: 'rows compact checkups' }, [...p.checkups].reverse().map(c => {
+    const state2 = c.outcome ? { better: 'Better', same: 'About the same', worse: 'Worse' }[c.outcome] : c.followUp ? `Re-check ${fmt(c.followUp)}` : '';
+    return h('li', null, h('button', { type: 'button', class: 'row-link small checkup-row', onclick: () => openCheckup(p, c) },
+      h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: CAUSE_BY_KEY[c.topCause].title }),
+        h('span', { class: 'row-sub', text: fmt(c.date, { month: 'short', day: 'numeric', year: 'numeric' }) + (state2 ? ` · ${state2}` : '') })), icon('next')));
+  })));
+  else sec.append(h('p', { class: 'muted small', text: 'If something looks off, a quick check-up helps figure out why.' }));
+  sec.append(h('a', { class: 'btn secondary', href: `#/doctor/plant/${encodeURIComponent(p.id)}` }, icon('doctor'), 'Something wrong?'));
+  return sec;
+}
+function normalizeCheckup(c) {
+  if (!c || typeof c !== 'object' || !isKey(c.date)) return null;
+  const str = (v, max) => (typeof v === 'string' ? v : '').slice(0, max);
+  const symptoms = [...new Set((Array.isArray(c.symptoms) ? c.symptoms : []).filter(k => typeof k === 'string' && own(DOC_SYMPTOM, k)))].slice(0, DOC_MAX_SYMPTOMS);
+  const answers = {}, fromLog = {}, flags = {};
+  if (c.answers && typeof c.answers === 'object') for (const [k, v] of Object.entries(c.answers)) if (own(DOC_Q, k) && DOC_Q[k].opts.some(o => o[0] === v)) answers[k] = v;
+  if (c.fromLog && typeof c.fromLog === 'object') for (const k of Object.keys(answers)) if (c.fromLog[k] === true) fromLog[k] = true;
+  if (c.flags && typeof c.flags === 'object') for (const f of DOC_FLAGS) if (typeof c.flags[f] === 'string') flags[f] = c.flags[f].slice(0, 160);
+  const ranked = [...new Set((Array.isArray(c.ranked) ? c.ranked : []).filter(k => typeof k === 'string' && own(CAUSE_BY_KEY, k)))].slice(0, 3);
+  const topCause = typeof c.topCause === 'string' && own(CAUSE_BY_KEY, c.topCause) ? c.topCause : ranked[0];
+  if (!topCause || !symptoms.length) return null;
+  if (!ranked.includes(topCause)) ranked.unshift(topCause);
+  return { id: str(c.id, 80) || uid(), date: c.date, symptoms, answers, fromLog, flags, topCause, ranked: ranked.slice(0, 3),
+    checklistDone: [...new Set((Array.isArray(c.checklistDone) ? c.checklistDone : []).filter(k => typeof k === 'string' && /^[a-z]+:\d{1,2}$/.test(k) && own(CAUSE_BY_KEY, k.split(':')[0])))].slice(0, 40),
+    followUp: isKey(c.followUp) ? c.followUp : null, outcome: ['better', 'same', 'worse'].includes(c.outcome) ? c.outcome : null };
+}
+state.doctor = docFresh();
 
 /* ---------------- Views: Settings ---------------- */
 function viewSettings() {
@@ -1626,7 +1980,7 @@ async function importJSON(e) {
   const plants = data.plants.filter(p => p && typeof p === 'object').map(normalizePlant).map(p => {
     if (ids.has(p.id)) p.id = uid(); ids.add(p.id);                    // duplicate ids would silently merge two plants
     if (p.acquiredDate > t) p.acquiredDate = t;                        // nothing from the future (wrong clock / edited file)
-    p.log = p.log.filter(x => x.date <= t); p.health = p.health.filter(x => x.date <= t); p.growth = p.growth.filter(g => g.date <= t);
+    p.log = p.log.filter(x => x.date <= t); p.health = p.health.filter(x => x.date <= t); p.growth = p.growth.filter(g => g.date <= t); p.checkups = p.checkups.filter(c => c.date <= t);
     if (p.snoozeUntil && p.snoozeUntil > addDays(t, 3)) p.snoozeUntil = null;
     return p;
   });
@@ -1791,7 +2145,7 @@ async function init() {
   }
   state.plants = (await DB.allPlants()).map(normalizePlant);
   await migrateLeftoverPhotos();
-  window.addEventListener('hashchange', () => render());
+  window.addEventListener('hashchange', onHashChange);
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); state.installPrompt = e; if (['today', 'settings'].includes(route().name)) render(false); });
   window.addEventListener('appinstalled', () => { state.installPrompt = null; render(false); });
   // Coming back to the app: keep the view (and focus / keyboard) unless the day changed.

@@ -46,7 +46,7 @@ const CARE_LIBRARY = [
     temperature: '18–30 °C (65–85 °F)',
     cats: 'toxic', dogs: 'toxic',
     problems: ['Yellow lower leaves from overwatering', 'No leaf splits in low light', 'Brown crispy edges in dry air'],
-    tip: 'Water when the top 5 cm (2 in) of soil is dry, then let it drain fully.'
+    tip: 'Water when the top 2 inches of soil are dry, then let it drain fully.'
   },
   {
     key: 'peace-lily', name: 'Peace lily', botanical: 'Spathiphyllum spp.', shape: 'fan',
@@ -56,7 +56,7 @@ const CARE_LIBRARY = [
     temperature: '18–27 °C (65–80 °F)',
     cats: 'toxic', dogs: 'toxic', petNote: 'Not a true lily, but it irritates the mouth and stomach.',
     problems: ['Dramatic wilting when thirsty (it recovers fast)', 'Brown tips from tap water or dry air', 'No flowers in low light'],
-    tip: 'Water when the top 2–3 cm (1 in) is dry. It droops clearly when it needs a drink.'
+    tip: 'Water when the top inch is dry. It droops clearly when it needs a drink.'
   },
   {
     key: 'spider-plant', name: 'Spider plant', botanical: 'Chlorophytum comosum', shape: 'spiky',
@@ -66,7 +66,7 @@ const CARE_LIBRARY = [
     temperature: '13–27 °C (55–80 °F)',
     cats: 'safe', dogs: 'safe',
     problems: ['Brown tips from fluoride in tap water', 'Pale leaves in low light', 'Root rot in soggy soil'],
-    tip: 'Water when the top few centimeters are dry. Rain or filtered water helps the tips.'
+    tip: 'Water when the top inch or so is dry. Rain or filtered water helps the tips.'
   },
   {
     key: 'fiddle-leaf-fig', name: 'Fiddle leaf fig', botanical: 'Ficus lyrata', shape: 'round',
@@ -76,7 +76,7 @@ const CARE_LIBRARY = [
     temperature: '18–30 °C (65–85 °F). No cold drafts.',
     cats: 'toxic', dogs: 'toxic',
     problems: ['Dropping leaves after a move or draft', 'Brown spots from overwatering', 'Leaning toward the window'],
-    tip: 'Water thoroughly when the top 5 cm (2 in) is dry. Keep it in one spot.'
+    tip: 'Water thoroughly when the top 2 inches are dry. Keep it in one spot.'
   },
   {
     key: 'rubber-plant', name: 'Rubber plant', botanical: 'Ficus elastica', shape: 'round',
@@ -96,7 +96,7 @@ const CARE_LIBRARY = [
     temperature: '15–30 °C (60–85 °F)',
     cats: 'toxic', dogs: 'toxic',
     problems: ['Yellow leaves from overwatering', 'Small leaves and long gaps in low light', 'Curling leaves when thirsty'],
-    tip: 'Water when the top 2–3 cm (1 in) of soil is dry.'
+    tip: 'Water when the top inch of soil is dry.'
   },
   {
     key: 'aloe-vera', name: 'Aloe vera', botanical: 'Aloe barbadensis miller', shape: 'spiky',
@@ -196,7 +196,7 @@ const CARE_LIBRARY = [
     temperature: '10–21 °C (50–70 °F). Prefers it cool.',
     cats: 'toxic', dogs: 'toxic',
     problems: ['Spider mites in warm, dry rooms', 'Crispy leaves when dry', 'Loss of variegation in low light'],
-    tip: 'Keep the soil lightly moist; water when the top 2 cm (1 in) is dry.'
+    tip: 'Keep the soil lightly moist; water when the top inch is dry.'
   },
   {
     key: 'bird-of-paradise', name: 'Bird of paradise', botanical: 'Strelitzia reginae', shape: 'tall',
@@ -206,7 +206,7 @@ const CARE_LIBRARY = [
     temperature: '18–30 °C (65–85 °F)',
     cats: 'toxic', dogs: 'toxic', petNote: 'Mildly toxic: can cause stomach upset.',
     problems: ['Leaves splitting (natural)', 'Curling leaves when thirsty', 'Brown edges in dry air'],
-    tip: 'Water when the top 5 cm (2 in) is dry. Less in winter.'
+    tip: 'Water when the top 2 inches are dry. Less in winter.'
   },
   {
     key: 'basil', name: 'Basil (herb)', botanical: 'Ocimum basilicum', shape: 'round',
@@ -240,7 +240,7 @@ const CARE_GROUPS = {
   aroid: { shape: 'fan', lightText: 'Bright indirect light. No harsh midday sun.', humidity: 'Likes above-average humidity; average is usually fine.', temperature: '16–30 °C (60–85 °F). Keep away from cold drafts.',
     problems: ['Yellow lower leaves from overwatering', 'Brown tips in very dry air', 'Small new leaves in low light'], tip: 'Water when the top third of the soil is dry. Wipe the big leaves now and then.', amount: 'Water thoroughly until it drains, then empty the saucer.' },
   alocasia: { shape: 'fan', lightText: 'Bright indirect light.', humidity: 'Likes high humidity. Group plants or use a pebble tray.', temperature: '18–30 °C (65–85 °F). Sulks below 15 °C (60 °F).',
-    problems: ['Drops leaves in winter or after a move (often regrows)', 'Spider mites in dry air', 'Root rot from cold, wet soil'], tip: 'Let the top few centimeters (an inch) dry, then water. Water less in winter; it may rest.', amount: 'Water thoroughly, then empty the saucer. Never let it sit in water.' },
+    problems: ['Drops leaves in winter or after a move (often regrows)', 'Spider mites in dry air', 'Root rot from cold, wet soil'], tip: 'Let the top inch dry, then water. Water less in winter; it may rest.', amount: 'Water thoroughly, then empty the saucer. Never let it sit in water.' },
   prayer: { shape: 'round', lightText: 'Medium indirect light. Direct sun fades and burns the patterned leaves.', humidity: 'Likes high humidity. Crispy edges mean the air is too dry.', temperature: '18–27 °C (65–80 °F)',
     problems: ['Crispy brown edges from dry air or hard tap water', 'Curling leaves when thirsty', 'Yellowing from soggy soil'], tip: 'Keep the soil lightly moist, never soggy. Filtered or rain water helps.', amount: 'Water until it drains; keep the soil lightly moist.' },
   fern: { shape: 'spiky', lightText: 'Medium indirect light. No direct sun.', humidity: 'Likes high humidity. A bathroom with a window is ideal.', temperature: '16–24 °C (60–75 °F)',
@@ -250,7 +250,7 @@ const CARE_GROUPS = {
   cane: { shape: 'tall', lightText: 'Medium to bright indirect light. Tolerates lower light.', humidity: 'Average room humidity is fine.', temperature: '16–29 °C (60–85 °F)',
     problems: ['Brown tips from fluoride or dry air', 'Yellow lower leaves from overwatering', 'Leaning toward the window'], tip: 'Let the top half of the soil dry. It prefers being a little dry to being wet.', amount: 'Water until it drains, then empty the saucer.' },
   ficus: { shape: 'round', lightText: 'Bright indirect light, some gentle sun. Dislikes being moved.', humidity: 'Average humidity is fine.', temperature: '16–29 °C (60–85 °F). No cold drafts.',
-    problems: ['Drops leaves after a move or a draft', 'Brown spots from overwatering', 'Leggy in low light'], tip: 'Water when the top few centimeters (an inch) are dry. Keep it in one spot.', amount: 'Water thoroughly until it drains, then empty the saucer.' },
+    problems: ['Drops leaves after a move or a draft', 'Brown spots from overwatering', 'Leggy in low light'], tip: 'Water when the top inch is dry. Keep it in one spot.', amount: 'Water thoroughly until it drains, then empty the saucer.' },
   hoya: { shape: 'trail', lightText: 'Bright indirect light; some morning sun helps it flower.', humidity: 'Average humidity is fine.', temperature: '16–29 °C (60–85 °F)',
     problems: ['Soft yellow leaves from overwatering', 'No flowers in low light', 'Mealybugs on stems'], tip: 'Let the soil dry almost completely. Do not cut off old flower spurs: it flowers there again.', amount: 'Water thoroughly once the soil is nearly dry, then let it drain.' },
   peperomia: { shape: 'round', lightText: 'Medium to bright indirect light.', humidity: 'Average humidity is fine.', temperature: '16–27 °C (60–80 °F)',
@@ -420,7 +420,7 @@ const MORE_SPECIES = [
   ['geranium', 'Geranium', 'Pelargonium × hortorum', 'patio', 4, 14, 'direct', 't', 't', ['zonal geranium', 'pelargonium'], ['Pelargonium hortorum', 'Pelargonium zonale'], null, 'Let the top of the soil dry; geraniums hate wet feet. Remove faded flowers.'],
   ['lavender', 'Lavender', 'Lavandula angustifolia', 'patio', 7, 60, 'direct', 't', 't', ['english lavender', 'common lavender'], ['Lavandula officinalis'], 'Mildly toxic: can upset the stomach.', 'Likes it dry and sunny. Never let it sit in wet soil.'],
   ['hibiscus', 'Hibiscus', 'Hibiscus rosa-sinensis', 'patio', 3, 14, 'direct', 's', 's', ['chinese hibiscus', 'tropical hibiscus'], []],
-  ['meyer-lemon', 'Meyer lemon tree', 'Citrus × meyeri', 'patio', 6, 30, 'direct', 't', 't', ['lemon tree', 'meyer lemon'], ['Citrus meyeri', 'Citrus limon'], 'The leaves and peel contain oils that upset pets.', 'Water deeply when the top few centimeters (an inch) are dry; bring inside before frost.'],
+  ['meyer-lemon', 'Meyer lemon tree', 'Citrus × meyeri', 'patio', 6, 30, 'direct', 't', 't', ['lemon tree', 'meyer lemon'], ['Citrus meyeri', 'Citrus limon'], 'The leaves and peel contain oils that upset pets.', 'Water deeply when the top inch is dry; bring inside before frost.'],
   ['petunia', 'Petunia', 'Petunia × atkinsiana', 'patio', 2, 14, 'direct', 's', 's', ['garden petunia'], ['Petunia hybrida', 'Petunia × hybrida']],
   ['fuchsia', 'Fuchsia', 'Fuchsia hybrida', 'patio', 3, 14, 'bright indirect', 's', 's', ['lady’s eardrops'], ['Fuchsia × hybrida', 'Fuchsia magellanica'], null, 'Likes part shade and evenly moist soil.'],
   ['cherry-tomato', 'Cherry tomato', 'Solanum lycopersicum', 'patio', 2, 14, 'direct', 't', 't', ['tomato plant', 'tomato'], ['Lycopersicon esculentum'], 'The green parts of the plant are toxic; ripe fruit is not the problem.', 'Water deeply and evenly; uneven watering splits the fruit.'],
@@ -516,7 +516,7 @@ const GROUP_LABEL = { vine: 'Trailing vine', aroid: 'Aroid', alocasia: 'Elephant
 CARE_GROUPS.general = { shape: 'round', lightText: 'Bright indirect light suits most houseplants. Move it closer to a window if it stretches or fades.',
   humidity: 'Average room humidity is usually fine.', temperature: '16–27 °C (60–80 °F). Keep away from drafts and heaters.',
   problems: ['Yellow leaves from soggy soil', 'Drooping when the soil is bone-dry', 'Leggy growth in low light'],
-  tip: 'Water when the top few centimeters (an inch) of soil are dry, then let the extra drain away.',
+  tip: 'Water when the top inch of soil is dry, then let the extra drain away.',
   amount: 'Water slowly until it runs out of the bottom, then empty the saucer.' };
 {
   const median = a => { const v = a.filter(x => x != null).sort((x, y) => x - y); return v.length ? v[Math.floor((v.length - 1) / 2)] : null; };
@@ -588,74 +588,222 @@ const LIBRARY_GENUS_GROUP = (() => {
 
 const CARE_BY_KEY = Object.fromEntries(CARE_LIBRARY.map(s => [s.key, s]));
 
-/* Plant doctor. tags let the app re-rank causes for a chosen plant:
- * under = thirst, over = too much water, lowlight, sun, dry (air), cold, pests, natural */
-const SYMPTOMS = [
-  {
-    key: 'yellow', label: 'Yellow leaves',
-    causes: [
-      { title: 'Too much water', tags: ['over'], tell: 'Soil still feels damp days after watering. Several leaves yellow at once, often soft. The pot may feel heavy.', fix: 'Let the soil dry out more before watering again. Make sure the pot has a drainage hole and never sits in water.' },
-      { title: 'Old leaves retiring', tags: ['natural'], tell: 'Only one or two of the lowest, oldest leaves turn yellow while new growth looks healthy.', fix: 'Nothing to fix. Pull the leaf off gently once it is fully yellow.' },
-      { title: 'Too dry for too long', tags: ['under'], tell: 'Soil is bone-dry and pulling away from the pot edge. Leaves are yellow and crispy, not soft.', fix: 'Water thoroughly until it drains out the bottom. Check the soil a little sooner next time.' },
-      { title: 'Not enough light', tags: ['lowlight'], tell: 'Yellowing is slow and spread out, growth is sparse, and the plant is far from a window.', fix: 'Move it closer to a window, out of harsh direct sun unless it likes sun.' },
-      { title: 'Hungry plant', tags: ['natural'], tell: 'Older leaves turn pale evenly and it has not been fed for months in the growing season.', fix: 'Feed with a balanced houseplant fertilizer at half strength in spring and summer.' }
-    ]
-  },
-  {
-    key: 'tips', label: 'Brown crispy tips',
-    causes: [
-      { title: 'Dry air', tags: ['dry'], tell: 'Just the tips and edges are brown. Worse in winter with the heating on. Common in calatheas and ferns.', fix: 'Group plants together, use a pebble tray with water, or move it away from radiators.' },
-      { title: 'Uneven watering', tags: ['under'], tell: 'The soil sometimes gets completely dry between waterings.', fix: 'Water a little sooner. Soak the whole root ball each time rather than giving small sips.' },
-      { title: 'Tap water or fertilizer salts', tags: ['natural'], tell: 'White crust on the soil or pot. Spider plants, dracaenas and calatheas are sensitive.', fix: 'Use filtered or rain water. Flush the soil with plenty of water every few months. Feed less.' },
-      { title: 'Too much direct sun', tags: ['sun'], tell: 'Brown, papery patches on the leaves facing the window.', fix: 'Move it back from the glass or filter the light with a sheer curtain.' }
-    ]
-  },
-  {
-    key: 'droop', label: 'Drooping', opposite: true,
-    causes: [
-      { title: 'Thirsty', tags: ['under'], tell: 'Soil is dry several centimeters down and the pot feels light. Leaves are limp but not mushy.', fix: 'Water thoroughly. It should perk up within a few hours to a day.' },
-      { title: 'Overwatered (roots struggling)', tags: ['over'], tell: 'Soil is wet, yet the plant still droops. Stems may be soft or the soil smells sour.', fix: 'Stop watering. Let it dry out. If stems are mushy, check the roots (see "Mushy stem").' },
-      { title: 'Shock from a move or cold', tags: ['cold'], tell: 'It drooped right after being moved, repotted, or sitting near a cold window or door.', fix: 'Keep it somewhere warm and stable, out of drafts. Give it a week or two to settle.' }
-    ]
-  },
-  {
-    key: 'mushy', label: 'Mushy stem',
-    causes: [
-      { title: 'Root or stem rot from overwatering', tags: ['over'], tell: 'Stem base is soft, dark, or smells bad. Soil stays wet. Roots are brown and mushy instead of firm and pale.', fix: 'Take it out of the pot. Cut away mushy roots and stems with clean scissors. Repot in fresh, dry mix and water lightly. If most of it is rotten, save a healthy cutting.' },
-      { title: 'Cold and wet together', tags: ['cold', 'over'], tell: 'Happened in winter, near a cold window, after watering.', fix: 'Move it somewhere warmer and water much less until spring.' }
-    ]
-  },
-  {
-    key: 'leggy', label: 'Leggy growth',
-    causes: [
-      { title: 'Not enough light', tags: ['lowlight'], tell: 'Long bare stems with big gaps between small leaves, all leaning toward the window.', fix: 'Move it to a brighter spot. Turn the pot a quarter turn every week or two.' },
-      { title: 'Needs a trim', tags: ['natural'], tell: 'Healthy leaves but long, straggly stems.', fix: 'Trim stems just above a leaf node. Many plants (pothos, philodendron, basil) grow bushier after a cut.' }
-    ]
-  },
-  {
-    key: 'webbing', label: 'White spots or webbing',
-    causes: [
-      { title: 'Spider mites', tags: ['pests', 'dry'], tell: 'Fine webbing between leaves and stems, tiny pale speckles on leaves. Worse in dry, warm air.', fix: 'Isolate the plant. Rinse leaves (especially undersides) in the shower, then wipe with mild soapy water weekly for a few weeks.' },
-      { title: 'Mealybugs', tags: ['pests'], tell: 'White cottony blobs in leaf joints and under leaves.', fix: 'Isolate the plant. Dab each bug with a cotton bud dipped in rubbing alcohol. Repeat weekly.' },
-      { title: 'Powdery mildew', tags: ['natural'], tell: 'Flat white powder on top of leaves that smudges when rubbed.', fix: 'Remove the worst leaves, improve air flow, and avoid wetting the leaves.' },
-      { title: 'Hard-water marks', tags: ['natural'], tell: 'White chalky spots that wipe off and only appear where water or mist landed.', fix: 'Harmless. Wipe with a damp cloth and use filtered water for misting.' }
-    ]
-  },
-  {
-    key: 'drop', label: 'Leaf drop',
-    causes: [
-      { title: 'Sudden change', tags: ['cold'], tell: 'Leaves fell after a move, a repot, or a cold draft. Fiddle leaf figs are famous for this.', fix: 'Keep it in one bright, warm spot away from doors and radiators. It should settle in a few weeks.' },
-      { title: 'Too much water', tags: ['over'], tell: 'Leaves yellow first and then drop. Soil stays damp.', fix: 'Let the soil dry out more between waterings.' },
-      { title: 'Too little water', tags: ['under'], tell: 'Leaves go crispy or wrinkled before dropping. Soil is very dry.', fix: 'Water thoroughly and check the soil a bit sooner next time.' },
-      { title: 'Not enough light', tags: ['lowlight'], tell: 'Lower leaves drop slowly over weeks, mostly in winter.', fix: 'Move it closer to a window.' }
-    ]
-  },
-  {
-    key: 'nogrowth', label: 'No new growth',
-    causes: [
-      { title: 'Winter rest', tags: ['natural'], tell: 'It is fall or winter and the plant otherwise looks fine.', fix: 'Totally normal. Water less and skip feeding until spring.' },
-      { title: 'Not enough light', tags: ['lowlight'], tell: 'Far from a window, or the window faces a wall or north (south in the southern hemisphere).', fix: 'Give it more light. This is the most common reason plants stall.' },
-      { title: 'Root-bound or hungry', tags: ['natural'], tell: 'Roots poke out of the drainage holes or circle the pot. Not fed for a long time.', fix: 'Repot into a pot 2–5 cm (1–2 in) wider in spring, or feed during the growing season.' }
-    ]
-  }
+/* ---------- Plant check-up (v1.8): symptoms, questions, causes, and a small scoring engine ----------
+ * Deterministic and explainable: score = sum of the weights of the evidence that is present (symptoms she picked,
+ * answers she gave, flags from the app's own records). Negative weights = contradicting evidence. The "why" bullets
+ * are the top contributing evidence. Lengths in inches only. Nothing here touches the DOM. */
+const DOC_SYMPTOMS = [
+  { key: 'yellow', label: 'Yellow leaves' },
+  { key: 'tips', label: 'Brown crispy tips or edges' },
+  { key: 'spots', label: 'Brown or black spots' },
+  { key: 'droop', label: 'Drooping or wilting' },
+  { key: 'mushy', label: 'Mushy or dark stem base' },
+  { key: 'curl', label: 'Curling leaves' },
+  { key: 'pale', label: 'Pale, washed-out leaves' },
+  { key: 'leggy', label: 'Leggy, stretched growth' },
+  { key: 'drop', label: 'Leaves dropping' },
+  { key: 'nogrowth', label: 'No new growth' },
+  { key: 'sticky', label: 'Sticky leaves' },
+  { key: 'bugs', label: 'White cotton or webbing' },
+  { key: 'flies', label: 'Tiny flies around the soil' },
+  { key: 'crust', label: 'White crust on the soil' }
 ];
+const DOC_SYMPTOM = Object.fromEntries(DOC_SYMPTOMS.map(s => [s.key, s]));
+const DOC_MAX_SYMPTOMS = 3;
+
+// Each option: [value, chip label, sentence used in "Why we think so"]. 'unsure' is added to every question.
+const DOC_QUESTIONS = [
+  { key: 'soil', q: 'Push a finger into the soil, 1–2 inches (about to your second knuckle). How does it feel?', short: 'Soil',
+    opts: [['dry', 'Dry and dusty', 'The soil is dry an inch or two down'], ['damp', 'Slightly damp', 'The soil is still slightly damp'], ['wet', 'Wet or soggy', 'The soil is wet or soggy']],
+    rel: { yellow: 3, droop: 3, mushy: 3, flies: 3, drop: 2, tips: 2, curl: 2, spots: 1, nogrowth: 1 } },
+  { key: 'under', q: 'Turn a few leaves over. Anything underneath?', short: 'Under the leaves',
+    opts: [['mites', 'Tiny dots or webbing', 'There are tiny dots or webbing under the leaves'], ['cotton', 'Cottony blobs', 'There are cottony blobs on the plant'], ['bumps', 'Brown bumps', 'There are brown bumps on stems or leaves'], ['nothing', 'Nothing there', 'Nothing is hiding under the leaves']],
+    rel: { bugs: 5, sticky: 5, spots: 2, pale: 1, curl: 1 } },
+  { key: 'smell', q: 'Sniff the soil near the stem. What does it smell like?', short: 'Soil smell',
+    opts: [['earthy', 'Earthy, like a forest', 'The soil smells earthy'], ['sour', 'Sour or rotten', 'The soil smells sour or rotten']],
+    rel: { mushy: 5, droop: 1, yellow: 1 } },
+  { key: 'where', q: 'Which leaves are affected?', short: 'Which leaves',
+    opts: [['old', 'Oldest, lowest leaves', 'Only the oldest, lowest leaves are affected'], ['new', 'New growth', 'The new growth is affected'], ['all', 'All over', 'Leaves all over the plant are affected']],
+    rel: { yellow: 3, drop: 2, pale: 2, spots: 1 } },
+  { key: 'feel', q: 'How do the affected leaves feel?', short: 'Leaf feel',
+    opts: [['crispy', 'Crispy', 'The leaves feel crispy'], ['soft', 'Soft or limp', 'The leaves feel soft or limp'], ['normal', 'Normal', 'The leaves feel normal']],
+    rel: { droop: 3, tips: 2, curl: 2, yellow: 2, spots: 1 } },
+  { key: 'change', q: 'Did anything change in the last month?', short: 'Recent change',
+    opts: [['moved', 'Moved it', 'It was moved recently'], ['repotted', 'Repotted', 'It was repotted recently'], ['new', 'Brand new plant', 'It is a brand new plant'], ['fed', 'Fed it recently', 'It was fed recently'], ['nothing', 'Nothing', 'Nothing changed recently']],
+    rel: { drop: 3, droop: 2, yellow: 1, nogrowth: 1, curl: 1, crust: 1 } },
+  { key: 'light', q: 'How much light does it get?', short: 'Light',
+    opts: [['dim', 'Dim room', 'It sits in a dim spot'], ['bright', 'Bright, no direct sun', 'It gets bright light without direct sun'], ['direct', 'Direct sun hits it', 'Direct sun hits it']],
+    rel: { leggy: 4, pale: 3, nogrowth: 2, spots: 2, tips: 1 } }
+];
+DOC_QUESTIONS.forEach(q => q.opts.push(['unsure', 'Not sure', null]));
+const DOC_Q = Object.fromEntries(DOC_QUESTIONS.map(q => [q.key, q]));
+
+// Context flags the app can supply (each with its own sentence for "why"), and species traits.
+const DOC_FLAGS = ['overdue', 'recent', 'winter', 'growing', 'repotted', 'longPot', 'newPlant', 'fedRecently', 'notFed', 'scanYellow', 'scanBrown',
+  'tapWater', 'humidity', 'moveSensitive', 'rotProne'];
+
+const CAUSES = [
+  { key: 'overwater', title: 'Too much water', urgency: 'week',
+    summary: 'The roots are sitting wet for too long, so they can’t breathe and the leaves suffer.',
+    tell: 'The soil is still damp days after watering, the pot feels heavy, and several leaves yellow at once, often soft.',
+    steps: ['Skip watering until the top 2 inches of soil are dry.', 'Empty the saucer or cover pot after every watering.', 'Check the pot has a drainage hole.', 'Pull off fully yellow leaves.'],
+    ev: { 's:yellow': 3, 's:droop': 1, 's:drop': 1, 's:mushy': 1, 's:flies': 1, 's:spots': 1, 'a:soil=wet': 4, 'a:soil=damp': 2, 'a:soil=dry': -4,
+      'a:feel=soft': 2, 'a:feel=crispy': -2, 'a:where=all': 1, 'a:smell=sour': 1, 'c:recent': 2, 'c:overdue': -3, 'c:winter': 1, 'c:rotProne': 1, 'c:scanYellow': 1 } },
+  { key: 'underwater', title: 'Too thirsty', urgency: 'today',
+    summary: 'The soil dried out completely and the plant is short of water.',
+    tell: 'The soil is dry and pulling away from the pot, the pot feels light, and leaves are limp or crispy rather than mushy.',
+    steps: ['Water slowly until it runs out of the bottom.', 'If the soil is rock hard, stand the pot in a bowl of water for 20 minutes.', 'Check the soil a day or two sooner next time.'],
+    ev: { 's:droop': 3, 's:tips': 2, 's:curl': 2, 's:drop': 1, 's:yellow': 1, 'a:soil=dry': 4, 'a:soil=wet': -4, 'a:soil=damp': -2,
+      'a:feel=crispy': 3, 'a:feel=soft': -1, 'c:overdue': 3, 'c:recent': -2, 'c:scanBrown': 1 } },
+  { key: 'rootrot', title: 'Root rot', urgency: 'today',
+    summary: 'Roots that stayed wet too long have started to rot. Caught early, the plant can often be saved.',
+    tell: 'The stem base is soft or dark, the soil smells sour, and roots are brown and mushy instead of firm and pale.',
+    steps: ['Slide it out of the pot and look at the roots.', 'Cut off mushy, dark roots with clean scissors.', 'Repot in fresh, dry potting mix in a pot with a drainage hole.', 'Wait a week before watering lightly.'],
+    ev: { 's:mushy': 5, 's:droop': 2, 's:yellow': 1, 's:spots': 1, 'a:soil=wet': 3, 'a:soil=dry': -3, 'a:smell=sour': 5, 'a:smell=earthy': -2, 'a:feel=soft': 1, 'c:rotProne': 1, 'c:winter': 1 } },
+  { key: 'lowlight', title: 'Not enough light', urgency: 'week',
+    summary: 'It isn’t getting enough light to grow well, so it stretches and fades.',
+    tell: 'Long gaps between small leaves, stems leaning toward the window, slow or no growth.',
+    steps: ['Move it closer to a window, within about 3 feet.', 'Turn the pot a quarter turn every week.', 'Water a little less while it gets used to the new spot.'],
+    ev: { 's:leggy': 5, 's:pale': 3, 's:nogrowth': 2, 's:drop': 1, 's:yellow': 1, 'a:light=dim': 4, 'a:light=direct': -4, 'a:light=bright': -1, 'a:where=old': 1, 'c:winter': 1 } },
+  { key: 'sunburn', title: 'Too much direct sun', urgency: 'week',
+    summary: 'Strong sun through the glass is scorching the leaves.',
+    tell: 'Pale, bleached or brown papery patches on the leaves that face the window.',
+    steps: ['Move it a few feet back from the glass, or add a sheer curtain.', 'Leave scorched leaves on for now: they still feed the plant.'],
+    ev: { 's:spots': 2, 's:tips': 2, 's:pale': 2, 's:curl': 1, 'a:light=direct': 5, 'a:light=dim': -4, 'a:light=bright': -1, 'a:feel=crispy': 1, 'a:change=moved': 1 } },
+  { key: 'humidity', title: 'Dry air', urgency: 'watch',
+    summary: 'The air is drier than it likes, so the leaf tips and edges dry out.',
+    tell: 'Only the tips and edges are brown and crispy. Worse in winter with the heat on.',
+    steps: ['Group it with other plants.', 'Set it on a tray of pebbles and water (pot above the water).', 'Keep it away from heaters and vents.', 'Trim brown tips with clean scissors if they bother you.'],
+    ev: { 's:tips': 4, 's:curl': 2, 'a:feel=crispy': 2, 'a:soil=wet': -1, 'c:winter': 2, 'c:humidity': 3 } },
+  { key: 'cold', title: 'Cold draft', urgency: 'week',
+    summary: 'A chilly window or door is giving it a cold shock.',
+    tell: 'It drooped or dropped leaves soon after a cold night, often near a door, an open window or cold glass.',
+    steps: ['Move it a few feet away from doors and cold glass.', 'Keep it above about 60 °F.', 'Water less until it perks up.'],
+    ev: { 's:droop': 2, 's:drop': 2, 's:spots': 1, 's:curl': 1, 'a:feel=soft': 1, 'a:change=moved': 1, 'c:winter': 2, 'c:growing': -1 } },
+  { key: 'heat', title: 'Heater or vent nearby', urgency: 'week',
+    summary: 'Hot, dry air from a heater or vent is drying it out fast.',
+    tell: 'Crispy edges and curling on the side facing a radiator, vent or heater.',
+    steps: ['Move it out of the path of the vent or heater.', 'Check the soil more often while the heat is on.'],
+    ev: { 's:tips': 2, 's:curl': 2, 's:droop': 1, 's:drop': 1, 'a:feel=crispy': 1, 'a:soil=dry': 1, 'c:winter': 1 } },
+  { key: 'salts', title: 'Fertilizer or salt buildup', urgency: 'week',
+    summary: 'Minerals from fertilizer or hard water have built up in the soil and burn the roots.',
+    tell: 'A white crust on the soil or pot rim, with brown leaf tips.',
+    steps: ['Scrape off the white crust.', 'Flush the soil: run water through it for a couple of minutes and let it drain.', 'Feed at half strength, and only in spring and summer.'],
+    ev: { 's:crust': 6, 's:tips': 3, 's:spots': 1, 'a:change=fed': 3, 'c:fedRecently': 2, 'c:tapWater': 1 } },
+  { key: 'hungry', title: 'Needs feeding', urgency: 'watch',
+    summary: 'It has used up the food in its soil.',
+    tell: 'Older leaves fade evenly to pale yellow, new leaves come in small, and it hasn’t been fed in months.',
+    steps: ['Feed with a balanced houseplant fertilizer at half strength.', 'Repeat every 4 weeks in spring and summer.', 'Skip feeding in winter.'],
+    ev: { 's:pale': 3, 's:yellow': 2, 's:nogrowth': 2, 'a:where=old': 2, 'c:notFed': 2, 'c:fedRecently': -3, 'a:change=fed': -3, 'c:scanYellow': 1 } },
+  { key: 'rootbound', title: 'Outgrown its pot', urgency: 'watch',
+    summary: 'The roots have filled the pot, so there’s little soil left to hold water and food.',
+    tell: 'Roots poke out of the drainage holes or circle the pot, and it dries out very fast.',
+    steps: ['Slide it out and look: lots of circling roots means it’s time.', 'In spring, move it to a pot 1–2 inches wider.', 'Loosen the outer roots gently before repotting.'],
+    ev: { 's:nogrowth': 3, 's:droop': 1, 's:yellow': 1, 'a:soil=dry': 1, 'c:longPot': 3, 'c:repotted': -3, 'a:change=repotted': -3 } },
+  { key: 'transplant', title: 'Settling in after repotting', urgency: 'watch',
+    summary: 'Repotting disturbs the roots. A little sulking afterward is normal.',
+    tell: 'Drooping or a few yellow leaves in the weeks after a repot.',
+    steps: ['Keep it out of direct sun for a week or two.', 'Water only when the top inch is dry.', 'Don’t feed for a month.'],
+    ev: { 's:droop': 2, 's:yellow': 1, 's:drop': 2, 's:curl': 1, 'a:change=repotted': 6, 'c:repotted': 4 } },
+  { key: 'moved', title: 'Getting used to a new spot', urgency: 'watch',
+    summary: 'A move changes its light and temperature, and some plants drop leaves while they adjust.',
+    tell: 'Leaves dropped or yellowed soon after it was moved or brought home.',
+    steps: ['Pick one bright spot and leave it there.', 'Keep watering on its usual schedule.', 'Give it 2–4 weeks before changing anything else.'],
+    ev: { 's:drop': 3, 's:yellow': 1, 's:droop': 1, 'a:change=moved': 6, 'a:change=new': 4, 'c:newPlant': 3, 'c:moveSensitive': 2 } },
+  { key: 'aging', title: 'Old leaves retiring', urgency: 'watch',
+    summary: 'Plants let their oldest leaves go as they grow. Nothing is wrong.',
+    tell: 'Only one or two of the lowest, oldest leaves turn yellow while new growth looks healthy.',
+    steps: ['Wait until the leaf is fully yellow, then pull it off gently.', 'Keep caring for it as usual.'],
+    ev: { 's:yellow': 2, 's:drop': 1, 'a:where=old': 4, 'a:where=new': -3, 'a:where=all': -2, 'a:feel=normal': 1, 'a:under=nothing': 1 } },
+  { key: 'mites', title: 'Spider mites', urgency: 'today', treat: true, pests: true,
+    summary: 'Tiny mites are feeding on the leaves. They spread fast in warm, dry air.',
+    tell: 'Fine webbing between leaves and stems, and tiny pale speckles on the leaves.',
+    steps: ['Move it away from other plants first.', 'Rinse the leaves, tops and undersides, in the shower.', 'Wipe the leaves with insecticidal soap or diluted neem oil.', 'Repeat every 5–7 days for 3 weeks.'],
+    ev: { 's:bugs': 4, 's:spots': 1, 's:pale': 1, 's:curl': 1, 'a:under=mites': 7, 'a:under=cotton': -2, 'a:under=bumps': -2, 'a:under=nothing': -3, 'c:winter': 1, 'c:humidity': 1 } },
+  { key: 'mealybugs', title: 'Mealybugs', urgency: 'today', treat: true, pests: true,
+    summary: 'Small, fluffy white insects are sucking sap from the plant.',
+    tell: 'White cottony blobs in leaf joints and under leaves, sometimes with sticky leaves.',
+    steps: ['Move it away from other plants first.', 'Dab each blob with a cotton swab dipped in rubbing alcohol.', 'Spray with insecticidal soap.', 'Check again every week for a month.'],
+    ev: { 's:bugs': 4, 's:sticky': 3, 'a:under=cotton': 7, 'a:under=mites': -2, 'a:under=bumps': -1, 'a:under=nothing': -3 } },
+  { key: 'scale', title: 'Scale insects', urgency: 'today', treat: true, pests: true,
+    summary: 'Small shelled insects are stuck to the stems and leaves, feeding on sap.',
+    tell: 'Brown, flat bumps you can scrape off with a fingernail, and sticky leaves below them.',
+    steps: ['Move it away from other plants first.', 'Scrape the bumps off with a fingernail or a cotton swab dipped in rubbing alcohol.', 'Wipe the leaves with insecticidal soap.', 'Check again every week for a month.'],
+    ev: { 's:sticky': 4, 's:spots': 1, 's:yellow': 1, 'a:under=bumps': 7, 'a:under=cotton': -1, 'a:under=mites': -1, 'a:under=nothing': -3 } },
+  { key: 'gnats', title: 'Fungus gnats', urgency: 'week',
+    summary: 'Tiny flies are breeding in damp soil. Annoying, but they rarely hurt the plant.',
+    tell: 'Small black flies around the soil, more after watering.',
+    steps: ['Let the top 2 inches of soil dry out between waterings.', 'Put a yellow sticky trap on a stick in the pot.', 'Water from the bottom for a few weeks.'],
+    ev: { 's:flies': 7, 'a:soil=wet': 2, 'a:soil=damp': 1, 'a:soil=dry': -2, 'c:recent': 1 } },
+  { key: 'thrips', title: 'Thrips', urgency: 'week', treat: true, pests: true,
+    summary: 'Tiny slender insects are scraping the leaf surface.',
+    tell: 'Silvery streaks with tiny black dots, and pale or twisted new leaves.',
+    steps: ['Move it away from other plants first.', 'Rinse the leaves in the shower.', 'Spray with insecticidal soap or diluted neem oil every 5–7 days for 3 weeks.'],
+    ev: { 's:spots': 2, 's:pale': 2, 's:curl': 2, 's:bugs': 1, 'a:under=mites': 2, 'a:where=new': 1, 'a:under=nothing': -2 } },
+  { key: 'leafspot', title: 'Leaf spot (fungus or bacteria)', urgency: 'week',
+    summary: 'A fungus or bacteria is growing on leaves that stayed wet.',
+    tell: 'Brown or black spots, often with a yellow ring, that grow and spread.',
+    steps: ['Cut off spotted leaves with clean scissors.', 'Water the soil, not the leaves.', 'Give it a little more space for air to move.'],
+    ev: { 's:spots': 5, 's:yellow': 1, 'a:soil=wet': 1, 'a:feel=soft': 1, 'a:light=direct': -2 } },
+  { key: 'tapwater', title: 'Tap water sensitivity', urgency: 'watch',
+    summary: 'Chlorine, fluoride or minerals in tap water build up in the leaf tips.',
+    tell: 'Brown tips even though watering and humidity seem fine. Calatheas, spider plants and dracaenas are prone to it.',
+    steps: ['Water with filtered, distilled or rain water.', 'Or let tap water sit out overnight before using it.', 'Flush the soil with plenty of water every few months.'],
+    ev: { 's:tips': 4, 's:spots': 1, 's:crust': 2, 'a:feel=crispy': 1, 'c:tapWater': 5 } },
+  { key: 'dormancy', title: 'Winter rest', urgency: 'watch',
+    summary: 'With short days, most houseplants slow down and rest. That’s normal.',
+    tell: 'It’s fall or winter and the plant looks fine otherwise.',
+    steps: ['Water less: let more of the soil dry between waterings.', 'Skip feeding until spring.', 'Keep it in its brightest spot.'],
+    ev: { 's:nogrowth': 4, 's:yellow': 1, 's:drop': 1, 'c:winter': 4, 'c:growing': -3 } }
+];
+const CAUSE_BY_KEY = Object.fromEntries(CAUSES.map(c => [c.key, c]));
+const URGENCY_LABEL = { today: 'Act today', week: 'This week', watch: 'Just keep an eye on it' };
+
+// Species traits (from care group + a few named species) that the engine and the tips use.
+const TRAIT_GROUPS = { tapWater: ['prayer'], humidity: ['prayer', 'fern', 'alocasia'], moveSensitive: ['ficus'], rotProne: ['succulent', 'trailsucc', 'cactus'] };
+const TRAIT_KEYS = { tapWater: ['spider-plant', 'peace-lily'], rotProne: ['snake-plant', 'zz-plant'] };
+for (const sp of CARE_LIBRARY) {
+  sp.traits = {};
+  for (const [t, gs] of Object.entries(TRAIT_GROUPS)) if (gs.includes(sp.group)) sp.traits[t] = true;
+  for (const [t, ks] of Object.entries(TRAIT_KEYS)) if (ks.includes(sp.key)) sp.traits[t] = true;
+  if (sp.group === 'cane' && /dracaena/i.test(sp.botanical || '')) sp.traits.tapWater = true;
+}
+// A species note shown with the result when a trait matches the top cause.
+const TRAIT_TIPS = [
+  { trait: 'tapWater', causes: ['tapwater', 'humidity', 'salts'], text: n => `${n} is sensitive to tap water. Filtered or rain water keeps the tips green.` },
+  { trait: 'moveSensitive', causes: ['moved', 'transplant', 'cold'], text: n => `${n} is famous for dropping leaves after a move. Leave it in one bright spot and give it a few weeks.` },
+  { trait: 'rotProne', causes: ['overwater', 'rootrot', 'gnats'], text: n => `${n} stores water and rots easily. Let the soil dry all the way before watering.` },
+  { trait: 'humidity', causes: ['humidity', 'heat', 'mites'], text: n => `${n} loves humid air. A pebble tray or a spot in a bright bathroom helps.` }
+];
+
+// Which questions to ask: the most informative ones for the picked symptoms (2–4).
+function doctorQuestions(symptoms) {
+  const scored = DOC_QUESTIONS.map((q, i) => ({ q, i, s: symptoms.reduce((a, k) => a + (q.rel[k] || 0), 0) })).filter(x => x.s > 0)
+    .sort((a, b) => b.s - a.s || a.i - b.i).map(x => x.q.key).slice(0, 4);
+  for (const k of ['soil', 'light']) if (scored.length < 2 && !scored.includes(k)) scored.push(k);
+  return scored;
+}
+
+/* diagnose({ symptoms: [keys], answers: { q: value }, flags: { flag: sentence } }) -> ranked causes:
+ * [{ key, score, conf: 'Likely'|'Possible'|'Less likely', why: [{ id, w, text }] }], best first, never empty. */
+function diagnose({ symptoms = [], answers = {}, flags = {}, fromLog = {} }) {
+  const present = new Map(); // evidence id -> sentence
+  for (const s of symptoms) if (DOC_SYMPTOM[s]) present.set('s:' + s, `You noticed ${DOC_SYMPTOM[s].label.toLowerCase()}`);
+  for (const [qk, v] of Object.entries(answers)) {
+    const q = DOC_Q[qk]; const o = q && q.opts.find(x => x[0] === v);
+    if (o && o[2]) present.set(`a:${qk}=${v}`, o[2] + (fromLog[qk] ? ' (from your log)' : ''));
+  }
+  for (const [f, text] of Object.entries(flags)) if (DOC_FLAGS.includes(f) && text) present.set('c:' + f, text);
+  const ranked = CAUSES.map((c, order) => {
+    let score = 0; const why = [];
+    for (const [id, w] of Object.entries(c.ev)) if (present.has(id)) { score += w; if (w > 0) why.push({ id, w, text: present.get(id) }); }
+    why.sort((a, b) => b.w - a.w || (a.id < b.id ? -1 : 1));
+    return { key: c.key, score, order, why: why.slice(0, 3) };
+  }).sort((a, b) => b.score - a.score || a.order - b.order);
+  const top = ranked[0], second = ranked[1];
+  ranked.forEach((r, i) => {
+    r.conf = i === 0 ? (top.score >= 6 && top.score - second.score >= 3 ? 'Likely' : 'Possible')
+      : (r.score >= Math.max(3, top.score * 0.6) ? 'Possible' : 'Less likely');
+  });
+  return ranked;
+}
