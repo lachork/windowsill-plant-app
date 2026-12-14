@@ -48,12 +48,16 @@ test('Doctor selection is visible before routing and a content swipe returns to 
   await page.evaluate(() => { location.hash = '#/doctor'; });
   const plant = page.locator('.doc-plant', { hasText: 'Pothos' });
   await expect(plant).toBeVisible();
+  const progress = page.locator('.doc-progress');
+  const initialBar = await progress.boundingBox();
   await plant.evaluate(button => {
     button.click();
     window.pressedBeforeRoute = button.getAttribute('aria-pressed');
   });
   expect(await page.evaluate(() => window.pressedBeforeRoute)).toBe('true');
   await expect(page.locator('.doc-current')).toContainText('Pothos');
+  await expect(page.locator('.show-choices .doc-current .thumb')).toBeVisible();
+  expect(await progress.boundingBox()).toEqual(initialBar);
   await expect(page.locator('.doc-step')).not.toHaveClass(/anim-fwd|anim-back/);
   const tabbarTop = await page.locator('.tabbar').evaluate(el => el.getBoundingClientRect().top);
   await page.locator('.doc-step').evaluate(body => {
@@ -71,6 +75,28 @@ test('Doctor selection is visible before routing and a content swipe returns to 
   expect(await page.locator('.doc-head').evaluate(el => el.getAnimations().length)).toBe(0);
 });
 
+
+test('Doctor respects a tab change during selection and skips motion when requested @webkit', async ({ page }) => {
+  await boot(page);
+  await seed(page, [{ name: 'Aloe' }]);
+  await page.click('[data-tab=doctor]');
+  const plant = page.locator('.doc-plant').first();
+  expect(await plant.evaluate(button => {
+    button.click();
+    document.querySelector('[data-tab=today]').click();
+    return !!button.closest('.choosing');
+  })).toBe(true);
+  await page.waitForTimeout(300);
+  await expect(page.locator('.view.today')).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.click('[data-tab=doctor]');
+  expect(await plant.evaluate(button => {
+    button.click();
+    return location.hash;
+  })).toBe('#/doctor/see');
+  await expect(page.locator('.doc-current')).toContainText('Aloe');
+  await expect(page.locator('.show-choices')).toHaveCount(0);
+});
 
 test('a draft restores the optional photo after reopening @webkit', async ({ page }) => {
   await boot(page, { hash: '#/add' });

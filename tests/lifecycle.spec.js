@@ -18,6 +18,18 @@ for (const n of [0, 1, 3, 7]) {
   });
 }
 
+test('skipping the zoom restores Today immediately @webkit', async ({ page }) => {
+  await page.goto('./');
+  await page.waitForFunction(() => document.querySelector('.today')?.getAnimations()
+    .some(a => a.effect.getComputedTiming().progress > 0), null, { timeout: 5500 });
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#intro')).toHaveCount(0);
+  for (const selector of ['.today', '.tabbar']) {
+    await expect(page.locator(selector)).toHaveCSS('opacity', '1');
+    expect(await page.locator(selector).evaluate(el => el.getAnimations().length)).toBe(0);
+  }
+});
+
 test('intro: tap skips at once and the tap does not fall through; reduced motion is a short fade; deep link fades', async ({ page: first, browser, errors }) => {
   let page = first;
   await boot(page, { time: '2027-06-10T09:00' });

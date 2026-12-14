@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.14.1';
+const APP_VERSION = '1.14.2';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -774,6 +774,7 @@ const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matche
 const docStepOf = hash => { const m = /^#\/?doctor(?:\/([a-z]*))?/.exec(hash || ''); return m ? (DOC_STEP[m[1] || ''] || 1) : 0; };
 /* Check-up steps slide in with a CSS animation (transform/opacity). Not the View Transitions API: in testing,
  * document.startViewTransition() crashed the WebKit engine (the one iPhones use), so it is never called. */
+let pickedThumb;
 function onHashChange() {
   const a = docStepOf(state.lastHash), b = docStepOf(location.hash);
   // Choosing or changing a plant updates the current Doctor view in place.
@@ -781,6 +782,21 @@ function onHashChange() {
   state.docDir = a && b && a !== b && !choosingPlant && !reduceMotion()
     ? (b > a ? 'fwd' : 'back') : null;
   render();
+  const origin = pickedThumb;
+  pickedThumb = null;
+  if (!choosingPlant || reduceMotion()) return;
+  const target = document.querySelector('.doc-current .thumb');
+  if (target && origin && target.animate) {
+    const dest = target.getBoundingClientRect();
+    const x = origin.left + origin.width / 2 - dest.left - dest.width / 2;
+    const y = origin.top + origin.height / 2 - dest.top - dest.height / 2;
+    target.animate([
+      { transform: 'translate(' + x + 'px,' + y + 'px) scale(' + origin.width / dest.width + ')' },
+      { transform: 'none' }
+    ], { duration: 380, easing: 'cubic-bezier(.2,.8,.22,1)' });
+  }
+  const step = document.querySelector('.doctor .doc-step');
+  if (step) step.classList.add(b === 2 ? 'show-choices' : 'show-picker');
 }
 function render(moveFocus = true) {
   const r = route();
@@ -2263,7 +2279,8 @@ function docShell(step, title, sub) {
     h('div', { class: 'doc-top' },
       h('div', { class: 'doc-progress', role: 'progressbar', 'aria-label': 'Check-up progress', 'aria-valuemin': '1', 'aria-valuemax': String(total), 'aria-valuenow': String(current), 'aria-valuetext': label },
         Array.from({ length: total }, (_, i) => h('span', { class: i < current ? 'on' : '' }))),
-      current === 1 && !state.doctor.symptoms.length ? null : h('button', { type: 'button', class: 'link-btn doc-restart', onclick: () => { if (!state.doctor.viewing) clearDoctorDraft(); state.doctor = docFresh(); if (route().id) go('#/doctor'); else render(); } }, 'Start over')),
+      h('button', { type: 'button', class: 'link-btn doc-restart' + (current === 1 && !state.doctor.symptoms.length ? ' reserved' : ''),
+        onclick: () => { if (!state.doctor.viewing) clearDoctorDraft(); state.doctor = docFresh(); if (route().id) go('#/doctor'); else render(); } }, 'Start over')),
     step === 3 ? null : h('p', { class: 'doc-step-label', text: label }),
     h('h1', { text: title }),
     sub ? h('p', { class: 'muted', text: sub }) : null);
@@ -2295,14 +2312,25 @@ function docPick() {
   }
   const st = state.doctor;
   const { wrap, body } = docShell(1, 'Plant check-up', 'Which plant needs a check-up?');
+  let pending = false;
   const pick = p => {
-    const current = state.doctor;
-    if (!p || p.id !== current.plantId || current.viewing || current.result) startCheckup(p);
+    if (pending) return;
+    pending = true;
     for (const button of list.querySelectorAll('.doc-plant')) {
       button.setAttribute('aria-pressed', String(button.dataset.plant === p?.id));
     }
-    go('#/doctor/see');
-    history.replaceState({ ...history.state, fromDoctorPicker: true }, '');
+    const advance = () => {
+      if (!wrap.isConnected || route().name !== 'doctor' || route().id) return;
+      const current = state.doctor;
+      if (!p || p.id !== current.plantId || current.viewing || current.result) startCheckup(p);
+      pickedThumb = list.querySelector('[aria-pressed=true] .thumb')?.getBoundingClientRect();
+      go('#/doctor/see');
+      history.replaceState({ ...history.state, fromDoctorPicker: true }, '');
+    };
+    if (p && !reduceMotion()) {
+      list.classList.add('choosing');
+      setTimeout(advance, 155);
+    } else advance();
   };
   const search = h('input', { type: 'search', class: 'doc-search', placeholder: 'Search by name, species or room', 'aria-label': 'Search by name, species or room' });
   const list = h('ul', { class: 'doc-plants', 'aria-label': 'Your plants' });
@@ -2362,8 +2390,9 @@ function docSee() {
   if (state.plants.length && history.state?.fromDoctorPicker) {
     const back = () => history.back();
     body.prepend(h('div', { class: 'doc-current pad' },
-      h('button', { type: 'button', class: 'link-btn', onclick: back }, icon('back'), 'Change plant'),
-      h('span', { text: p ? p.name : 'Unlisted plant' })));
+      p ? thumbEl(p, 'thumb') : icon('plants'),
+      h('strong', { text: p ? p.name : 'Unlisted plant' }),
+      h('button', { type: 'button', class: 'link-btn', onclick: back }, 'Change plant')));
     let start;
     body.addEventListener('touchstart', e => {
       start = e.touches.length === 1 ? e.touches[0] : null;
@@ -2947,23 +2976,15 @@ function guessHemisphere() {
     return south.some(z => tz.startsWith(z)) ? 'south' : 'north';
   } catch (e) { return 'north'; }
 }
-/* Launch intro ("Morning on the windowsill"), the same on every cold launch. The CSS keyframes on the static #intro
- * markup (index.html, made by tools/make_intro.py) run from first paint. This only drives the end: the overlay
- * morphs into the real Today band (3230–3930ms), or fades out on other routes / with no plants. Transform +
- * opacity only. Never blocks: the app renders underneath straight away; tap/any key skips; removed when done. */
-const INTRO_MORPH_AT = 3230, INTRO_D = 700, INTRO_EASE = 'cubic-bezier(.65, 0, .35, 1)';
-function introTargets(band) { // up to 3 on-screen shelf pots, non-overdue first, returned left to right
-  const all = [...band.querySelectorAll('.shelf-pot')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.left >= -0.5 && r.right <= innerWidth + 0.5; });
-  const pick = [...all.filter(el => !el.classList.contains('late')), ...all.filter(el => el.classList.contains('late'))].slice(0, 3);
-  return pick.sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left).map(el => el.querySelector('.potwrap'));
-}
+/* Cold launch: the scene is already visible before JavaScript loads.
+ * Cancelling every animation also restores the live dashboard on skip. */
 function runIntro() {
   const ov = document.getElementById('intro');
   if (!ov) return;
   const anims = [];
-  let done = false, timer = null, fontTimer = null;
+  let done = false, timer = null;
   const finish = () => {
-    if (done) return; done = true; clearTimeout(timer); clearTimeout(fontTimer);
+    if (done) return; done = true; clearTimeout(timer);
     anims.forEach(a => { try { a.cancel(); } catch (e) { /* ignore */ } });
     ov.remove();
     document.removeEventListener('keydown', finish, true);
@@ -2976,56 +2997,61 @@ function runIntro() {
     const a = ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, easing: 'ease-out', fill: 'forwards' });
     anims.push(a); a.onfinish = finish; return;
   }
-  const D = INTRO_D;
-  const opt = { duration: D, easing: INTRO_EASE, fill: 'forwards' };
-  const fadeOut = () => { const a = ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: D, easing: 'ease-out', fill: 'forwards' }); anims.push(a); a.onfinish = finish; };
-  let t0 = null;
-  const elapsed = () => (t0 == null ? 0 : document.timeline.currentTime - t0);
-  const morph = () => {
+  const enter = () => {
     if (done) return;
-    const onToday = route().name === 'today';
-    const band = onToday ? document.querySelector('.sill') : null;
-    if (onToday && !state.renderedDay && elapsed() < 4500) { timer = setTimeout(morph, 50); return; } // app still loading
-    const realLedge = band && band.querySelector('.ledge');
-    const targets = band && realLedge ? introTargets(band) : [];
-    if (!targets.length) { fadeOut(); return; }
-    const W = innerWidth, H = innerHeight, br = band.getBoundingClientRect();
-    const bg = ov.querySelector('.intro-bg'), ledge = ov.querySelector('.intro-ledge');
-    const pots = [ov.querySelector('.ip-l'), ov.querySelector('.ip-c'), ov.querySelector('.ip-r')];
-    const fliers = targets.length === 1 ? [pots[1]] : targets.length === 2 ? [pots[0], pots[2]] : pots;
-    const lr = ledge.getBoundingClientRect(), rl = realLedge.getBoundingClientRect();
-    const bgA = bg.animate([{ transform: 'none', opacity: 1 }, { opacity: 1, offset: 0.75 },
-      { transform: `translate(${br.left}px, ${br.top}px) scale(${br.width / W}, ${br.height / H})`, opacity: 0 }], opt);
-    anims.push(bgA,
-      // The ledge fades out before it can separate from the shrinking green (no stray bar under the band).
-      ledge.animate([{ transform: 'none', opacity: 1 }, { opacity: 0, offset: 0.3 }, { transform: `translateY(${rl.top - lr.top}px)`, opacity: 0 }], opt),
-      ov.querySelector('.intro-sun').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, easing: 'ease-out', fill: 'forwards' }));
-    const word = ov.querySelector('.intro-word');
-    if (word) anims.push(word.animate([{ opacity: getComputedStyle(word.firstElementChild).opacity }, { opacity: 0 }], { duration: 200, easing: 'ease-out', fill: 'forwards' }));
-    const brk = ov.querySelector('.ibr');
-    if (brk) anims.push(brk.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-out', fill: 'forwards' }));
-    pots.forEach(el => {
-      const i = fliers.indexOf(el);
-      if (i < 0) { anims.push(el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: 'ease-out', fill: 'forwards' })); return; }
-      const pr = el.getBoundingClientRect(), tr = targets[i].getBoundingClientRect();
-      anims.push(el.animate([{ transform: 'none', opacity: 1 }, { opacity: 1, offset: 0.6 },
-        { transform: `translate(${tr.left + tr.width / 2 - (pr.left + pr.width / 2)}px, ${tr.top + tr.height / 2 - (pr.top + pr.height / 2)}px) scale(${tr.width / pr.width})`, opacity: 0 }], opt));
+    if (!state.renderedDay && performance.now() - started < 4000) {
+      timer = setTimeout(enter, 50);
+      return;
+    }
+    const dashboard = document.querySelector('#main .today');
+    const animate = (el, frames, duration, delay = 0, easing = 'cubic-bezier(.22,.8,.28,1)') => {
+      const animation = el.animate(frames, { duration, delay, easing, fill: 'both' });
+      anims.push(animation);
+      return animation;
+    };
+    if (!dashboard) {
+      animate(ov, [{ opacity: 1 }, { opacity: 0 }], 320).onfinish = finish;
+      return;
+    }
+
+    // Move through the open space above the pots. The near shelf crosses
+    // the camera faster than the panes, while Today comes into focus.
+    const glide = 'cubic-bezier(.52,.04,.24,1)';
+    for (const detail of ov.querySelectorAll('.ibr, .ibadge')) {
+      animate(detail, [{ opacity: 1 }, { opacity: 0 }], 180);
+    }
+    animate(ov.querySelector('.intro-word'), [
+      { opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(1.09)' }
+    ], 290);
+    animate(ov.querySelector('.intro-bg'), [
+      { transform: 'scale(1)', opacity: 1 }, { opacity: 1, offset: .28 },
+      { transform: 'scale(1.85)', opacity: 0 }
+    ], 820, 0, glide);
+    animate(ov.querySelector('.intro-sun'), [{ opacity: 1 }, { opacity: 0 }], 490);
+    const horizon = ov.clientHeight * .4;
+    const middle = ov.clientWidth / 2;
+    for (const el of ov.querySelectorAll('.ip, .intro-ledge')) {
+      el.style.transformOrigin = (middle - el.offsetLeft) + 'px ' + (horizon - el.offsetTop) + 'px';
+      animate(el, [
+        { transform: 'scale(1)', opacity: 1 }, { opacity: 1, offset: .42 },
+        { transform: 'scale(3.15)', opacity: 0 }
+      ], 865, 0, glide);
+    }
+    animate(dashboard, [
+      { transform: 'scale(.86)', opacity: .25 }, { transform: 'scale(1)', opacity: 1 }
+    ], 740, 210);
+    const sections = dashboard.querySelectorAll(':scope > .section, :scope > .pad, :scope > .shelf, .sill-head, .shelf-track');
+    [...sections].slice(0, 5).forEach((el, i) => {
+      animate(el, [{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], 390, 350 + i * 50);
     });
-    for (const el of [$('#main'), $('.tabbar')]) anims.push(el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: D, easing: 'ease-out' }));
-    bgA.onfinish = finish;
+    animate($('.tabbar'), [{ opacity: 0 }, { opacity: 1 }], 350, 600).onfinish = finish;
   };
-  // Anchor to the CSS timeline (first paint), not to navigation start.
-  const sunAnim = ov.querySelector('.intro-sun').getAnimations ? ov.querySelector('.intro-sun').getAnimations()[0] : null;
-  const schedule = () => {
-    t0 = sunAnim && sunAnim.startTime != null ? sunAnim.startTime : document.timeline.currentTime;
-    timer = setTimeout(morph, Math.max(0, INTRO_MORPH_AT - elapsed()));
-    // The wordmark is skipped rather than flashing a fallback font.
-    fontTimer = setTimeout(() => {
-      const w = ov.querySelector('.intro-word');
-      if (w && document.fonts && !document.fonts.check("700 34px 'Outfit'")) w.remove();
-    }, Math.max(0, 2465 - elapsed()));
-  };
-  if (sunAnim) sunAnim.ready.then(schedule, schedule); else schedule();
+  const started = performance.now();
+  // Keep the first-paint artwork in sync even when the script loads late.
+  const sun = ov.querySelector('.intro-sun').getAnimations?.()[0];
+  const elapsed = sun?.currentTime || 0;
+  for (const animation of ov.getAnimations?.({ subtree: true }) || []) animation.playbackRate = 1.6;
+  timer = setTimeout(enter, Math.max(0, 2210 - elapsed / 1.6));
 }
 
 function refreshIfNewDay() {
