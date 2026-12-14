@@ -372,9 +372,23 @@ async function saveHealth(c) {
   const p = byId(scan.plantId); if (!p) return;
   if (c.plant < MIN_PLANT) { setStatus('Not enough leaves in the photo'); toast('Not enough leaves in the photo. Try again closer, with a plain background.'); return; }
   const entry = { date: todayKey(), green: pct(c.green), yellow: pct(c.yellow), brown: pct(c.brown), pale: pct(c.pale) };
-  p.health = (p.health || []).filter(x => x.date !== entry.date).concat(entry).slice(-24);
   const token = scan.revision;
-  await savePlant(p);
+  const save = scan.els?.review.querySelector('.primary');
+  if (save?.disabled) return;
+  if (save) save.disabled = true;
+  try {
+    const saved = await savePlant(p, current => ({
+      ...current, health: (current.health || []).filter(x => x.date !== entry.date).concat(entry).slice(-24)
+    }));
+    p.health = saved.health;
+  } catch (error) {
+    if (token === scan.revision) {
+      if (save) save.disabled = false;
+      if (error.name === 'NotFoundError') { go('#/plants'); toast('This plant was deleted in another window.'); }
+      else saveFailed(error);
+    }
+    return;
+  }
   if (token !== scan.revision) return;
   toast(`Color check saved for ${p.name}`);
   go(`#/plant/${encodeURIComponent(p.id)}`);
@@ -656,12 +670,26 @@ async function addFromScan(m) {
   if (token !== scan.revision) return;
   const d = state.draft && state.draft.for === 'new' ? state.draft
     : { for: 'new', name: '', speciesKey: null, room: '', light: 'medium', waterEveryDays: 7, feedEveryDays: 30, potSize: '', acquiredDate: t, notes: '', photo: null, thumb: null, photoId: null, thumbId: null, lastWatered: t, speciesChosen: false };
+  const previous = d.fromScan;
+  if (previous && d.name === (previous.suggestedName || previous.name)) d.name = '';
+  if (!sp) {
+    const old = CARE_BY_KEY[d.speciesKey];
+    if (previous && old) {
+      if (Number(d.waterEveryDays) === old.waterEveryDays) d.waterEveryDays = 7;
+      if (Number(d.feedEveryDays) === old.feedEveryDays) d.feedEveryDays = 30;
+      if (d.light === old.light) d.light = 'medium';
+    }
+    d.speciesKey = d.sci = null;
+    d.speciesChosen = true;
+  }
+  let suggestedName;
   if (sp) {
     Object.assign(d, { speciesKey: sp.key, speciesChosen: true, waterEveryDays: sp.waterEveryDays, feedEveryDays: sp.feedEveryDays, light: sp.light, sci: m.sci });
     const nm = m.common && m.common.length <= 40 ? m.common : sp.generic ? m.sci : sp.name.replace(/ \(.*\)$/, '');
-    if (!d.name.trim() || d.name === d.fromScan?.name) d.name = nm.slice(0, 40).replace(/^./, x => x.toUpperCase());
+    suggestedName = nm.slice(0, 40).replace(/^./, x => x.toUpperCase());
+    if (!d.name.trim()) d.name = suggestedName;
   }
-  d.fromScan = m ? { name: m.common || m.sci, sci: m.sci, score: m.score, how: m.care ? m.care.how : 'general' } : null;
+  d.fromScan = m ? { suggestedName, name: m.common || m.sci, sci: m.sci, score: m.score, how: m.care ? m.care.how : 'general' } : null;
   if (photo) { if (d.newPhoto) URL.revokeObjectURL(d.newPhoto.url); d.newPhoto = { ...photo, url: URL.createObjectURL(photo.thumb) }; }
   state.draft = d;
   d.stage = 1;

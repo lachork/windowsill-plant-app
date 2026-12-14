@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.15.1';
+const APP_VERSION = '1.15.2';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -176,13 +176,33 @@ const DB = {
   },
   clearPhotos() { return this.run('photos', 'readwrite', (s, m) => s ? s.clear() : m.clear()); },
   // One transaction: the plant record plus any photo writes/deletes, so a photo is never half-saved.
-  putPlantAndPhotos(p, recs = [], delIds = []) {
-    if (this.mem) { recs.forEach(x => this.mem.photos.set(x.id, x)); delIds.forEach(id => this.mem.photos.delete(id)); this.mem.plants.set(p.id, p); return Promise.resolve(); }
-    return writePhotos(recs, photos => new Promise((res, rej) => {
+  async putPlantAndPhotos(p, recs = [], delIds = [], merge = null) {
+    // A stale edit must never upsert a deleted plant. Read and merge under
+    // the same write lock as the photo changes, including on WebKit retries.
+    const resolvePlant = current => {
+      if (!current) throw new DOMException('Plant was deleted', 'NotFoundError');
+      return merge(current);
+    };
+    if (this.mem && merge) p = resolvePlant(this.mem.plants.get(p.id));
+    if (this.mem) { recs.forEach(x => this.mem.photos.set(x.id, x)); delIds.forEach(id => this.mem.photos.delete(id)); this.mem.plants.set(p.id, p); return p; }
+    await writePhotos(recs, photos => new Promise((res, rej) => {
       const t = this.db.transaction(['plants', 'photos'], 'readwrite'), ph = t.objectStore('photos');
-      photos.forEach(x => ph.put(x)); delIds.forEach(id => ph.delete(id)); t.objectStore('plants').put(p);
+      const plants = t.objectStore('plants');
+      const write = () => {
+        photos.forEach(x => ph.put(x));
+        delIds.forEach(id => ph.delete(id));
+        plants.put(p);
+      };
+      if (merge) {
+        const read = plants.get(p.id);
+        read.onsuccess = () => {
+          try { p = resolvePlant(read.result); write(); }
+          catch (error) { t.abort(); rej(error); }
+        };
+      } else write();
       t.oncomplete = () => { res(); announce(); }; t.onerror = t.onabort = () => rej(t.error || new DOMException('Could not save', 'AbortError'));
     }));
+    return p;
   },
   deletePlantAndPhotos(id) {
     if (this.mem) { for (const [k, v] of this.mem.photos) if (v.plantId === id) this.mem.photos.delete(k); this.mem.plants.delete(id); return Promise.resolve(); }
@@ -497,21 +517,24 @@ function potEl(p, opts = {}) {
   const anim = state.animate && state.animate.has(p.id) ? state.animate.get(p.id) : null;
   return trustedSVG(potMarkup(p, { ...opts, animateFrom: anim }), 'potwrap');
 }
-function thumbEl(p, cls = 'thumb') {
+function thumbEl(p, cls = 'thumb', draw = potEl) {
   if (hasPhoto(p)) { const [id, legacy] = thumbOf(p); return photoImg(id, legacy, { class: cls, alt: '' }); }
-  const w = h('span', { class: cls + ' thumb-pot' }); w.append(potEl(p)); return w;
+  const w = h('span', { class: cls + ' thumb-pot' }); w.append(draw(p)); return w;
 }
 function runGaugeAnimations() {
+  state.animate = null;
   const els = document.querySelectorAll('[data-anim-to]');
   if (!els.length) return;
   requestAnimationFrame(() => requestAnimationFrame(() => {
     els.forEach(el => { el.style.transform = `scaleY(${el.dataset.animTo})`; el.removeAttribute('data-anim-to'); });
   }));
-  state.animate = null;
 }
 
 /* ---------------- Persistence helpers ---------------- */
-async function savePlant(p) { await DB.putPlant(p); }
+async function savePlant(p, merge) {
+  if (merge) return DB.putPlantAndPhotos(p, [], [], merge);
+  await DB.putPlant(p);
+}
 /* Writes can fail (phone storage full, iOS dropping the database connection). Callers roll back what they
  * changed in memory and tell her, so the screen never shows something that wasn't saved. */
 function saveFailed(e) { console.warn('Windowsill: save failed', e); toast('Couldn’t save. Your phone may be out of space. Free some up, then try again.'); }
@@ -593,8 +616,10 @@ function noteCard() {
 async function saveSettings() { await DB.setMeta('settings', state.settings); }
 function updateBadge() {
   try {
+    if (!('setAppBadge' in navigator)) return;
     const n = dueCount();
-    if ('setAppBadge' in navigator) { n ? navigator.setAppBadge(n).catch(() => {}) : navigator.clearAppBadge().catch(() => {}); }
+    if (n) navigator.setAppBadge(n).catch(() => {});
+    else navigator.clearAppBadge().catch(() => {});
   } catch (e) { /* not supported */ }
 }
 
@@ -654,7 +679,8 @@ function ask(opts) {
 
 /* ---------------- Actions ---------------- */
 async function logAction(p, type, text, date) {
-  const key = p.id + ':' + type; if (inFlight.has(key)) return;
+  const key = p.id + ':' + type;
+  if (inFlight.has(key) || (type === 'water' && inFlight.has('water-all'))) return;
   inFlight.add(key);
   try {
     const field = type === 'feed' ? 'feedSnoozeUntil' : 'snoozeUntil';
@@ -666,7 +692,7 @@ async function logAction(p, type, text, date) {
     try { await savePlant(p); }
     catch (e) { const i = p.log.indexOf(entry); if (i >= 0) p.log.splice(i, 1); p[field] = prevSnooze; render(false); saveFailed(e); return; }
     if (type === 'water') state.animate = new Map([[p.id, before]]);
-    render(false);
+    render(false, new Set([p]));
     updateBadge();
     if (entry.date === todayKey() && (type === 'water' || type === 'feed')) careFeedback();
     const when = entry.date === todayKey() ? '' : ` on ${fmt(entry.date)}`;
@@ -676,13 +702,19 @@ async function logAction(p, type, text, date) {
       const nowSnooze = p[field];
       p.log.splice(i, 1); if (type === 'water' || type === 'feed') p[field] = prevSnooze;
       try { await savePlant(p); } catch (e) { p.log.push(entry); p[field] = nowSnooze; render(false); saveFailed(e); return; }
-      render(false); updateBadge(); toast('Undone');
+      render(false, new Set([p])); updateBadge(); toast('Undone');
     } });
   } finally { inFlight.delete(key); }
 }
 async function waterAll(plants) {
-  if (inFlight.has('water-all')) return;
+  if (inFlight.has('water-all') || plants.some(p => inFlight.has(p.id + ':water'))) return;
   inFlight.add('water-all');
+  const button = document.querySelector('.today .water-all');
+  if (button) {
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    button.textContent = 'Saving…';
+  }
   try {
     const t = todayKey(), anim = new Map(), undo = [];
     for (const p of plants) {
@@ -693,13 +725,20 @@ async function waterAll(plants) {
     }
     const revert = () => { for (const u of undo) { const i = u.p.log.indexOf(u.entry); if (i >= 0) u.p.log.splice(i, 1); u.p.snoozeUntil = u.snooze; } };
     try { await DB.putPlants(plants); } catch (e) { revert(); render(false); saveFailed(e); return; } // one transaction: all or none
-    state.animate = anim; render(false); updateBadge(); careFeedback();
+    state.animate = anim; render(false, new Set(plants)); updateBadge(); careFeedback();
     toast(`Watered ${plural(plants.length, 'plant')}`, { label: 'Undo', fn: async () => {
       revert();
       try { await DB.putPlants(plants); } catch (e) { for (const u of undo) { u.p.log.push(u.entry); u.p.snoozeUntil = null; } render(false); saveFailed(e); return; }
-      render(false); updateBadge(); toast('Undone');
+      render(false, new Set(plants)); updateBadge(); toast('Undone');
     } });
-  } finally { inFlight.delete('water-all'); }
+  } finally {
+    inFlight.delete('water-all');
+    if (button?.isConnected) {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+      button.textContent = 'Water all (' + plants.length + ')';
+    }
+  }
 }
 async function snooze(p, type = 'water', c) {
   const group = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Check again in' },
@@ -821,7 +860,7 @@ function onHashChange() {
   const step = document.querySelector('.doctor .doc-step');
   if (step) step.classList.add(b === 2 ? 'show-choices' : 'show-picker');
 }
-function render(moveFocus = true) {
+function render(moveFocus = true, changedPlants = null) {
   const r = route();
   const views = { today: viewToday, plants: viewPlants, plant: viewPlant, add: viewEdit, edit: viewEdit, doctor: viewDoctor, settings: viewSettings, scan: viewScan, sitter: viewSitter };
   const view = own(views, r.name) ? views[r.name] : viewToday;
@@ -843,7 +882,9 @@ function render(moveFocus = true) {
   const shelfLeft = returning ? returning.left : fromToday?.querySelector('.shelf')?.scrollLeft;
   if (!['plant', 'edit'].includes(r.name) || state.todayReturn?.id !== r.id) state.todayReturn = null;
   const keepScroll = r.name === 'plants' ? state.filter.top : returning ? returning.top : moveFocus ? 0 : currentTop;
-  main.replaceChildren(view(r));
+  const reuse = changedPlants && fromToday && state.renderedDay === todayKey() ? todayRows.get(fromToday) : null;
+  if (reuse) for (const plant of changedPlants) reuse.delete(plant);
+  main.replaceChildren(view === viewToday ? viewToday(reuse) : view(r));
   if (r.name === 'today' && shelfLeft) {
     const shelf = main.querySelector('.shelf');
     if (shelf) shelf.scrollLeft = shelfLeft;
@@ -1102,7 +1143,7 @@ async function chooseOutcome(p, c) {
   if (result) setOutcome(p, c, result);
 }
 
-function careTask({ p, c, type, d }) {
+function careTask({ p, c, type, d }, draw) {
   const water = type === 'water';
   const label = c ? 'Check in' : water ? 'Water' : 'Feed';
   const later = () => snooze(p, type, c);
@@ -1111,7 +1152,7 @@ function careTask({ p, c, type, d }) {
     'aria-label': water ? p.name + ': soil still damp, check again later' : 'Postpone ' + label.toLowerCase() + ' for ' + p.name },
     water ? 'Still damp' : 'Later');
   const row = c ? followUpCard(p, c, delay) : h('div', { class: 'row' },
-    h('a', { class: 'row-link', href: '#/plant/' + encodeURIComponent(p.id) }, thumbEl(p),
+    h('a', { class: 'row-link', href: '#/plant/' + encodeURIComponent(p.id) }, thumbEl(p, 'thumb', draw),
       h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }),
         h('span', { class: 'row-sub' }, p.room ? h('span', { class: 'row-room', text: p.room }) : null,
           h('span', { class: d < 0 ? 'late-text' : 'due-text', text: d < 0 ? dueText(d) : 'Due today' })))),
@@ -1120,7 +1161,33 @@ function careTask({ p, c, type, d }) {
   return swipeTask(row, label, complete, later);
 }
 
-function viewToday() {
+// Keep shelf and care rows only for the current dashboard. A care write
+// invalidates its own plants. Navigation, sync and day changes start fresh.
+const todayRows = new WeakMap();
+const pendingArt = new WeakMap();
+function plantArtwork(wrap) {
+  // Existing potwrap sizes reserve the exact space, even before SVG creation.
+  const observer = state.plants.length > 10 && 'IntersectionObserver' in window
+    ? new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting || !wrap.contains(target) || !target.isConnected) continue;
+        observer.unobserve(target);
+        const art = pendingArt.get(target);
+        if (!art) continue;
+        pendingArt.delete(target);
+        target.replaceWith(potEl(art.p, art.options));
+      }
+    }, { rootMargin: '240px' }) : null;
+  function draw(p, options) {
+    if (!observer) return potEl(p, options);
+    const slot = h('span', { class: 'potwrap pending-art', 'aria-hidden': 'true' });
+    pendingArt.set(slot, { p, options });
+    return slot;
+  }
+  return { observer, draw };
+}
+
+function viewToday(previous) {
   const wrap = h('div', { class: 'view today' });
   if (!state.plants.length) {
     wrap.append(h('header', { class: 'page-head' }, h('h1', { class: 'greet', text: greeting() })));
@@ -1129,6 +1196,16 @@ function viewToday() {
     wrap.append(emptyState());
     return wrap;
   }
+  const rows = new Map();
+  todayRows.set(wrap, rows);
+  function row(p, key, create) {
+    let slots = rows.get(p);
+    if (!slots) rows.set(p, slots = new Map());
+    const node = previous?.get(p)?.get(key) || create();
+    slots.set(key, node);
+    return node;
+  }
+  const { observer, draw } = plantArtwork(wrap);
   const t = todayKey();
   const items = state.plants.map(p => ({ p, d: daysUntil(p) }));
   const { done, pending, tasks } = dailyCare(items, t);
@@ -1144,9 +1221,9 @@ function viewToday() {
         h('p', { class: 'sill-note', text: dailyLine(t) })),
       careRing(done, pending.length)),
     h('div', { class: 'shelf' }, h('div', { class: 'shelf-track' },
-      shelfOrder.map(({ p, d }) => h('a', { class: 'shelf-pot' + (d < 0 ? ' late' : ''), href: `#/plant/${encodeURIComponent(p.id)}`,
+      shelfOrder.map(({ p, d }, i) => row(p, 'shelf', () => h('a', { class: 'shelf-pot' + (d < 0 ? ' late' : ''), href: `#/plant/${encodeURIComponent(p.id)}`,
         'aria-label': `${p.name}. ${dueText(d, p)}. Soil moisture estimated ${Math.round(moisture(p) * 100)} percent.` },
-        potEl(p, { badge: d <= 0 }), h('span', { class: 'shelf-name', text: p.sample ? p.name.replace(/^Example:\s*/, '') : p.name }))))),
+        (i < 6 ? potEl : draw)(p, { badge: d <= 0 }), h('span', { class: 'shelf-name', text: p.sample ? p.name.replace(/^Example:\s*/, '') : p.name })))))),
     h('div', { class: 'ledge', 'aria-hidden': 'true' }), birthdayLeaves());
   wrap.append(band);
   const note = noteCard(); if (note) wrap.append(h('div', { class: 'pad' }, note));
@@ -1154,10 +1231,10 @@ function viewToday() {
   if (banner) wrap.append(h('div', { class: 'pad' }, banner));
   const needs = h('section', { class: 'section', 'aria-labelledby': 'h-needs' },
     h('div', { class: 'section-head' }, h('h2', { id: 'h-needs', text: 'Today’s care' }),
-      due.length >= 2 ? h('button', { class: 'btn water small', type: 'button', onclick: () => waterAll(due.map(x => x.p)) }, `Water all (${due.length})`) : null));
+      due.length >= 2 ? h('button', { class: 'btn water small water-all', type: 'button', onclick: () => waterAll(due.map(x => x.p)) }, `Water all (${due.length})`) : null));
   if (pending.length) {
     needs.append(h('p', { class: 'swipe-tip muted', text: 'Swipe right to log care or left to postpone.' }),
-      h('ul', { class: 'rows care-list' }, pending.map(careTask)));
+      h('ul', { class: 'rows care-list' }, pending.map(task => task.c ? careTask(task, draw) : row(task.p, task.type, () => careTask(task, draw)))));
   } else {
     needs.append(h('div', { class: 'calm' }, icon('check'),
       h('div', null, h('strong', { text: 'All caught up!' }),
@@ -1167,7 +1244,7 @@ function viewToday() {
 
   const repots = repotSeason() ? state.plants.filter(p => diffDays(lastOf(p, 'repot') || p.acquiredDate, t) >= 365) : [];
   if (repots.length) wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-repot' }, h('h2', { id: 'h-repot', text: 'Spring repotting check' }),
-    h('ul', { class: 'rows compact' }, repots.map(p => h('li', null, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm'),
+    h('ul', { class: 'rows compact' }, repots.map(p => h('li', null, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm', draw),
       h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), h('span', { class: 'row-sub', text: 'Check if it needs a bigger pot' }))))))));
 
   const coming = h('section', { class: 'section', 'aria-labelledby': 'h-coming' }, h('h2', { id: 'h-coming', text: 'Coming up' }));
@@ -1178,11 +1255,19 @@ function viewToday() {
     any = true;
     const key = addDays(t, i);
     coming.append(h('div', { class: 'day' }, h('h3', { class: 'day-label', text: i === 1 ? 'Tomorrow' : fmtLong(key) }),
-      h('ul', { class: 'rows compact' }, day.map(({ p, type }) => h('li', null, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm'),
-        h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), h('span', { class: 'row-sub', text: ({ water: 'Water', feed: 'Feed', check: 'Check-up' })[type] + (p.room ? ' · ' + p.room : '') }))))))));
+      h('ul', { class: 'rows compact' }, day.map(({ p, type }) => row(p, 'upcoming-' + type + i, () => h('li', null, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm', draw),
+        h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), h('span', { class: 'row-sub', text: ({ water: 'Water', feed: 'Feed', check: 'Check-up' })[type] + (p.room ? ' · ' + p.room : '') })))))))));
   }
   if (!any) coming.append(h('p', { class: 'muted', text: 'Nothing else in the next 7 days.' }));
   wrap.append(coming);
+  if (observer) wrap.querySelectorAll('.pending-art').forEach(slot => observer.observe(slot));
+  state.leave = () => {
+    observer?.disconnect();
+    wrap.querySelectorAll('img[data-photo-id]').forEach(img => photoIO?.unobserve(img));
+  };
+  // A reused image may still be waiting for its first intersection.
+  if (previous) wrap.querySelectorAll('img[data-photo-id]').forEach(img => photoIO?.observe(img));
+  previous = null;
   return wrap;
 }
 
@@ -1310,11 +1395,11 @@ function plantActions(p) {
   ]);
 }
 
-function collectionCard({ p, d, recovery, needs }) {
+function collectionCard({ p, d, recovery, needs }, draw) {
   const status = d < 0 ? 'overdue' : d === 0 ? 'due' : needs ? 'attention' : 'ready';
   const source = state.filter.layout === 'grid' && p.photoId ? [p.photoId, null] : thumbOf(p);
   const image = hasPhoto(p) ? photoImg(...source, { class: 'card-img', alt: '', loading: 'lazy' })
-    : h('span', { class: 'card-img card-pot' }, potEl(p));
+    : h('span', { class: 'card-img card-pot' }, draw(p));
   const link = h('a', { class: 'card', href: '#/plant/' + encodeURIComponent(p.id), draggable: 'false' },
     image,
     h('span', { class: 'card-body' },
@@ -1379,12 +1464,12 @@ function viewPlants() {
   const rs = rooms();
   if (!rs.includes(f.room)) f.room = null;
   const today = todayKey(), season = growingSeason();
-  const entries = state.plants.map(p => {
+  const entries = state.plants.map((p, position) => {
     const sp = CARE_BY_KEY[p.speciesKey];
     const follow = p.checkups.filter(c => c.followUp && !c.outcome);
     const needs = follow.some(c => c.followUp <= today) ? 'Check-up due' :
       season && p.feedEveryDays && feedDays(p) <= 0 ? 'Feed today' : '';
-    return { p, d: daysUntil(p), recovery: !!follow.length, needs,
+    return { p, position, d: daysUntil(p), recovery: !!follow.length, needs,
       added: p.addedAt || Date.parse(p.acquiredDate),
       search: [p.name, p.room, p.sci, sp?.name, sp?.botanical, ...(sp?.aliases || [])].join(' ').toLowerCase() };
   });
@@ -1407,15 +1492,22 @@ function viewPlants() {
   } });
   wrap.append(h('div', { class: 'collection-tools' }, h('div', { class: 'search' }, icon('search'), input), sort),
     roomsBar, clear, grid, more);
-  let matches, drawn;
+  let matches, drawn, sortedBy, renderedLayout;
   const byName = new Intl.Collator(undefined, { numeric: true });
   const stopPress = collectionPress(grid);
+  const art = plantArtwork(grid);
   const observer = 'IntersectionObserver' in window ? new IntersectionObserver(events => {
     if (events.some(e => e.isIntersecting) && more.isConnected && !more.hidden) appendBatch();
   }, { rootMargin: '360px' }) : null;
-  function appendBatch(size) {
+  function appendBatch(size, reusable) {
     const batch = matches.slice(drawn, drawn + (typeof size === 'number' ? size : 24));
-    grid.append(...batch.map(collectionCard));
+    const cards = batch.map((entry, i) => reusable?.get(entry) ||
+      collectionCard(entry, drawn + i < 6 ? potEl : art.draw));
+    grid.append(...cards);
+    if (art.observer) for (const card of cards) {
+      const slot = card.querySelector('.pending-art');
+      if (slot) art.observer.observe(slot);
+    }
     drawn += batch.length;
     f.limit = Math.max(24, drawn);
     more.hidden = drawn >= matches.length;
@@ -1424,11 +1516,11 @@ function viewPlants() {
   }
   function cleanup() {
     stopPress();
+    art.observer?.disconnect();
     observer?.disconnect();
     grid.querySelectorAll('img[data-photo-id]').forEach(img => photoIO?.unobserve(img));
   }
   function refresh(initial = false) {
-    cleanup();
     const { room, sort: order, layout, status } = f;
     const prefs = JSON.stringify({ room, sort: order, layout });
     if (prefs !== f.saved) {
@@ -1440,16 +1532,29 @@ function viewPlants() {
     clear.hidden = status === 'all';
     clear.textContent = filters.find(x => x[0] === status)[1] + ' · Clear filters';
     const q = f.q.trim().toLowerCase();
-    matches = entries.filter(x => (!room || x.p.room.trim() === room) && (!q || x.search.includes(q)) &&
+    if (order !== sortedBy) {
+      entries.sort((a, b) => (order === 'recent' ? b.added - a.added : order === 'water' ? a.d - b.d : 0)
+        || byName.compare(a.p.name, b.p.name) || a.position - b.position);
+      sortedBy = order;
+    }
+    const next = entries.filter(x => (!room || x.p.room.trim() === room) && (!q || x.search.includes(q)) &&
       (status === 'all' || (status === 'favorites' && x.p.favorite) ||
        (status === 'due' && (x.d <= 0 || x.needs)) || (status === 'recovery' && x.recovery)));
-    matches.sort((a, b) => (order === 'recent' ? b.added - a.added : order === 'water' ? a.d - b.d : 0)
-      || byName.compare(a.p.name, b.p.name));
+    const reuse = new Map();
+    if (layout === renderedLayout && next.length) {
+      if (matches.length === next.length && next.every((entry, i) => entry === matches[i])) return;
+      // Only retain cards still in the first batch. Grid and list photos use different sizes.
+      for (let i = 0; i < drawn; i++) reuse.set(matches[i], grid.children[i]);
+    }
+    cleanup();
+    matches = next;
+    renderedLayout = layout;
     summary.textContent = matches.length === count ? plural(count, 'plant') : matches.length + ' of ' + count;
     grid.classList.toggle('compact-list', layout === 'list');
     grid.replaceChildren();
     drawn = 0;
-    appendBatch(initial ? f.limit : 24);
+    appendBatch(initial ? f.limit : 24, reuse);
+    if (reuse.size) grid.querySelectorAll('img[data-photo-id]').forEach(img => photoIO?.observe(img));
     if (!drawn) {
       grid.append(h('p', { role: 'listitem', class: 'muted grid-empty', text: 'No plants match these filters.' }));
       clear.hidden = false;
@@ -1980,12 +2085,33 @@ async function persistDraftPhoto(draft) {
   persistPlantDraft(draft);
 }
 
+const editFields = ['name', 'room', 'speciesKey', 'sci', 'waterEveryDays', 'feedEveryDays', 'light',
+  'potSize', 'potColor', 'potStyle', 'plantStage', 'acquiredDate', 'notes', 'photoId', 'thumbId', 'photo', 'thumb'];
+function editSnapshot(p) {
+  return Object.fromEntries(editFields.map(key => [key, p[key] ?? null]));
+}
+function mergeEdit(original, edited, stored) {
+  const latest = normalizePlant(stored);
+  const changes = {};
+  for (const key of editFields) {
+    const value = edited[key] ?? null;
+    if (value === original[key]) continue;
+    const current = latest[key] ?? null;
+    if (current !== original[key] && current !== value) {
+      throw new DOMException('Conflicting plant edit', 'InvalidStateError');
+    }
+    changes[key] = value;
+  }
+  return normalizePlant({ ...latest, ...changes });
+}
+
 function viewEdit(r) {
   const editing = r.name === 'edit' ? byId(r.id) : null;
   if (r.name === 'edit' && !editing) return notFound();
   const src = editing || { name: '', speciesKey: null, room: '', light: 'medium', waterEveryDays: 7, feedEveryDays: 30, potSize: '', acquiredDate: todayKey(), notes: '', photo: null, thumb: null, photoId: null, thumbId: null };
   const draft = state.draft && state.draft.for === (editing ? editing.id : 'new') ? state.draft : readPlantDraft(editing ? editing.id : 'new') || { for: editing ? editing.id : 'new', ...src, lastWatered: todayKey(), speciesChosen: !!editing };
   state.draft = draft;
+  if (editing) draft.original ||= editSnapshot(editing);
   draft.previewId ||= editing?.id || uid();
   const preview = h('div', { class: 'add-preview', 'aria-hidden': 'true' });
   function updatePreview() {
@@ -2098,8 +2224,7 @@ function viewEdit(r) {
     }
     const sameName = !editing && state.plants.some(p => p.name.toLowerCase() === draft.name.trim().toLowerCase());
     if (sameName && !await ask({ title: 'A plant already has this name', body: 'You can add another plant with the same name.', confirmLabel: 'Add anyway' })) return;
-    let base = editing || { id: draft.previewId, addedAt: Date.now(), log: [], growth: [] };
-    if (editing) { const cur = await DB.getPlant(editing.id).catch(() => null); if (cur) base = { ...editing, log: cur.log, growth: cur.growth, health: cur.health }; } // care logged in another window meanwhile
+    const base = editing || { id: draft.previewId, addedAt: Date.now(), log: [], growth: [] };
     const np = draft.newPhoto, recs = [];
     let photoId = draft.photoId || null, thumbId = draft.thumbId || null;
     if (np) {
@@ -2111,8 +2236,23 @@ function viewEdit(r) {
       feedEveryDays: fv ? Number(fv) : null, potSize: draft.potSize, potColor: draft.potColor, potStyle: draft.potStyle, plantStage: draft.plantStage, sci: draft.sci, acquiredDate: draft.acquiredDate || t, notes: draft.notes.trim(),
       photoId, thumbId, photo: np ? null : draft.photo, thumb: np ? null : draft.thumb });
     if (!editing) p.log.push({ type: 'water', date: draft.lastWatered });
-    try { await DB.putPlantAndPhotos(p, recs, gone); } catch (x) { saveFailed(x); return; } // nothing changed: the form stays as it was
-    if (editing) Object.assign(editing, p); else state.plants.push(p);
+    try {
+      const saved = await DB.putPlantAndPhotos(p, recs, gone,
+        editing ? current => mergeEdit(draft.original, p, current) : null);
+      if (editing) state.plants[state.plants.indexOf(editing)] = saved;
+      else state.plants.push(p);
+    } catch (x) {
+      if (editing && x.name === 'NotFoundError') {
+        clearPlantDraft();
+        state.plants = state.plants.filter(item => item.id !== editing.id);
+        go('#/plants');
+        toast('This plant was deleted in another window. Your edit was not saved.');
+      } else if (editing && x.name === 'InvalidStateError') {
+        sync.pending = true;
+        toast('This plant changed in another window. Cancel and reopen it to see the latest version.');
+      } else saveFailed(x);
+      return;
+    }
     gone.forEach(forgetPhoto); if (np) { URL.revokeObjectURL(np.url); draft.newPhoto = null; }
     clearPlantDraft(); updateBadge();
     if (!editing) state.welcomePlant = p.id;

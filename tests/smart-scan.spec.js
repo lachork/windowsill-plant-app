@@ -88,3 +88,19 @@ test('review accepts five photos without overflow and preserves the chosen cover
   await page.locator('.scan-history button').first().click();
   await expect(page.locator('.scan-thumbs [aria-pressed=true]')).toHaveAttribute('aria-label', 'Preview photo 4');
 });
+
+test('manual rescan drops prior identification while keeping personal details @webkit', async ({ page }) => {
+  await start(page);
+  await page.route('**/my-api.plantnet.org/**', r => r.fulfill({ status: 200, json: { results } }));
+  await page.setInputFiles('#scan-file', photo);
+  await click(page, 'Identify plant');
+  await click(page, 'Yes, that’s my plant');
+  await page.fill('#f-room', 'Office');
+  await click(page, 'Scan again');
+  await page.setInputFiles('#scan-file', photo);
+  await click(page, 'Identify plant');
+  await click(page, 'None of these · Add manually');
+  await expect(page.locator('#f-name')).toHaveValue('');
+  await expect(page.locator('#f-room')).toHaveValue('Office');
+  expect(await page.evaluate(() => [state.draft.speciesKey, state.draft.sci, state.draft.fromScan, state.draft.waterEveryDays])).toEqual([null, null, null, 7]);
+});
