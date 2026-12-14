@@ -3,12 +3,16 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.6.3';
+const APP_VERSION = '1.7.0';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
 const LOG_LABEL = { water: 'Watered', feed: 'Fed', repot: 'Repotted', mist: 'Misted', note: 'Note' };
 const POT_SIZES = ['', 'Small', 'Medium', 'Large'];
+const POT_COLORS = { // [pot, rim, overdue pot, overdue rim]
+  terracotta: ['#c8643b', '#b0532d', '#b48a76', '#a67a66'], white: ['#efebe4', '#d8d1c6', '#d4cfc7', '#c3bdb3'],
+  sage: ['#86a88c', '#6f9277', '#a1ab9f', '#919c90'], blue: ['#4d7fb9', '#3d69a0', '#8a99ae', '#7b8aa0'] };
+const POT_COLOR_LABEL = { terracotta: 'Terracotta', white: 'White', sage: 'Sage', blue: 'Blue glaze' };
 const POT_SIZE_LABEL = { '': 'Not set', Small: 'Small (under 12 cm / 5 in)', Medium: 'Medium (12–20 cm / 5–8 in)', Large: 'Large (over 20 cm / 8 in)' };
 
 /* ---------------- Dates: always the phone's local calendar day ---------------- */
@@ -59,6 +63,7 @@ const ICONS = {
   note: '<path d="M4 20h4L19 9l-4-4L4 16Z"/><path d="M13.5 6.5l4 4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   back: '<path d="M15 18l-6-6 6-6"/>',
+  next: '<path d="M9 18l6-6-6-6"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16Z"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -216,7 +221,7 @@ const thumbOf = p => p.thumbId ? [p.thumbId, null] : p.thumb ? [null, p.thumb] :
 const state = {
   plants: [],
   settings: { winterMode: 'auto', hemisphere: 'north', reminderTime: '09:00', calendarMode: 'daily' },
-  meta: { lastBackup: null, firstUse: null, backupNudgeUntil: null, lastIcsExport: null, plantnetConsent: null },
+  meta: { lastBackup: null, firstUse: null, backupNudgeUntil: null, lastIcsExport: null, plantnetConsent: null, noteSeen: null },
   filter: { room: null, q: '' },
   doctor: { symptom: null, plantId: '' },
   animate: null,          // Map plantId -> moisture before watering (refills the soil gauge)
@@ -312,7 +317,8 @@ function potMarkup(p, { badge = false, animateFrom = null } = {}) {
   const level = moisture(p);
   const start = animateFrom != null ? animateFrom : level;
   const leafA = overdue ? '#9aa37a' : '#3f9a5c', leafB = overdue ? '#848d66' : '#2c7a47', stem = overdue ? '#7d8660' : '#2c7a47';
-  const potC = overdue ? '#b48a76' : '#c8643b', rimC = overdue ? '#a67a66' : '#b0532d';
+  const pc = POT_COLORS[p.potColor] || POT_COLORS.terracotta;
+  const potC = overdue ? pc[2] : pc[0], rimC = overdue ? pc[3] : pc[1];
   const id = 'c' + (++potSeq);
   let leaves = '';
   S.a.forEach((ang, i) => {
@@ -359,10 +365,63 @@ function runGaugeAnimations() {
 
 /* ---------------- Persistence helpers ---------------- */
 async function savePlant(p) { await DB.putPlant(p); }
-const OWNER = 'Bri'; // the app is made for one person
+/* ---------- Personal touches: the app is made for one person ---------- */
+const OWNER = 'Bri';
+const BIRTHDAY = { month: 8, day: 31 };            // August 31
+const PERSONAL_NOTE = { text: '', from: '' };      // a note shown once on Today, then kept in Settings; empty text = off
+const isBirthday = (d = new Date()) => d.getMonth() + 1 === BIRTHDAY.month && d.getDate() === BIRTHDAY.day;
 function greeting(d = new Date()) { // shown instead of "Today" at the top of the Today screen
+  if (isBirthday(d)) return `Happy birthday, ${OWNER}!`;
   const hr = d.getHours(), g = hr >= 5 && hr < 12 ? 'Good morning' : hr >= 12 && hr < 17 ? 'Good afternoon' : 'Good evening';
   return `${g}, ${OWNER}!`;
+}
+function yearsTogether(p, t = todayKey()) { // whole years since the plant arrived (0 if under a year)
+  if (p.sample || !isKey(p.acquiredDate)) return 0;
+  const [y, m, d] = t.split('-').map(Number), [py, pm, pd] = p.acquiredDate.split('-').map(Number);
+  return y - py - ((m < pm || (m === pm && d < pd)) ? 1 : 0);
+}
+function isAnniversary(p, t = todayKey()) { // Feb 29 plants celebrate on Feb 28 in other years
+  if (p.sample || !isKey(p.acquiredDate) || p.acquiredDate >= t) return false;
+  const [y, m, d] = t.split('-').map(Number), [, pm, pd] = p.acquiredDate.split('-').map(Number);
+  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+  return (pm === m && pd === d) || (!leap && pm === 2 && pd === 29 && m === 2 && d === 28);
+}
+const DAY_LINES = [
+  'Sunday: a good day to check the soil.',
+  'New week. A quick look at the leaves goes a long way.',
+  'Tip: give your plants a quarter turn so they grow evenly.',
+  'Midweek: wipe a dusty leaf or two so it can soak up light.',
+  'Not sure? Push a finger into the soil before you water.',
+  'Friday: water now if anything will get thirsty over the weekend.',
+  'Saturday: a nice day for a growth photo.'
+];
+function dailyLine(t = todayKey()) { // the gentle line under the greeting
+  if (isBirthday()) return 'Have a lovely day. The plants say hi.';
+  const ann = state.plants.filter(p => isAnniversary(p, t));
+  if (ann.length === 1) return `${ann[0].name} has been with you for ${plural(yearsTogether(ann[0], t), 'year')} today.`;
+  if (ann.length > 1) return `${ann.length} of your plants have their anniversary today.`;
+  const wd = parseKey(t).getDay();
+  if (winterActive() && (wd === 1 || wd === 4)) return 'Short days: plants drink less, so check the soil first.';
+  return DAY_LINES[wd];
+}
+function birthdayLeaves() { // a few leaves drift across the windowsill on her birthday (after the intro)
+  if (!isBirthday() || state.bdayShown || matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+  state.bdayShown = true;
+  const start = document.getElementById('intro') ? 4200 : 300;
+  const cols = ['#7cc48f', '#f2c14e', '#e98a5a', '#5ea3ff', '#ffffff'];
+  return h('div', { class: 'bday-leaves', 'aria-hidden': 'true' }, Array.from({ length: 12 }, (_, i) => {
+    const el = h('span', { class: 'bday-leaf' });
+    el.style.cssText = `left:${(i * 37 + 7) % 96}%;--c:${cols[i % cols.length]};--dx:${(i % 2 ? 1 : -1) * (14 + (i * 7) % 26)}px;--r:${(i * 53) % 300 - 150}deg;animation-delay:${start + i * 230}ms;animation-duration:${3600 + (i * 170) % 1400}ms`;
+    return el;
+  }));
+}
+function noteCard() {
+  if (!PERSONAL_NOTE.text || state.meta.noteSeen) return null;
+  return h('aside', { class: 'note-card', 'aria-labelledby': 'note-h' },
+    h('h2', { id: 'note-h', class: 'note-h' }, icon('heart'), `A note for you, ${OWNER}`),
+    h('p', { class: 'note-text', text: PERSONAL_NOTE.text }),
+    PERSONAL_NOTE.from ? h('p', { class: 'note-from', text: `– ${PERSONAL_NOTE.from}` }) : null,
+    h('button', { type: 'button', class: 'btn secondary small', onclick: async () => { state.meta.noteSeen = true; await DB.setMeta('noteSeen', true); render(false); toast('You can read it again in Settings'); } }, 'Thank you'));
 }
 async function saveSettings() { await DB.setMeta('settings', state.settings); }
 function updateBadge() {
@@ -640,6 +699,7 @@ function viewToday() {
   const wrap = h('div', { class: 'view today' });
   if (!state.plants.length) {
     wrap.append(h('header', { class: 'page-head' }, h('h1', { class: 'greet', text: greeting() })));
+    const note = noteCard(); if (note) wrap.append(h('div', { class: 'pad' }, note));
     const banner = installBanner(); if (banner) wrap.append(h('div', { class: 'pad' }, banner));
     wrap.append(emptyState());
     return wrap;
@@ -653,13 +713,15 @@ function viewToday() {
     h('div', { class: 'sill-head' },
       h('h1', { class: 'greet', text: greeting() }),
       h('p', { class: 'sill-date', text: fmt(t, { weekday: 'long', month: 'long', day: 'numeric' }) }),
-      h('p', { class: 'sill-sum', text: due.length ? `${plural(due.length, 'plant')} ${due.length === 1 ? 'needs' : 'need'} water` : 'Everyone has had a drink' })),
+      h('p', { class: 'sill-sum', text: due.length ? `${plural(due.length, 'plant')} ${due.length === 1 ? 'needs' : 'need'} water` : `All caught up. Nice work, ${OWNER}.` }),
+      h('p', { class: 'sill-note', text: dailyLine(t) })),
     h('div', { class: 'shelf' }, h('div', { class: 'shelf-track' },
       shelfOrder.map(({ p, d }) => h('a', { class: 'shelf-pot' + (d < 0 ? ' late' : ''), href: `#/plant/${encodeURIComponent(p.id)}`,
         'aria-label': `${p.name}. ${dueText(d, p)}. Soil moisture estimated ${Math.round(moisture(p) * 100)} percent.` },
         potEl(p, { badge: d <= 0 }), h('span', { class: 'shelf-name', text: p.sample ? p.name.replace(/^Example:\s*/, '') : p.name }))))),
-    h('div', { class: 'ledge', 'aria-hidden': 'true' }));
+    h('div', { class: 'ledge', 'aria-hidden': 'true' }), birthdayLeaves());
   wrap.append(band);
+  const note = noteCard(); if (note) wrap.append(h('div', { class: 'pad' }, note));
   const banner = safariMode() ? safariNotice() : (installBanner() || backupNudge());
   if (banner) wrap.append(h('div', { class: 'pad' }, banner));
 
@@ -792,7 +854,7 @@ function viewPlant(r) {
   const head = h('div', { class: 'detail-head pad' },
     h('h1', { text: p.name }),
     h('p', { class: 'species' }, sp && !sp.generic ? [sp.name, ' · ', h('i', { text: sp.botanical })] : p.sci ? [h('i', { text: p.sci }), sp ? ` · ${sp.groupLabel.toLowerCase()} care` : ''] : sp ? `${sp.groupLabel} care` : 'Custom plant', p.room ? ` · ${p.room}` : ''),
-    p.sample ? h('span', { class: 'tag', text: 'Example plant' }) : null,
+    p.sample ? h('span', { class: 'tag', text: 'Example plant' }) : withYou(p),
     h('div', { class: 'next' + (d < 0 ? ' late' : d === 0 ? ' due' : '') },
       icon('water'),
       h('div', null, h('strong', { text: isSnoozed(p) ? `Checking again ${fmtLong(p.snoozeUntil)}` : d < 0 ? dueText(d) : d === 0 ? 'Water today' : `Next water: ${fmtLong(next)}` }),
@@ -855,6 +917,14 @@ function viewPlant(r) {
     catch (x) { toast('Sorry, that photo could not be read.'); }
   } });
   growth.append(gInput, h('label', { for: 'growth-input', class: 'btn secondary' }, icon('camera'), 'Add growth photo'));
+  if (p.growth.length >= 2) { // first and latest side by side
+    const asc = [...p.growth].sort((a, b) => a.date.localeCompare(b.date)), first = asc[0], last = asc[asc.length - 1];
+    const months = Math.round(diffDays(first.date, last.date) / 30.4);
+    const fig = (g, label) => h('figure', { class: 'cmp-fig' }, photoImg(g.photo ? null : g.id, g.photo, { alt: `${p.name}, ${label.toLowerCase()} photo, ${fmt(g.date, { month: 'long', year: 'numeric' })}` }),
+      h('figcaption', null, h('strong', { text: label }), ` ${fmt(g.date, { month: 'short', year: 'numeric' })}`));
+    growth.append(h('div', { class: 'compare' }, fig(first, 'First'), h('span', { class: 'cmp-arrow', 'aria-hidden': 'true' }, icon('next')), fig(last, 'Latest')),
+      h('p', { class: 'muted small cmp-cap', text: months >= 1 ? `${plural(months, 'month')} of growth` : `${plural(Math.max(1, diffDays(first.date, last.date)), 'day')} apart` }));
+  }
   if (p.growth.length) {
     const gs = [...p.growth].sort((a, b) => b.date.localeCompare(a.date));
     growth.append(h('p', { class: 'muted small', text: `${p.growth.length} of ${MAX_GROWTH_PHOTOS} photos. Scroll back to see how it has grown.` }),
@@ -933,6 +1003,12 @@ function calendarSection(p) {
 function repotSeason() { const m = new Date().getMonth() + 1; return state.settings.hemisphere === 'south' ? (m === 9 || m === 10) : (m === 3 || m === 4); }
 
 /* ---------------- Plant-sitter sheet (print or share as an HTML file) ---------------- */
+function withYou(p) {
+  if (!isKey(p.acquiredDate) || p.acquiredDate >= todayKey()) return null;
+  const y = yearsTogether(p);
+  if (isAnniversary(p)) return h('p', { class: 'with-you anniv' }, icon('heart'), `${plural(y, 'year')} together today`);
+  return h('p', { class: 'with-you', text: `With you since ${fmt(p.acquiredDate, { month: 'long', year: 'numeric' })}${y ? ` · ${plural(y, 'year')}` : ''}` });
+}
 function careSummary(fs, d) {
   const sp = CARE_BY_KEY[d.speciesKey];
   const sched = `water about every ${plural(Number(d.waterEveryDays), 'day')}${d.feedEveryDays ? `, feed every ${plural(Number(d.feedEveryDays), 'day')}` : ''}, ${LIGHT_LABEL[d.light].toLowerCase().replace(/^bright, indirect$/, 'bright, indirect light')}`;
@@ -1068,6 +1144,10 @@ function viewEdit(r) {
   const roomI = inp('f-room', { type: 'text', maxlength: 30, value: draft.room, list: 'room-list', autocomplete: 'off', autocapitalize: 'sentences', placeholder: 'e.g. Kitchen', oninput: e => { draft.room = e.target.value; } });
   const lastI = inp('f-last', { type: 'date', value: draft.lastWatered, max: t, oninput: e => { draft.lastWatered = e.target.value; } });
   const acqI = inp('f-acq', { type: 'date', value: draft.acquiredDate, max: t, oninput: e => { draft.acquiredDate = e.target.value; } });
+  const potColorF = h('fieldset', { class: 'seg-field' }, h('legend', { class: 'label', text: 'Pot color' }),
+    h('div', { class: 'swatches' }, Object.keys(POT_COLORS).map(c => h('label', { class: 'swatch' },
+      h('input', { type: 'radio', name: 'potcolor', value: c, checked: (draft.potColor || 'terracotta') === c, onchange: () => { draft.potColor = c; } }),
+      h('span', { class: 'sw-dot', style: `background:${POT_COLORS[c][0]}` }), h('span', { class: 'sw-label', text: POT_COLOR_LABEL[c] })))));
   const potS = h('select', { id: 'f-pot', class: 'input', onchange: e => { draft.potSize = e.target.value; } }, POT_SIZES.map(s => h('option', { value: s, selected: draft.potSize === s }, POT_SIZE_LABEL[s])));
   const notesI = h('textarea', { id: 'f-notes', class: 'input', rows: 3, maxlength: 500, value: draft.notes, oninput: e => { draft.notes = e.target.value; } });
 
@@ -1096,7 +1176,7 @@ function viewEdit(r) {
     }
     const gone = editing ? [editing.photoId, editing.thumbId].filter(x => x && x !== photoId && x !== thumbId) : [];
     const p = normalizePlant({ ...base, name: draft.name.trim(), speciesKey: draft.speciesKey, room: draft.room.trim(), light: draft.light, waterEveryDays: wv,
-      feedEveryDays: fv ? Number(fv) : null, potSize: draft.potSize, sci: draft.sci, acquiredDate: draft.acquiredDate || t, notes: draft.notes.trim(),
+      feedEveryDays: fv ? Number(fv) : null, potSize: draft.potSize, potColor: draft.potColor, sci: draft.sci, acquiredDate: draft.acquiredDate || t, notes: draft.notes.trim(),
       photoId, thumbId, photo: np ? null : draft.photo, thumb: np ? null : draft.thumb });
     if (!editing) p.log.push({ type: 'water', date: draft.lastWatered });
     if (editing) Object.assign(editing, p); else state.plants.push(p);
@@ -1129,6 +1209,7 @@ function viewEdit(r) {
       editing ? null : field('f-last', 'Last watered', lastI),
       h('div', { class: 'two' }, field('f-water', 'Water every (days)', waterI), field('f-feed', 'Feed every (days)', feedI)),
       field('f-light', 'Light where it lives', lightS),
+      potColorF,
       field('f-pot', 'Pot size', potS),
       field('f-acq', 'Got it on', acqI),
       field('f-notes', 'Notes', notesI),
@@ -1157,6 +1238,7 @@ function normalizePlant(x) {
     waterEveryDays: int(x.waterEveryDays, 1, 90) || 7,
     feedEveryDays: int(x.feedEveryDays, 1, 180),
     potSize: POT_SIZES.includes(x.potSize) ? x.potSize : '',
+    potColor: POT_COLORS[x.potColor] ? x.potColor : 'terracotta',
     acquiredDate: isKey(x.acquiredDate) ? x.acquiredDate : todayKey(),
     notes: str(x.notes, 500),
     sci: str(x.sci, 80).trim() || null,       // scientific name from a scan (shown when the guide only knows its kind)
@@ -1286,6 +1368,8 @@ function viewSettings() {
         : 'Off. The scanner will ask before sending any photo to Pl@ntNet.' }),
     plantnetReady() && consent ? h('button', { type: 'button', class: 'btn secondary', onclick: async () => { state.meta.plantnetConsent = null; await DB.setMeta('plantnetConsent', null); render(false); toast('Plant ID turned off'); } }, 'Turn off plant ID') : null));
   wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-about' }, h('h2', { id: 'h-about', text: 'About' }),
+    PERSONAL_NOTE.text ? h('div', { class: 'note-card quiet' }, h('h3', { class: 'note-h' }, icon('heart'), `A note for you, ${OWNER}`), h('p', { class: 'note-text', text: PERSONAL_NOTE.text }),
+      PERSONAL_NOTE.from ? h('p', { class: 'note-from', text: `– ${PERSONAL_NOTE.from}` }) : null) : null,
     h('p', null, `Windowsill version ${APP_VERSION}`),
     h('p', { class: 'help', text: 'No accounts, no tracking. Your plants and photos stay on this phone. The only exception: a photo you choose to identify is sent to Pl@ntNet.' }), storeP,
     h('p', { class: 'help', text: 'Plant ID by Pl@ntNet (plantnet.org). Pet safety follows the ASPCA plant lists.' }),

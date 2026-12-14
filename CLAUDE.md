@@ -57,6 +57,7 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
 ```
 plant = { id, name, speciesKey|null, room, light: "low"|"medium"|"bright indirect"|"direct",
           waterEveryDays, feedEveryDays|null, potSize: ""|"Small"|"Medium"|"Large", acquiredDate,
+          potColor: "terracotta"|"white"|"sage"|"blue" (POT_COLORS; default terracotta),
           notes, photoId|null, thumbId|null, sample (bool, example plants), sci: string|null (from a scan),
           photo|null, thumb|null,             // LEGACY data URLs: only present if converting them failed
           log: [{ type: "water"|"feed"|"repot"|"mist"|"note", date: "YYYY-MM-DD", text? }],
@@ -71,6 +72,7 @@ meta.firstUse = "YYYY-MM-DD"        // set on first launch (backup nudge timing)
 meta.lastBackup = "YYYY-MM-DD"|null // set on every backup export
 meta.backupNudgeUntil = date|null   // backup card dismissed (14 days)
 meta.lastIcsExport = { date, mode, signature }|null   // see Calendar below
+meta.noteSeen = true|null           // the personal note card was closed on Today
 meta.plantnetConsent = true|null    // user tapped Allow on the plant ID explainer (Settings can turn it off)
 photo  = { id, plantId, kind: "main"|"thumb"|"growth", date, blob }   // JPEG Blob via canvas.toBlob, q0.7
          // main ≤600px, thumb 160px square, growth ≤600px
@@ -157,6 +159,22 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
   afternoon" 12:00–16:59, "Good evening" otherwise, + ", Bri!" (`OWNER` in app.js; no setting, by request). The tab
   is still called Today. Coming back to the app re-renders when the greeting changed (`state.renderedGreeting`),
   not only on a new day. Font size clamps so it fits one line at 360px.
+
+## Personal touches (v1.7, constants at the top of the greeting block in app.js)
+- `BIRTHDAY` {month: 8, day: 31}: greeting "Happy birthday, Bri!", line "Have a lovely day. The plants say hi.",
+  12 leaves drift across the band once per session (`.bday-leaf`, transform/opacity, start after the intro;
+  none under reduced motion).
+- `dailyLine()` under the summary: birthday > plant anniversary ("X has been with you for N years today", the
+  date of `acquiredDate`; Feb 29 -> Feb 28) > winter soil reminder (Mon/Thu while winter pace is on) > one line
+  per weekday (`DAY_LINES`). Nothing due: "All caught up. Nice work, Bri."
+- Plant detail: "With you since March 2025 · 1 year" (`withYou()`), or "N years together today" on the day.
+  Not for example plants.
+- Growth photos: with 2+, the first and latest sit side by side with "N months of growth".
+- Pot color: 4 swatches in add/edit (radio inputs), used by `potMarkup()` everywhere (overdue = muted version).
+- `PERSONAL_NOTE` {text, from}: when text is set, a card "A note for you, Bri" shows on Today until "Thank you"
+  (meta.noteSeen), then stays readable in Settings → About. Empty text = no card. Text is rendered with
+  textContent (newlines kept via white-space: pre-line).
+- Test: pw/check6.js (fakes the date with an init script: Aug 31 and an anniversary day).
 
 ## Layout rules (v1.3)
 - Today rows (`li.row`) are a grid: [thumb + text (min-width 0)] [button, never shrinks]; "Still damp"
