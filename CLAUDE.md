@@ -65,7 +65,7 @@ plant = { id, name, speciesKey|null, room, light: "low"|"medium"|"bright indirec
           suggestDismissedUntil: "YYYY-MM-DD"|null,  // "Keep" on a smart-schedule suggestion (60 days)
           health: [{ date, green, yellow, brown, pale }] }  // leaf color checks, whole percents, max 24
 meta.settings = { winterMode: "auto"|"on"|"off", hemisphere: "north"|"south", reminderTime: "09:00",
-                  calendarMode: "daily"|"plant" }
+                  calendarMode: "daily"|"plant", name: "Bri" }   // name: Settings → You; "" = no name
 meta.persistAsked = true            // navigator.storage.persist() requested once
 meta.firstUse = "YYYY-MM-DD"        // set on first launch (backup nudge timing)
 meta.lastBackup = "YYYY-MM-DD"|null // set on every backup export
@@ -127,28 +127,35 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
   4s no matter what.
 - Full version on the first launch of each local day (localStorage `introLastFull` = local YYYY-MM-DD, set when it
   plays); every other cold launch that day gets the quick version (`.intro.quick`). Never on visibilitychange/routing.
-- Full timeline (ms from first paint; CSS keyframes in styles.css, one arrival curve `--in`):
-  0–650 sunbeam (rotated gradient band) slides in; 0–450 ledge draws left→right (scaleX); 300/420/540 pots drop
-  (420ms, 1.5px settle), leaves unfold from the middle out; 950 Water: drop falls into the left pot, gauge fills
-  1150–1570; 1100 Check: brackets snap in (scale 1.15→1), 1260–1680 one water-blue scan line, 1560 check badge pops;
-  1250 Grow: new leaf grows (scaleY from its base), 1650 sparkle twinkles once; 1500 wordmark "Windowsill" (Outfit
-  700 34px) + 1600 "Water · Check · Grow" rise in; 1900–2400 morph (app.js).
-- Quick (~1s): everything already in place (base styles are the END state), one 650ms light shimmer, morph at 450.
+- Full timeline (ms from first paint; CSS keyframes in styles.css, one arrival curve `--in`). v1.6.1 slowed the
+  whole thing ×1.4 (the user found 2.4s too quick, as with 1.2s before; K in make_intro.py, the CSS values and
+  INTRO_MORPH_AT must stay in step): 0–910 sunbeam slides in; 0–630 ledge draws left→right (scaleX); 420/590/760
+  pots drop (590ms, 1.5px settle), leaves unfold from the middle out; 1330 Water: drop falls into the left pot,
+  gauge fills 1610–2200; 1540 Check: brackets snap in (scale 1.15→1), 1760–2350 one water-blue scan line, 2180
+  check badge pops; 1750 Grow: new leaf grows (scaleY from its base), 2310 sparkle twinkles once; 2100 wordmark
+  "Windowsill" (Outfit 700 34px) + 2240 "Water · Check · Grow" rise in; 2660–3310 morph (app.js, 650ms).
+- Quick (~1s): everything already in place (base styles are the END state), one 650ms light shimmer, morph at 450 (500ms).
 - Morph (`runIntro()`, one ease-in-out `cubic-bezier(.65,0,.35,1)`, 500ms, timed from the sunbeam animation's
   startTime): background scales into the real `.sill`, ledge fades early, wordmark and brackets fade out first,
   intro pots fly to real shelf pots (`introTargets()`: up to 3 on-screen pots, non-overdue first, left to right;
   1 plant = center pot, 2 = left + right, 3+ = all three) and cross-fade; unmatched intro pots fade out; main +
   tab bar fade in. Not on Today, or no plants: the overlay fades out (waits for the first render if needed).
-- Wordmark is removed if `document.fonts.check("700 34px 'Outfit'")` is false at 1450ms (no fallback-font flash).
+- Wordmark is removed if `document.fonts.check("700 34px 'Outfit'")` is false at 2030ms (no fallback-font flash).
 - Tap (click, so the tap can't fall through) or any key skips to the end. Reduced motion: no movement (moments and
   wordmark hidden), a 250ms fade. Update banner waits until the overlay is gone.
 - Test: pw/intro2.js records full/quick in light/dark (Page.startScreencast frames timed against the intro clock;
   contact sheet at 0,300…2400ms) and checks the morph with 0/1/2/3/7 plants by pausing the morph animations at
-  499.9ms: intro pot svg vs real pot svg within 1px (1.6.0: 0.64px), band exact, overdue pot skipped.
+  their last 0.1ms: intro pot svg vs real pot svg within 1px (1.6.0: 0.64px), band exact, overdue pot skipped.
 - Launch screen: manifest `background_color` #17452c (Android splash); `apple-touch-startup-image` tags for iPhone
   (11 sizes incl. iPhone Air 1260×2736);
   status bar `black-translucent` with a fixed green `body::before` strip of height env(safe-area-inset-top) so the
   status bar never shows white and stays readable on white pages.
+
+## Greeting (v1.6.1)
+- The Today heading is `greeting()`: "Good morning" 5:00–11:59, "Good afternoon" 12:00–16:59, "Good evening"
+  otherwise, plus ", <name>!" (default name "Bri", the person the app is for; editable in Settings → You, max 20
+  chars, empty = "Good morning!"). The tab is still called Today. Coming back to the app re-renders when the
+  greeting changed (`state.renderedGreeting`), not only on a new day. Font size clamps so it fits one line at 360px.
 
 ## Layout rules (v1.3)
 - Today rows (`li.row`) are a grid: [thumb + text (min-width 0)] [button, never shrinks]; "Still damp"

@@ -2,7 +2,7 @@
  * BUMP CACHE_VERSION ON EVERY DEPLOY so phones pick up the new files.
  * Update flow: a new worker installs and WAITS; the page shows "New version ready" and posts
  * {type:'SKIP_WAITING'} when the user taps Refresh. */
-const CACHE_VERSION = 'windowsill-v11';
+const CACHE_VERSION = 'windowsill-v12';
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './care-library.js', './config.js', './scanner.js', './manifest.webmanifest',
   './fonts/Outfit-latin.woff2', './fonts/NunitoSans-latin.woff2',

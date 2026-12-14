@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.6.1';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -215,7 +215,7 @@ const thumbOf = p => p.thumbId ? [p.thumbId, null] : p.thumb ? [null, p.thumb] :
 /* ---------------- State ---------------- */
 const state = {
   plants: [],
-  settings: { winterMode: 'auto', hemisphere: 'north', reminderTime: '09:00', calendarMode: 'daily' },
+  settings: { winterMode: 'auto', hemisphere: 'north', reminderTime: '09:00', calendarMode: 'daily', name: 'Bri' },
   meta: { lastBackup: null, firstUse: null, backupNudgeUntil: null, lastIcsExport: null, plantnetConsent: null },
   filter: { room: null, q: '' },
   doctor: { symptom: null, plantId: '' },
@@ -223,6 +223,7 @@ const state = {
   installPrompt: null,
   draft: null,            // add/edit form working copy
   renderedDay: null,      // todayKey() of the last render (re-render on a new day only)
+  renderedGreeting: null, // greeting() of the last render (re-render when morning turns to afternoon)
   leave: null,            // cleanup for the current view (the scanner stops the camera)
   scanFrom: null          // 'add' when the scanner was opened from Add plant (keeps the draft)
 };
@@ -358,6 +359,11 @@ function runGaugeAnimations() {
 
 /* ---------------- Persistence helpers ---------------- */
 async function savePlant(p) { await DB.putPlant(p); }
+const cleanName = v => (typeof v === 'string' ? v : '').replace(/\s+/g, ' ').trim().slice(0, 20);
+function greeting(d = new Date()) { // shown instead of "Today" at the top of the Today screen
+  const hr = d.getHours(), g = hr >= 5 && hr < 12 ? 'Good morning' : hr >= 12 && hr < 17 ? 'Good afternoon' : 'Good evening';
+  return state.settings.name ? `${g}, ${state.settings.name}!` : `${g}!`;
+}
 async function saveSettings() { await DB.setMeta('settings', state.settings); }
 function updateBadge() {
   try {
@@ -530,7 +536,7 @@ function render(moveFocus = true) {
   document.body.classList.toggle('is-sheet', sheet);
   document.body.classList.toggle('is-detail', r.name === 'plant');
   document.body.classList.toggle('is-scan', r.name === 'scan'); // toast moves to the bottom: never over Back/Edit
-  state.renderedDay = todayKey();
+  state.renderedDay = todayKey(); state.renderedGreeting = greeting();
   const tab = { plant: 'plants', add: 'plants', edit: 'plants', scan: 'plants', sitter: 'settings' }[r.name] || r.name;
   document.querySelectorAll('.tabbar a').forEach(a => a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (moveFocus) { window.scrollTo(0, 0); const h1 = main.querySelector('h1'); if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); } }
@@ -633,7 +639,7 @@ function backupNudge() {
 function viewToday() {
   const wrap = h('div', { class: 'view today' });
   if (!state.plants.length) {
-    wrap.append(h('header', { class: 'page-head' }, h('h1', { text: 'Today' })));
+    wrap.append(h('header', { class: 'page-head' }, h('h1', { class: 'greet', text: greeting() })));
     const banner = installBanner(); if (banner) wrap.append(h('div', { class: 'pad' }, banner));
     wrap.append(emptyState());
     return wrap;
@@ -645,7 +651,7 @@ function viewToday() {
 
   const band = h('section', { class: 'sill', 'aria-label': 'Your windowsill' },
     h('div', { class: 'sill-head' },
-      h('h1', { text: 'Today' }),
+      h('h1', { class: 'greet', text: greeting() }),
       h('p', { class: 'sill-date', text: fmt(t, { weekday: 'long', month: 'long', day: 'numeric' }) }),
       h('p', { class: 'sill-sum', text: due.length ? `${plural(due.length, 'plant')} ${due.length === 1 ? 'needs' : 'need'} water` : 'Everyone has had a drink' })),
     h('div', { class: 'shelf' }, h('div', { class: 'shelf-track' },
@@ -1224,6 +1230,11 @@ function viewSettings() {
     h('div', { class: 'seg' }, opts.map(([v, label]) => h('label', { class: 'seg-opt' },
       h('input', { type: 'radio', name, value: v, checked: val === v, onchange: () => onPick(v) }), h('span', { text: label })))));
 
+  const nameI = h('input', { id: 's-name', class: 'input', type: 'text', maxlength: 20, value: s.name, autocomplete: 'given-name', autocapitalize: 'words', 'aria-describedby': 's-name-help',
+    onchange: async e => { s.name = cleanName(e.target.value); e.target.value = s.name; await saveSettings(); toast(s.name ? `Hello, ${s.name}!` : 'Name removed'); } });
+  wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-you' }, h('h2', { id: 'h-you', text: 'You' }),
+    h('div', { class: 'field' }, h('label', { class: 'label', for: 's-name', text: 'Your name' }), nameI,
+      h('p', { class: 'help', id: 's-name-help', text: 'Used for the greeting on Today, like “Good morning, Bri!”. Leave it empty for no name.' }))));
   wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-season' }, h('h2', { id: 'h-season', text: 'Seasons' }),
     radios('winter', 'Winter watering', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']], s.winterMode, async v => { s.winterMode = v; await saveSettings(); render(false); updateBadge(); },
       'Plants drink less in winter, so we wait 30% longer between waterings. Auto uses the months below.'),
@@ -1413,6 +1424,7 @@ async function importJSON(e) {
     if (['north', 'south'].includes(s.hemisphere)) state.settings.hemisphere = s.hemisphere;
     if (/^\d{2}:\d{2}$/.test(s.reminderTime || '')) state.settings.reminderTime = s.reminderTime;
     if (['daily', 'plant'].includes(s.calendarMode)) state.settings.calendarMode = s.calendarMode;
+    if (typeof s.name === 'string') state.settings.name = cleanName(s.name);
     await saveSettings();
   }
   updateBadge(); render(false); toast(`Imported ${plural(plants.length, 'plant')}`);
@@ -1438,10 +1450,10 @@ function guessHemisphere() {
 }
 /* Launch intro ("Morning on the windowsill"). The CSS keyframes on the static #intro markup (index.html, made by
  * tools/make_intro.py) run from first paint; the inline script there picks full (first launch of the local day)
- * or quick. This only drives the end: the overlay morphs into the real Today band (full 1900–2400ms, quick
+ * or quick. This only drives the end: the overlay morphs into the real Today band (full 2660–3310ms, quick
  * 450–950ms), or fades out on other routes / with no plants. Transform + opacity only. Never blocks: the app
  * renders underneath straight away; tap/any key skips; removed from the DOM when done. */
-const INTRO_MORPH_AT = { full: 1900, quick: 450 }, INTRO_D = 500, INTRO_EASE = 'cubic-bezier(.65, 0, .35, 1)';
+const INTRO_MORPH_AT = { full: 2660, quick: 450 }, INTRO_D = 500, INTRO_EASE = 'cubic-bezier(.65, 0, .35, 1)';
 function introTargets(band) { // up to 3 on-screen shelf pots, non-overdue first, returned left to right
   const all = [...band.querySelectorAll('.shelf-pot')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.left >= -0.5 && r.right <= innerWidth + 0.5; });
   const pick = [...all.filter(el => !el.classList.contains('late')), ...all.filter(el => el.classList.contains('late'))].slice(0, 3);
@@ -1467,15 +1479,16 @@ function runIntro() {
     const a = ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, easing: 'ease-out', fill: 'forwards' });
     anims.push(a); a.onfinish = finish; return;
   }
-  const opt = { duration: INTRO_D, easing: INTRO_EASE, fill: 'forwards' };
-  const fadeOut = () => { const a = ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: INTRO_D, easing: 'ease-out', fill: 'forwards' }); anims.push(a); a.onfinish = finish; };
+  const D = quick ? INTRO_D : 650; // the full version eases into the app a little slower
+  const opt = { duration: D, easing: INTRO_EASE, fill: 'forwards' };
+  const fadeOut = () => { const a = ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: D, easing: 'ease-out', fill: 'forwards' }); anims.push(a); a.onfinish = finish; };
   let t0 = null;
   const elapsed = () => (t0 == null ? 0 : document.timeline.currentTime - t0);
   const morph = () => {
     if (done) return;
     const onToday = route().name === 'today';
     const band = onToday ? document.querySelector('.sill') : null;
-    if (onToday && !state.renderedDay && elapsed() < 2600) { timer = setTimeout(morph, 50); return; } // app still loading
+    if (onToday && !state.renderedDay && elapsed() < 3600) { timer = setTimeout(morph, 50); return; } // app still loading
     const realLedge = band && band.querySelector('.ledge');
     const targets = band && realLedge ? introTargets(band) : [];
     if (!targets.length) { fadeOut(); return; }
@@ -1501,7 +1514,7 @@ function runIntro() {
       anims.push(el.animate([{ transform: 'none', opacity: 1 }, { opacity: 1, offset: 0.6 },
         { transform: `translate(${tr.left + tr.width / 2 - (pr.left + pr.width / 2)}px, ${tr.top + tr.height / 2 - (pr.top + pr.height / 2)}px) scale(${tr.width / pr.width})`, opacity: 0 }], opt));
     });
-    for (const el of [$('#main'), $('.tabbar')]) anims.push(el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: INTRO_D, easing: 'ease-out' }));
+    for (const el of [$('#main'), $('.tabbar')]) anims.push(el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: D, easing: 'ease-out' }));
     bgA.onfinish = finish;
   };
   // Anchor to the CSS timeline (first paint), not to navigation start.
@@ -1513,13 +1526,13 @@ function runIntro() {
     if (!quick) fontTimer = setTimeout(() => {
       const w = ov.querySelector('.intro-word');
       if (w && document.fonts && !document.fonts.check("700 34px 'Outfit'")) w.remove();
-    }, Math.max(0, 1450 - elapsed()));
+    }, Math.max(0, 2030 - elapsed()));
   };
   if (sunAnim) sunAnim.ready.then(schedule, schedule); else schedule();
 }
 
 function refreshIfNewDay() {
-  if (state.renderedDay === todayKey() || isBusy()) return;
+  if ((state.renderedDay === todayKey() && state.renderedGreeting === greeting()) || isBusy()) return;
   render(false); updateBadge();
 }
 function scheduleMidnight() { // re-render at the next local midnight while the app stays open
@@ -1534,6 +1547,7 @@ async function init() {
   const saved = await DB.getMeta('settings');
   if (saved) Object.assign(state.settings, saved);
   else { state.settings.hemisphere = guessHemisphere(); await saveSettings(); }
+  state.settings.name = cleanName(state.settings.name);
   if (!['daily', 'plant'].includes(state.settings.calendarMode)) state.settings.calendarMode = 'daily';
   for (const k of Object.keys(state.meta)) state.meta[k] = (await DB.getMeta(k)) ?? null;
   if (!state.meta.firstUse) { state.meta.firstUse = todayKey(); await DB.setMeta('firstUse', state.meta.firstUse); }

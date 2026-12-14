@@ -15,6 +15,7 @@ SHAPES = {
     'trail': dict(a=[-34, 0, 34], l=[26, 32, 26], w=9, trail=True),
 }
 LEAF_A, LEAF_B, STEM = '#3f9a5c', '#2c7a47', '#2c7a47'
+K = 1.4  # timeline scale; keep in step with styles.css (.intro) and INTRO_MORPH_AT in app.js
 
 
 def leaves(shape, start_ms):
@@ -23,7 +24,7 @@ def leaves(shape, start_ms):
     mid = (len(s['a']) - 1) / 2
     for i, (ang, ln) in enumerate(zip(s['a'], s['l'])):
         col = LEAF_B if i % 2 else LEAF_A
-        delay = start_ms + int(abs(i - mid) * 60)
+        delay = round((start_ms + abs(i - mid) * 60) * K)
         out.append(f'<g transform="rotate({ang} 50 68)"><g class="il" style="--d:{delay}ms">'
                    f'<ellipse cx="50" cy="{68 - ln / 2:g}" rx="{s["w"]}" ry="{ln / 2:g}" fill="{col}"/>'
                    f'<line x1="50" y1="66" x2="50" y2="{70 - ln + 4:g}" stroke="#fff" stroke-opacity=".22" stroke-width="1"/></g></g>')
@@ -32,7 +33,7 @@ def leaves(shape, start_ms):
                 '<path d="M70 70 C80 78 86 92 84 110" stroke="%s" stroke-width="2.2" fill="none"/>' % STEM]
         for x, y in [(21, 82), (16, 96), (17, 108)]:
             bits.append(f'<ellipse cx="{x}" cy="{y}" rx="4.5" ry="3.4" fill="{LEAF_A}"/><ellipse cx="{100 - x}" cy="{y}" rx="4.5" ry="3.4" fill="{LEAF_B}"/>')
-        out.append(f'<g class="itr" style="--d:{start_ms + 140}ms">' + ''.join(bits) + '</g>')
+        out.append(f'<g class="itr" style="--d:{round((start_ms + 140) * K)}ms">' + ''.join(bits) + '</g>')
     return ''.join(out)
 
 
@@ -81,7 +82,7 @@ def block():
       var d = new Date(), k = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
       if (localStorage.getItem('introLastFull') === k) i.classList.add('quick'); else localStorage.setItem('introLastFull', k);
     }} catch (e) {{}}
-    setTimeout(function () {{ var x = document.getElementById('intro'); if (x) x.remove(); }}, 4000); // safety net
+    setTimeout(function () {{ var x = document.getElementById('intro'); if (x) x.remove(); }}, 5000); // safety net
   }})();</script>
   <!-- intro:end -->'''
 
