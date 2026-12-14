@@ -358,3 +358,35 @@ dialog::backdrop { background: rgba(10, 20, 14, .55); }
 .dialog-body { color: var(--muted); }
 .dialog-form .label { margin-top: 12px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+
+/* ---------- v1.1: snooze, water all, feed, notices, calendar choice, suggestions ---------- */
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.section-head h2 { margin: 0; }
+.btn.water.small { font-size: 1rem; min-height: 44px; padding: 8px 14px; }
+.row { flex-wrap: wrap; row-gap: 0; }
+.row-extra { flex-basis: 100%; padding-left: 68px; margin-top: -6px; }
+.row-extra .link-btn { font-size: .9375rem; padding: 6px 4px; }
+.btn.feed { background: var(--terra); color: #fff; font-size: 1.1875rem; min-height: 48px; padding: 8px 18px 8px 14px; flex: none; }
+@media (prefers-color-scheme: dark) { .btn.feed { background: #c8643b; } }
+.feed-text { color: var(--terra-ink); font-weight: 700; }
+.notice {
+  margin-top: 16px; padding: 12px 14px; border-radius: var(--radius);
+  background: #fdf0e9; border: 1.5px solid #f0c2a8; color: #5a2a14;
+  display: flex; flex-direction: column; gap: 10px; align-items: flex-start;
+}
+.notice p { margin: 0; }
+@media (prefers-color-scheme: dark) { .notice { background: #2d1c14; border-color: #6b3a22; color: #ffd9c4; } }
+.steps { text-align: left; margin: 4px 0 8px; padding-left: 24px; display: grid; gap: 6px; max-width: 340px; }
+.empty .btn.secondary { margin-top: 4px; }
+.action-links { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -2px 0 2px; }
+.action-links .link-btn:only-child { margin-left: auto; }
+.suggest { margin-top: 14px; padding: 12px 14px; border-radius: var(--radius); background: var(--green-soft); }
+.suggest p { margin: 0 0 10px; }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.choices { display: grid; gap: 8px; }
+.choice { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); cursor: pointer; min-height: 48px; }
+.choice input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: var(--green); }
+@media (prefers-color-scheme: dark) { .choice input { accent-color: #2c7a4b; } }
+.choice:has(input:checked) { border-color: var(--green-ink); background: var(--green-soft); }
+dialog .seg { margin-top: 12px; }
+dialog select.input, dialog input.input { margin-bottom: 4px; }

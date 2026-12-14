@@ -48,22 +48,53 @@ plant = { id, name, speciesKey|null, room, light: "low"|"medium"|"bright indirec
           waterEveryDays, feedEveryDays|null, potSize: ""|"Small"|"Medium"|"Large", acquiredDate,
           notes, photo (JPEG dataURL ≤600px q0.7), thumb (160px square), sample (bool, example plants),
           log: [{ type: "water"|"feed"|"repot"|"mist"|"note", date: "YYYY-MM-DD", text? }],
-          growth: [{ id, date, photo }]  // max 30 per plant }
-meta.settings = { winterMode: "auto"|"on"|"off", hemisphere: "north"|"south", reminderTime: "09:00" }
-meta.persistAsked = true   // navigator.storage.persist() requested once
-localStorage "ws-install-dismissed" = install banner dismissed
+          growth: [{ id, date, photo }],      // max 30 per plant
+          snoozeUntil: "YYYY-MM-DD"|null,      // "Still damp": not due until this date; watering clears it
+          suggestDismissedUntil: "YYYY-MM-DD"|null }  // "Keep" on a smart-schedule suggestion (60 days)
+meta.settings = { winterMode: "auto"|"on"|"off", hemisphere: "north"|"south", reminderTime: "09:00",
+                  calendarMode: "daily"|"plant" }
+meta.persistAsked = true            // navigator.storage.persist() requested once
+meta.firstUse = "YYYY-MM-DD"        // set on first launch (backup nudge timing)
+meta.lastBackup = "YYYY-MM-DD"|null // set on every backup export
+meta.backupNudgeUntil = date|null   // backup card dismissed (14 days)
+meta.lastIcsExport = { date, mode, signature }|null   // see Calendar below
+localStorage "ws-install-dismissed" = Android/desktop install banner dismissed
 ```
-`normalizePlant()` sanitises every plant on load and on backup import. Backup JSON =
-`{ app: "windowsill", version, exportedAt, settings, plants }`.
+`normalizePlant()` sanitizes every plant (incl. snoozeUntil/suggestDismissedUntil) on load and on backup
+import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plants }` (plants include all fields).
 
 ## Care logic
-- Next water = last `water` log date (or acquiredDate) + interval.
-- Interval × 1.3 (rounded) when winter adjustment is active: on / off / auto (Nov–Feb north, May–Aug south).
-  Hemisphere is guessed from the timezone on first launch.
-- Moisture gauge = 1 − daysSinceWater / interval, clamped 0..1.
+- Next water = last `water` log date (or acquiredDate) + interval. Due date = later of next water and
+  `snoozeUntil` (`dueDate()`); while snoozed the plant isn't due and shows "Checking again Tue".
+- Interval × 1.3 (rounded) when winter adjustment is active (`isWinterOn(date)`): on / off / auto (Nov–Feb north,
+  May–Aug south). Hemisphere is guessed from the timezone on first launch.
+- Moisture gauge = 1 − daysSinceWater / interval, clamped 0..1. Visible text shows no percentage; the pot's
+  aria-label says "estimated".
+- Logging: `logAction(p, type, text?, date?)` — every log has Undo in the toast. "Different day?" backdates
+  (max today). "Water all (N)" appears with 2+ due plants; one Undo reverts all. Watering clears snoozeUntil.
+- Feeding (Today "Feed" section): only in the growing season (Mar–Sep north, Sep–Mar south). Next feed = last
+  feed (or acquiredDate) + feedEveryDays, but never earlier than this season's start (no "90 days late" in spring).
+- Smart schedule (`scheduleSuggestion()`): 4+ waterings; gaps > 3× interval are ignored (away); gaps that started
+  in winter pace are divided by 1.3 before comparing to the base interval. If the last 3 gaps all differ from
+  the base by 2+ days in the same direction, suggest the median of the last 8 gaps. "Keep" hides it for 60 days.
 - App badge (`navigator.setAppBadge`) = number of plants due or overdue; updated on open, water, edits.
-- Calendar export: one all-day VEVENT per plant, `RRULE:FREQ=DAILY;INTERVAL=<interval>`, VALARM at reminder
-  time, stable `UID:windowsill-<plantId>@windowsill.app` + increasing SEQUENCE so re-import updates.
+- Backup nudge card on Today: plants exist and lastBackup is 30+ days old, or never and firstUse is 14+ days ago.
+
+## Calendar (.ics)
+- Default `calendarMode: "daily"`: ONE timed event "Check Windowsill" at the reminder time (floating local time),
+  `RRULE:FREQ=DAILY`, VALARM `TRIGGER:PT0M`, `UID:windowsill-daily@windowsill.app`.
+- Option `"plant"`: one all-day VEVENT per plant, `RRULE:FREQ=DAILY;INTERVAL=<interval>`, VALARM at reminder time,
+  `UID:windowsill-<plantId>@windowsill.app`. Doesn't adjust when watering early/late.
+- Always increasing SEQUENCE + stable UIDs so re-import updates instead of duplicating.
+- `meta.lastIcsExport.signature` = sorted `id:interval` list + reminder time (`icsSignature()`); in per-plant mode
+  Settings shows "Your schedule changed. Export again…" when it no longer matches.
+
+## iPhone specifics
+- Safari and the Home Screen app have SEPARATE storage; Safari can wipe data after ~7 days unused.
+  `safariMode()` = isIOS && !standalone: empty state leads with install steps; with plants, Today shows a
+  persistent (non-dismissible) notice with an Export backup button.
+- Files (backup, .ics): `saveFile()` uses the share sheet (`navigator.canShare({files})` → `navigator.share`) on
+  phones, falling back to `<a download>`; AbortError (user cancelled) is silent. Desktop always downloads.
 - Care library intervals are deliberately conservative; pet safety follows the ASPCA lists (ZZ plant and
   string of pearls aren't listed there by name, so they're marked toxic with a note). The app tells users
   intervals are starting points: check the soil.
@@ -74,6 +105,9 @@ localStorage "ws-install-dismissed" = install banner dismissed
 ## Test (one pass, Playwright, iPhone 13 emulation)
 Serve the folder (`python -m http.server 8765`), then load at 390×844, add a plant, water it, screenshot
 Today + Plant detail in light and dark, and check `scrollWidth <= clientWidth` at 360/390/430 for every route.
+iPhone emulation is not standalone, so it exercises Safari mode. Top-level `state`, `byId`, `render`, `todayKey`,
+`addDays` are reachable from `page.evaluate` for seeding test data (e.g. watering history, hemisphere).
+- Copy is US English (fertilizer, color, gray, centimeters, drafts, fall) with metric + inch equivalents.
 
 ## Deploy / update
 1. Edit files. Bump `CACHE_VERSION` in `sw.js` (e.g. `windowsill-v2`), and `APP_VERSION` in app.js if user-visible.

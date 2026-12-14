@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -108,10 +108,11 @@ const DB = {
 /* ---------------- State ---------------- */
 const state = {
   plants: [],
-  settings: { winterMode: 'auto', hemisphere: 'north', reminderTime: '09:00' },
+  settings: { winterMode: 'auto', hemisphere: 'north', reminderTime: '09:00', calendarMode: 'daily' },
+  meta: { lastBackup: null, firstUse: null, backupNudgeUntil: null, lastIcsExport: null },
   filter: { room: null, q: '' },
   doctor: { symptom: null, plantId: '' },
-  animate: null,          // { id, from } — refill the soil gauge after watering
+  animate: null,          // Map plantId -> moisture before watering (refills the soil gauge)
   installPrompt: null,
   draft: null             // add/edit form working copy
 };
@@ -120,22 +121,59 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 function hash(s) { let x = 0; for (const c of s) x = (x * 31 + c.charCodeAt(0)) | 0; return Math.abs(x); }
 
 /* ---------------- Care maths ---------------- */
-function winterActive() {
+function isWinterOn(key) { // is winter pace active on this date?
   const s = state.settings;
   if (s.winterMode === 'on') return true;
   if (s.winterMode === 'off') return false;
-  const m = new Date().getMonth() + 1;
+  const m = parseKey(key).getMonth() + 1;
   return s.hemisphere === 'south' ? (m >= 5 && m <= 8) : (m >= 11 || m <= 2);
 }
+const winterActive = () => isWinterOn(todayKey());
+function growingSeason() { const m = new Date().getMonth() + 1; return state.settings.hemisphere === 'south' ? (m >= 9 || m <= 3) : (m >= 3 && m <= 9); }
 function interval(p) { const n = Math.max(1, Math.round(Number(p.waterEveryDays) || 7)); return winterActive() ? Math.round(n * 1.3) : n; }
 function lastOf(p, type) { let best = null; for (const e of p.log) if (e.type === type && (!best || e.date > best)) best = e.date; return best; }
 function nextWater(p) { return addDays(lastOf(p, 'water') || p.acquiredDate || todayKey(), interval(p)); }
-function daysUntil(p) { return diffDays(todayKey(), nextWater(p)); }
+/* "Still damp" snooze pushes the due date to snoozeUntil; watering clears it. */
+function dueDate(p) { const n = nextWater(p); return p.snoozeUntil && p.snoozeUntil > n ? p.snoozeUntil : n; }
+const isSnoozed = p => !!p.snoozeUntil && p.snoozeUntil > todayKey() && dueDate(p) === p.snoozeUntil;
+function daysUntil(p) { return diffDays(todayKey(), dueDate(p)); }
+function seasonStart() { // first day of the current growing season (Mar 1 north, Sep 1 south)
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1;
+  return state.settings.hemisphere === 'south' ? toKey(new Date(m >= 9 ? y : y - 1, 8, 1)) : toKey(new Date(y, 2, 1));
+}
+function nextFeed(p) {
+  if (!p.feedEveryDays) return null;
+  const n = addDays(lastOf(p, 'feed') || p.acquiredDate || todayKey(), p.feedEveryDays);
+  const s = seasonStart(); // don't count lateness from before this season started
+  return growingSeason() && n < s ? s : n;
+}
+function feedDays(p) { const n = nextFeed(p); return n ? diffDays(todayKey(), n) : null; }
 function moisture(p) {
   const last = lastOf(p, 'water'); if (!last) return 0;
   return Math.max(0, Math.min(1, 1 - diffDays(last, todayKey()) / interval(p)));
 }
-function dueText(d) {
+/* Smart schedule: suggest a new base interval from the real watering rhythm, or null. */
+function scheduleSuggestion(p) {
+  const t = todayKey();
+  if (p.suggestDismissedUntil && p.suggestDismissedUntil > t) return null;
+  const dates = [...new Set(p.log.filter(e => e.type === 'water').map(e => e.date))].sort();
+  if (dates.length < 4) return null;
+  const base = Math.max(1, Math.round(Number(p.waterEveryDays) || 7));
+  const gaps = [];
+  for (let i = 1; i < dates.length; i++) {
+    const g = diffDays(dates[i - 1], dates[i]), w = isWinterOn(dates[i - 1]);
+    if (g > 3 * (w ? Math.round(base * 1.3) : base)) continue; // they were away
+    gaps.push(w ? g / 1.3 : g);                                  // compare against the base (non-winter) interval
+  }
+  if (gaps.length < 3) return null;
+  const recent = gaps.slice(-3), dir = Math.sign(recent[0] - base);
+  if (!recent.every(g => Math.abs(g - base) >= 2 && Math.sign(g - base) === dir)) return null;
+  const s = gaps.slice(-8).sort((a, b) => a - b), mid = s.length >> 1;
+  const sug = Math.max(1, Math.min(90, Math.round(s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2)));
+  return Math.abs(sug - base) >= 2 ? sug : null;
+}
+function dueText(d, p) {
+  if (p && isSnoozed(p)) return `Checking again ${fmt(p.snoozeUntil, { weekday: 'short' })}`;
   if (d < -1) return `${-d} days late`;
   if (d === -1) return '1 day late';
   if (d === 0) return 'Water today';
@@ -192,7 +230,7 @@ function potMarkup(p, { badge = false, animateFrom = null } = {}) {
     ${trail}${badgeSvg}</svg>`;
 }
 function potEl(p, opts = {}) {
-  const anim = state.animate && state.animate.id === p.id ? state.animate.from : null;
+  const anim = state.animate && state.animate.has(p.id) ? state.animate.get(p.id) : null;
   return trustedSVG(potMarkup(p, { ...opts, animateFrom: anim }), 'potwrap');
 }
 function thumbEl(p, cls = 'thumb') {
@@ -223,18 +261,21 @@ let toastTimer = null;
 function toast(msg, action) {
   const t = $('#toast');
   clearTimeout(toastTimer);
-  t.replaceChildren(h('span', { class: 'toast-msg', text: msg }),
-    action ? h('button', { class: 'toast-btn', type: 'button', onclick: () => { hideToast(); action.fn(); } }, action.label) : null);
+  const kids = [h('span', { class: 'toast-msg', text: msg })]; // never pass null to replaceChildren (it renders "null")
+  if (action) kids.push(h('button', { class: 'toast-btn', type: 'button', onclick: () => { hideToast(); action.fn(); } }, action.label));
+  t.replaceChildren(...kids);
   t.hidden = false;
   toastTimer = setTimeout(hideToast, action ? 5000 : 3200);
 }
 function hideToast() { clearTimeout(toastTimer); const t = $('#toast'); t.hidden = true; t.replaceChildren(); }
 
-/* opts: { title, body, confirmLabel, danger, typeToConfirm, textarea:{label,value} } -> Promise<true|false|string|null> */
+/* opts: { title, body, confirmLabel, danger, typeToConfirm, textarea:{label,value},
+ *         content:[nodes], collect:() => value | {error, el} } -> Promise<true|false|string|value|null> */
 function ask(opts) {
   return new Promise(resolve => {
     const d = $('#dialog');
     let done = false, field = null;
+    const cancelValue = opts.textarea || opts.collect ? null : false;
     const err = h('p', { class: 'field-error', id: 'dlg-err', hidden: true });
     const finish = v => { if (done) return; done = true; if (d.open) d.close(); resolve(v); };
     if (opts.typeToConfirm) field = h('input', { id: 'dlg-input', class: 'input', autocomplete: 'off', autocapitalize: 'characters', 'aria-describedby': 'dlg-err' });
@@ -245,38 +286,84 @@ function ask(opts) {
         err.textContent = `Type ${opts.typeToConfirm} to confirm.`; err.hidden = false; field.setAttribute('aria-invalid', 'true'); field.focus(); return;
       }
       if (opts.textarea) { const v = field.value.trim(); if (!v) { err.textContent = 'Write something first, or tap Cancel.'; err.hidden = false; field.focus(); return; } finish(v); return; }
+      if (opts.collect) {
+        const v = opts.collect();
+        if (v && typeof v === 'object' && 'error' in v) { err.textContent = v.error; err.hidden = false; if (v.el) { v.el.setAttribute('aria-invalid', 'true'); v.el.focus(); } return; }
+        finish(v); return;
+      }
       finish(true);
     } },
       h('h2', { id: 'dialog-title', class: 'dialog-title', text: opts.title }),
       opts.body ? (Array.isArray(opts.body) ? opts.body.map(b => h('p', { class: 'dialog-body', text: b })) : h('p', { class: 'dialog-body', text: opts.body })) : null,
+      opts.content || null,
       field ? h('label', { class: 'label', for: 'dlg-input', text: opts.typeToConfirm ? `Type ${opts.typeToConfirm} to confirm` : opts.textarea.label }) : null,
       field, err,
       h('div', { class: 'dialog-actions' },
-        h('button', { type: 'button', class: 'btn ghost', onclick: () => finish(opts.textarea ? null : false) }, opts.cancelLabel || 'Cancel'),
+        h('button', { type: 'button', class: 'btn ghost', onclick: () => finish(cancelValue) }, opts.cancelLabel || 'Cancel'),
         h('button', { type: 'submit', class: 'btn ' + (opts.danger ? 'danger' : 'primary') }, opts.confirmLabel || 'OK')));
     d.replaceChildren(form);
-    d.onclose = () => finish(opts.textarea ? null : false);
-    d.oncancel = () => finish(opts.textarea ? null : false);
+    d.onclose = () => finish(cancelValue);
+    d.oncancel = () => finish(cancelValue);
     if (d.showModal) d.showModal(); else d.setAttribute('open', '');
-    (field || form.querySelector('.btn.ghost')).focus();
+    (field || form.querySelector('input:checked, input, select') || form.querySelector('.btn.ghost')).focus();
   });
 }
 
 /* ---------------- Actions ---------------- */
-async function logAction(p, type, text) {
-  const before = moisture(p);
-  const entry = { type, date: todayKey() };
+async function logAction(p, type, text, date) {
+  const before = moisture(p), prevSnooze = p.snoozeUntil;
+  const entry = { type, date: date || todayKey() };
   if (text) entry.text = text;
   p.log.push(entry);
+  if (type === 'water') p.snoozeUntil = null;
   await savePlant(p);
-  if (type === 'water') state.animate = { id: p.id, from: before };
+  if (type === 'water') state.animate = new Map([[p.id, before]]);
   render(false);
   updateBadge();
-  const msg = type === 'note' ? `Note added to ${p.name}` : `${LOG_LABEL[type]} ${p.name}`;
+  const when = entry.date === todayKey() ? '' : ` on ${fmt(entry.date)}`;
+  const msg = type === 'note' ? `Note added to ${p.name}${when}` : `${LOG_LABEL[type]} ${p.name}${when}`;
   toast(msg, { label: 'Undo', fn: async () => {
     const i = p.log.indexOf(entry); if (i >= 0) p.log.splice(i, 1);
+    if (type === 'water') p.snoozeUntil = prevSnooze;
     await savePlant(p); render(false); updateBadge(); toast('Undone');
   } });
+}
+async function waterAll(plants) {
+  const t = todayKey(), anim = new Map(), undo = [];
+  for (const p of plants) {
+    anim.set(p.id, moisture(p));
+    const entry = { type: 'water', date: t };
+    undo.push({ p, entry, snooze: p.snoozeUntil });
+    p.log.push(entry); p.snoozeUntil = null;
+    await savePlant(p);
+  }
+  state.animate = anim; render(false); updateBadge();
+  toast(`Watered ${plural(plants.length, 'plant')}`, { label: 'Undo', fn: async () => {
+    for (const u of undo) { const i = u.p.log.indexOf(u.entry); if (i >= 0) u.p.log.splice(i, 1); u.p.snoozeUntil = u.snooze; await savePlant(u.p); }
+    render(false); updateBadge(); toast('Undone');
+  } });
+}
+async function snooze(p) {
+  const group = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Check again in' },
+    [1, 2, 3].map(n => h('label', { class: 'seg-opt' }, h('input', { type: 'radio', name: 'snooze', value: n, checked: n === 2 }), h('span', { text: n === 1 ? '1 day' : `${n} days` }))));
+  const n = await ask({ title: 'Still damp?', body: 'Good call to wait. When should Windowsill check again?', content: [group],
+    collect: () => Number(group.querySelector('input:checked').value), confirmLabel: 'Check again later' });
+  if (!n) return;
+  const prev = p.snoozeUntil;
+  p.snoozeUntil = addDays(todayKey(), n); await savePlant(p); render(false); updateBadge();
+  toast(`Checking ${p.name} again ${fmt(p.snoozeUntil, { weekday: 'long' })}`, { label: 'Undo', fn: async () => {
+    p.snoozeUntil = prev; await savePlant(p); render(false); updateBadge(); toast('Undone');
+  } });
+}
+async function backdate(p) {
+  const t = todayKey();
+  const typeS = h('select', { id: 'bd-type', class: 'input' }, ['water', 'feed', 'mist', 'repot'].map(x => h('option', { value: x }, LOG_LABEL[x])));
+  const dateI = h('input', { id: 'bd-date', class: 'input', type: 'date', max: t, value: addDays(t, -1) });
+  const res = await ask({ title: `Log care for ${p.name}`, body: 'For when you forgot to tap the button on the day.',
+    content: [h('label', { class: 'label', for: 'bd-type', text: 'What did you do?' }), typeS, h('label', { class: 'label', for: 'bd-date', text: 'When?' }), dateI],
+    collect: () => (!isKey(dateI.value) || dateI.value > t) ? { error: 'Pick a date that is today or earlier.', el: dateI } : { type: typeS.value, date: dateI.value },
+    confirmLabel: 'Log it' });
+  if (res) logAction(p, res.type, null, res.date);
 }
 async function addNote(p) {
   const text = await ask({ title: `Note for ${p.name}`, textarea: { label: 'What happened?' }, confirmLabel: 'Save note' });
@@ -340,13 +427,14 @@ const ua = navigator.userAgent;
 const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isAndroid = /android/i.test(ua);
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+/* On iPhone, Safari and the Home Screen app have SEPARATE storage, and Safari may wipe it after ~7 days unused. */
+const safariMode = () => isIOS && !isStandalone();
 function installBanner() {
-  if (isStandalone() || localStorage.getItem('ws-install-dismissed')) return null;
-  if (!isIOS && !isAndroid && !state.installPrompt) return null;
+  if (isStandalone() || safariMode() || localStorage.getItem('ws-install-dismissed')) return null;
+  if (!isAndroid && !state.installPrompt) return null;
   const dismiss = () => { localStorage.setItem('ws-install-dismissed', '1'); render(false); };
   let body;
-  if (isIOS) body = h('p', null, 'Put Windowsill on your home screen: tap the Share button ', icon('share', 'ico inline'), ' then ', h('strong', null, 'Add to Home Screen'), '.');
-  else if (state.installPrompt) body = h('div', { class: 'banner-row' }, h('p', null, 'Install Windowsill so it opens like a normal app.'),
+  if (state.installPrompt) body = h('div', { class: 'banner-row' }, h('p', null, 'Install Windowsill so it opens like a normal app.'),
     h('button', { class: 'btn primary small', type: 'button', onclick: async () => {
       const e = state.installPrompt; state.installPrompt = null; e.prompt();
       try { await e.userChoice; } catch (x) {} render(false);
@@ -355,12 +443,39 @@ function installBanner() {
   return h('aside', { class: 'install-banner', 'aria-label': 'Install the app' }, body,
     h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Dismiss install tip', onclick: dismiss }, icon('close')));
 }
+function iosInstallSteps() {
+  return h('ol', { class: 'steps' },
+    h('li', null, 'Tap the Share button ', icon('share', 'ico inline'), ' at the bottom of Safari.'),
+    h('li', null, 'Scroll down and tap ', h('strong', null, 'Add to Home Screen'), '.'),
+    h('li', null, 'Open Windowsill from your Home Screen and add your plants there.'));
+}
+function safariNotice() { // persistent on purpose: plants in Safari are at risk
+  return h('aside', { class: 'notice', 'aria-label': 'Using Windowsill in Safari' },
+    h('p', { text: "You're using Windowsill in Safari. Install it, then use Settings → Backup to move your plants over." }),
+    h('button', { class: 'btn secondary small', type: 'button', onclick: exportJSON }, icon('download'), 'Export backup'));
+}
+function backupNudge() {
+  if (!state.plants.length || safariMode()) return null;
+  const t = todayKey(), m = state.meta;
+  if (m.backupNudgeUntil && m.backupNudgeUntil > t) return null;
+  const show = m.lastBackup ? diffDays(m.lastBackup, t) >= 30 : !!(m.firstUse && diffDays(m.firstUse, t) >= 14);
+  if (!show) return null;
+  return h('aside', { class: 'install-banner', 'aria-label': 'Backup reminder' },
+    h('div', { class: 'banner-row' },
+      h('p', { text: m.lastBackup ? `Last backup: ${fmt(m.lastBackup, { month: 'short', day: 'numeric', year: 'numeric' })}. Save a fresh one in case you change phones.` : 'Last backup: never. Save one in case you change phones.' }),
+      h('button', { class: 'btn primary small', type: 'button', onclick: exportJSON }, 'Export backup')),
+    h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Hide backup reminder for 2 weeks', onclick: async () => {
+      m.backupNudgeUntil = addDays(t, 14); await DB.setMeta('backupNudgeUntil', m.backupNudgeUntil); render(false);
+    } }, icon('close')));
+}
 
 /* ---------------- Views: Today ---------------- */
 function viewToday() {
   const wrap = h('div', { class: 'view today' });
   if (!state.plants.length) {
-    wrap.append(h('header', { class: 'page-head' }, h('h1', { text: 'Today' })), installBanner() || '', emptyState());
+    wrap.append(h('header', { class: 'page-head' }, h('h1', { text: 'Today' })));
+    const banner = installBanner(); if (banner) wrap.append(h('div', { class: 'pad' }, banner));
+    wrap.append(emptyState());
     return wrap;
   }
   const t = todayKey();
@@ -375,20 +490,32 @@ function viewToday() {
       h('p', { class: 'sill-sum', text: due.length ? `${plural(due.length, 'plant')} ${due.length === 1 ? 'needs' : 'need'} water` : 'Everyone has had a drink' })),
     h('div', { class: 'shelf' }, h('div', { class: 'shelf-track' },
       shelfOrder.map(({ p, d }) => h('a', { class: 'shelf-pot' + (d < 0 ? ' late' : ''), href: `#/plant/${encodeURIComponent(p.id)}`,
-        'aria-label': `${p.name}. ${dueText(d)}. Soil moisture ${Math.round(moisture(p) * 100)} percent.` },
-        potEl(p, { badge: d <= 0 }), h('span', { class: 'shelf-name', text: p.name }))))),
+        'aria-label': `${p.name}. ${dueText(d, p)}. Soil moisture estimated ${Math.round(moisture(p) * 100)} percent.` },
+        potEl(p, { badge: d <= 0 }), h('span', { class: 'shelf-name', text: p.sample ? p.name.replace(/^Example:\s*/, '') : p.name }))))),
     h('div', { class: 'ledge', 'aria-hidden': 'true' }));
   wrap.append(band);
-  const banner = installBanner(); if (banner) wrap.append(h('div', { class: 'pad' }, banner));
+  const banner = safariMode() ? safariNotice() : (installBanner() || backupNudge());
+  if (banner) wrap.append(h('div', { class: 'pad' }, banner));
 
-  const needs = h('section', { class: 'section', 'aria-labelledby': 'h-needs' }, h('h2', { id: 'h-needs', text: 'Needs water' }));
+  const needs = h('section', { class: 'section', 'aria-labelledby': 'h-needs' },
+    h('div', { class: 'section-head' }, h('h2', { id: 'h-needs', text: 'Needs water' }),
+      due.length >= 2 ? h('button', { class: 'btn water small', type: 'button', onclick: () => waterAll(due.map(x => x.p)) }, `Water all (${due.length})`) : null));
   if (!due.length) needs.append(h('p', { class: 'muted calm', text: 'All caught up. Nothing needs water today.' }));
   else needs.append(h('ul', { class: 'rows' }, due.map(({ p, d }) => h('li', { class: 'row' },
     h('a', { class: 'row-link', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p),
       h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }),
         h('span', { class: 'row-sub' }, p.room ? h('span', { text: p.room }) : null, h('span', { class: d < 0 ? 'late-text' : 'due-text', text: d < 0 ? dueText(d) : 'Due today' })))),
-    h('button', { class: 'btn water', type: 'button', 'aria-label': `Water ${p.name}`, onclick: () => logAction(p, 'water') }, icon('water'), 'Water')))));
+    h('button', { class: 'btn water', type: 'button', 'aria-label': `Water ${p.name}`, onclick: () => logAction(p, 'water') }, icon('water'), 'Water'),
+    h('div', { class: 'row-extra' }, h('button', { class: 'link-btn', type: 'button', 'aria-label': `${p.name}: soil still damp, check again later`, onclick: () => snooze(p) }, 'Still damp'))))));
   wrap.append(needs);
+
+  const feeds = growingSeason() ? state.plants.map(p => ({ p, d: feedDays(p) })).filter(x => x.d !== null && x.d <= 0).sort((a, b) => a.d - b.d || a.p.name.localeCompare(b.p.name)) : [];
+  if (feeds.length) wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-feed' }, h('h2', { id: 'h-feed', text: 'Feed' }),
+    h('ul', { class: 'rows' }, feeds.map(({ p, d }) => h('li', { class: 'row' },
+      h('a', { class: 'row-link', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p),
+        h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }),
+          h('span', { class: 'row-sub' }, p.room ? h('span', { text: p.room }) : null, h('span', { class: d < 0 ? 'late-text' : 'feed-text', text: d < 0 ? (d === -1 ? '1 day late' : `${-d} days late`) : 'Due today' })))),
+      h('button', { class: 'btn feed', type: 'button', 'aria-label': `Feed ${p.name}`, onclick: () => logAction(p, 'feed') }, icon('feed'), 'Feed'))))));
 
   const coming = h('section', { class: 'section', 'aria-labelledby': 'h-coming' }, h('h2', { id: 'h-coming', text: 'Coming up' }));
   let any = false;
@@ -408,6 +535,14 @@ function viewToday() {
 
 function emptyState() {
   const demo = { id: 'empty-demo', speciesKey: 'monstera', log: [{ type: 'water', date: todayKey() }], waterEveryDays: 9 };
+  if (safariMode()) return h('div', { class: 'empty' },
+    h('div', { class: 'empty-art' }, trustedSVG(potMarkup(demo), 'potwrap big')),
+    h('h2', { text: 'First, put Windowsill on your Home Screen' }),
+    h('p', { class: 'muted', text: 'It then opens like a normal app and keeps your plants safe.' }),
+    iosInstallSteps(),
+    h('p', { class: 'muted small', text: "Plants added here in Safari won't appear in the installed app." }),
+    h('a', { class: 'btn secondary', href: '#/add' }, icon('plus'), 'Add your first plant'),
+    h('button', { class: 'link-btn', type: 'button', onclick: loadExamples }, 'Try with example plants'));
   return h('div', { class: 'empty' },
     h('div', { class: 'empty-art' }, trustedSVG(potMarkup(demo), 'potwrap big')),
     h('h2', { text: 'Your windowsill is empty' }),
@@ -452,7 +587,7 @@ function viewPlants() {
       return h('a', { class: 'card', role: 'listitem', href: `#/plant/${encodeURIComponent(p.id)}` },
         p.photo ? h('img', { class: 'card-img', src: p.thumb || p.photo, alt: '', loading: 'lazy' }) : h('span', { class: 'card-img card-pot' }, potEl(p, { badge: d <= 0 })),
         h('span', { class: 'card-body' }, h('span', { class: 'card-name', text: p.name }), p.room ? h('span', { class: 'card-room', text: p.room }) : null,
-          h('span', { class: 'card-due ' + (d < 0 ? 'late-text' : d === 0 ? 'due-text' : ''), text: dueText(d) }),
+          h('span', { class: 'card-due ' + (d < 0 ? 'late-text' : d === 0 ? 'due-text' : ''), text: dueText(d, p) }),
           p.sample ? h('span', { class: 'tag', text: 'Example' }) : null));
     }));
     if (!list.length) grid.append(h('p', { class: 'muted grid-empty', text: state.plants.length ? 'No plants match that search.' : 'Tap + to add your first plant.' }));
@@ -487,19 +622,37 @@ function viewPlant(r) {
     p.sample ? h('span', { class: 'tag', text: 'Example plant' }) : null,
     h('div', { class: 'next' + (d < 0 ? ' late' : d === 0 ? ' due' : '') },
       icon('water'),
-      h('div', null, h('strong', { text: d < 0 ? dueText(d) : d === 0 ? 'Water today' : `Next water: ${fmtLong(next)}` }),
-        h('span', { class: 'muted', text: `Every ${plural(interval(p), 'day')}${winterActive() ? ' (winter pace)' : ''} · soil about ${Math.round(moisture(p) * 100)}% moist` }))));
+      h('div', null, h('strong', { text: isSnoozed(p) ? `Checking again ${fmtLong(p.snoozeUntil)}` : d < 0 ? dueText(d) : d === 0 ? 'Water today' : `Next water: ${fmtLong(next)}` }),
+        h('span', { class: 'muted', text: `${isSnoozed(p) ? 'You said the soil was still damp. ' : ''}Every ${plural(interval(p), 'day')}${winterActive() ? ' (winter pace)' : ''}` }))));
   wrap.append(head);
 
   const act = (type, label, ic, cls = '') => h('button', { type: 'button', class: 'action ' + cls, onclick: () => type === 'note' ? addNote(p) : logAction(p, type) }, icon(ic), h('span', { text: label }));
   wrap.append(h('div', { class: 'actions pad', role: 'group', 'aria-label': 'Log care' },
-    act('water', 'Water', 'water', 'primary-action'), act('feed', 'Feed', 'feed'), act('mist', 'Mist', 'mist'), act('repot', 'Repot', 'repot'), act('note', 'Add note', 'note')));
+    act('water', 'Water', 'water', 'primary-action'),
+    h('div', { class: 'action-links' },
+      d <= 0 ? h('button', { type: 'button', class: 'btn secondary small', onclick: () => snooze(p) }, 'Still damp') : null,
+      h('button', { type: 'button', class: 'link-btn', onclick: () => backdate(p) }, 'Different day?')),
+    act('feed', 'Feed', 'feed'), act('mist', 'Mist', 'mist'), act('repot', 'Repot', 'repot'), act('note', 'Add note', 'note')));
+
+  const sug = scheduleSuggestion(p);
+  if (sug) wrap.append(h('div', { class: 'pad' }, h('aside', { class: 'suggest', 'aria-label': 'Schedule suggestion' },
+    h('p', { text: winterActive()
+      ? `You usually water ${p.name} about every ${Math.round(sug * 1.3)} days at winter pace (${sug} the rest of the year). Update the schedule?`
+      : `You usually water ${p.name} every ${sug} days. Update the schedule?` }),
+    h('div', { class: 'btn-row' },
+      h('button', { type: 'button', class: 'btn primary small', onclick: async () => {
+        p.waterEveryDays = sug; p.suggestDismissedUntil = null; await savePlant(p); render(false); updateBadge(); toast(`${p.name} now gets water every ${sug} days`);
+      } }, `Update to ${sug} days`),
+      h('button', { type: 'button', class: 'btn ghost small', onclick: async () => {
+        p.suggestDismissedUntil = addDays(todayKey(), 60); await savePlant(p); render(false);
+      } }, `Keep ${p.waterEveryDays}`)))));
 
   // Care card
   const care = h('section', { class: 'section', 'aria-labelledby': 'h-care' }, h('h2', { id: 'h-care', text: 'Care guide' }));
   const dl = h('dl', { class: 'care' });
   const row = (k, v) => dl.append(h('div', { class: 'care-row' }, h('dt', { text: k }), h('dd', null, v)));
   row('Your schedule', `Water every ${plural(Number(p.waterEveryDays), 'day')}${winterActive() ? ` (${interval(p)} in winter)` : ''}${p.feedEveryDays ? `, feed every ${p.feedEveryDays} days in spring and summer` : ''}`);
+  if (p.feedEveryDays) row('Next feed', growingSeason() ? (feedDays(p) <= 0 ? 'Due now' : fmtLong(nextFeed(p))) : 'Paused until the growing season');
   row('Light here', LIGHT_LABEL[p.light] || 'Not set');
   if (p.potSize) row('Pot', POT_SIZE_LABEL[p.potSize] || p.potSize);
   if (sp) {
@@ -698,7 +851,9 @@ function normalizePlant(x) {
     photo: img(x.photo), thumb: img(x.thumb),
     log: (Array.isArray(x.log) ? x.log : []).filter(e => e && LOG_LABEL[e.type] && isKey(e.date)).map(e => e.text ? { type: e.type, date: e.date, text: str(e.text, 500) } : { type: e.type, date: e.date }),
     growth: (Array.isArray(x.growth) ? x.growth : []).filter(g => g && isKey(g.date) && img(g.photo)).slice(-MAX_GROWTH_PHOTOS).map(g => ({ id: str(g.id, 80) || uid(), date: g.date, photo: g.photo })),
-    sample: !!x.sample
+    sample: !!x.sample,
+    snoozeUntil: isKey(x.snoozeUntil) ? x.snoozeUntil : null,
+    suggestDismissedUntil: isKey(x.suggestDismissedUntil) ? x.suggestDismissedUntil : null
   };
 }
 
@@ -767,15 +922,22 @@ function viewSettings() {
     h('p', { class: 'status', text: winterActive() ? 'Winter pace is on right now.' : 'Normal pace right now.' })));
 
   const timeI = h('input', { id: 's-time', type: 'time', class: 'input', value: s.reminderTime, onchange: async e => { if (/^\d{2}:\d{2}$/.test(e.target.value)) { s.reminderTime = e.target.value; await saveSettings(); } } });
+  const lastIcs = state.meta.lastIcsExport;
+  const icsStale = s.calendarMode === 'plant' && lastIcs && lastIcs.mode === 'plant' && lastIcs.signature !== icsSignature();
   wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-rem' }, h('h2', { id: 'h-rem', text: 'Reminders' }),
+    h('fieldset', { class: 'seg-field' }, h('legend', { class: 'label', text: 'Calendar reminders' }),
+      h('div', { class: 'choices' }, [['daily', 'One daily reminder: “Check Windowsill” (recommended)'], ['plant', "One reminder per plant (won't adjust if you water early or late)"]].map(([v, label]) =>
+        h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'calmode', value: v, checked: s.calendarMode === v, onchange: async () => { s.calendarMode = v; await saveSettings(); render(false); } }), h('span', { text: label }))))),
     h('div', { class: 'field' }, h('label', { class: 'label', for: 's-time', text: 'Reminder time' }), timeI),
-    h('button', { type: 'button', class: 'btn primary wide', disabled: !state.plants.length, onclick: exportICS }, icon('calendar'), 'Add watering reminders to my calendar'),
-    h('p', { class: 'help', text: 'Exporting again replaces the old reminders instead of adding duplicates.' }),
-    isIOS && isStandalone() ? h('p', { class: 'help', text: 'On iPhone, if nothing happens, open Windowsill in Safari and try again.' }) : null));
+    icsStale ? h('p', { class: 'notice', role: 'status', text: 'Your schedule changed. Export again to update your calendar.' }) : null,
+    h('button', { type: 'button', class: 'btn primary wide', disabled: s.calendarMode === 'plant' && !state.plants.length, onclick: exportICS }, icon('calendar'), 'Add watering reminders to my calendar'),
+    h('p', { class: 'help', text: 'Exporting again replaces the old reminders instead of adding duplicates. If you switch reminder types, delete the old ones in your calendar app.' }),
+    lastIcs ? h('p', { class: 'help', text: `Last exported ${fmt(lastIcs.date, { month: 'short', day: 'numeric', year: 'numeric' })}.` }) : null));
 
   const importI = h('input', { type: 'file', accept: 'application/json,.json', id: 's-import', class: 'sr-only', onchange: importJSON });
   wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-backup' }, h('h2', { id: 'h-backup', text: 'Backup' }),
     h('p', { class: 'help', text: 'Everything lives only on this phone. Save a backup file now and then, in case you lose or change phones.' }),
+    h('p', { class: 'help', text: `Last backup: ${state.meta.lastBackup ? fmt(state.meta.lastBackup, { month: 'short', day: 'numeric', year: 'numeric' }) : 'never'}.` }),
     h('div', { class: 'btn-col' },
       h('button', { type: 'button', class: 'btn secondary wide', onclick: exportJSON }, icon('download'), 'Export backup'),
       importI, h('label', { for: 's-import', class: 'btn secondary wide' }, icon('upload'), 'Import backup'))));
@@ -807,14 +969,26 @@ function viewSettings() {
 /* ---------------- Calendar (.ics) ---------------- */
 function icsEscape(s) { return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
 function icsFold(line) { const out = []; let s = line; while (s.length > 60) { out.push(s.slice(0, 60)); s = ' ' + s.slice(60); } out.push(s); return out.join('\r\n'); }
-function exportICS() {
+/* What a per-plant export depends on: which plants, their current intervals (incl. winter pace), the time. */
+function icsSignature() {
+  return [...state.plants].sort((a, b) => a.id.localeCompare(b.id)).map(p => `${p.id}:${interval(p)}`).join('|') + '@' + state.settings.reminderTime;
+}
+async function exportICS() {
   const now = new Date();
   const stamp = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}T${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z`;
   const [hh, mm] = state.settings.reminderTime.split(':').map(Number);
   const seq = Math.floor((Date.now() - Date.UTC(2026, 0, 1)) / 60000);
   const t = todayKey();
+  const mode = state.settings.calendarMode === 'plant' ? 'plant' : 'daily';
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Windowsill//Plant care//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Windowsill watering'];
-  for (const p of state.plants) {
+  if (mode === 'daily') {
+    // One recurring daily event at the reminder time (floating local time), alarm at the start.
+    lines.push('BEGIN:VEVENT', 'UID:windowsill-daily@windowsill.app', `DTSTAMP:${stamp}`, `LAST-MODIFIED:${stamp}`, `SEQUENCE:${seq}`,
+      `DTSTART:${t.replace(/-/g, '')}T${pad(hh)}${pad(mm)}00`, 'DURATION:PT10M', 'RRULE:FREQ=DAILY',
+      'SUMMARY:Check Windowsill', `DESCRIPTION:${icsEscape('Open Windowsill to see which plants need water today.')}`, 'TRANSP:TRANSPARENT',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Check Windowsill', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
+  }
+  for (const p of mode === 'plant' ? state.plants : []) {
     const iv = interval(p);
     let start = nextWater(p); if (start < t) start = t;
     const sp = CARE_BY_KEY[p.speciesKey];
@@ -828,20 +1002,41 @@ function exportICS() {
       'END:VEVENT');
   }
   lines.push('END:VCALENDAR');
-  download('windowsill-reminders.ics', 'text/calendar', lines.map(icsFold).join('\r\n') + '\r\n');
-  toast('Calendar file ready. Open it to add the reminders.');
+  const how = await saveFile('windowsill-reminders.ics', 'text/calendar', lines.map(icsFold).join('\r\n') + '\r\n', 'Windowsill reminders');
+  if (how === 'cancelled') return;
+  state.meta.lastIcsExport = { date: t, mode, signature: mode === 'plant' ? icsSignature() : state.settings.reminderTime };
+  await DB.setMeta('lastIcsExport', state.meta.lastIcsExport);
+  if (route().name === 'settings') render(false);
+  toast(how === 'shared' ? 'Choose Calendar to add the reminders.' : 'Calendar file ready. Open it to add the reminders.');
 }
 
-/* ---------------- Backup ---------------- */
+/* ---------------- Files: share sheet on phones (works in the installed iPhone app), download elsewhere ---------------- */
 function download(name, type, text) {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 20000);
 }
-function exportJSON() {
+async function saveFile(name, type, text, title) { // -> 'shared' | 'cancelled' | 'downloaded'
+  if ((isIOS || isAndroid) && navigator.canShare && navigator.share && typeof File === 'function') {
+    try {
+      const file = new File([text], name, { type });
+      if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: title || name }); return 'shared'; }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return 'cancelled'; // user closed the share sheet: say nothing
+    }
+  }
+  download(name, type, text);
+  return 'downloaded';
+}
+async function exportJSON() {
+  const t = todayKey();
   const data = { app: 'windowsill', version: APP_VERSION, exportedAt: new Date().toISOString(), settings: state.settings, plants: state.plants };
-  download(`windowsill-backup-${todayKey()}.json`, 'application/json', JSON.stringify(data));
-  toast('Backup file saved');
+  const how = await saveFile(`windowsill-backup-${t}.json`, 'application/json', JSON.stringify(data), 'Windowsill backup');
+  if (how === 'cancelled') return;
+  state.meta.lastBackup = t; state.meta.backupNudgeUntil = null;
+  await DB.setMeta('lastBackup', t); await DB.setMeta('backupNudgeUntil', null);
+  render(false);
+  toast(how === 'shared' ? 'Backup ready. Choose "Save to Files" to keep it.' : 'Backup file saved');
 }
 async function importJSON(e) {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -859,6 +1054,7 @@ async function importJSON(e) {
     if (['auto', 'on', 'off'].includes(s.winterMode)) state.settings.winterMode = s.winterMode;
     if (['north', 'south'].includes(s.hemisphere)) state.settings.hemisphere = s.hemisphere;
     if (/^\d{2}:\d{2}$/.test(s.reminderTime || '')) state.settings.reminderTime = s.reminderTime;
+    if (['daily', 'plant'].includes(s.calendarMode)) state.settings.calendarMode = s.calendarMode;
     await saveSettings();
   }
   updateBadge(); render(false); toast(`Imported ${plural(plants.length, 'plant')}`);
@@ -868,8 +1064,9 @@ async function resetAll() {
   if (!ok) return;
   await DB.clearPlants();
   state.plants = [];
-  state.settings = { winterMode: 'auto', hemisphere: guessHemisphere(), reminderTime: '09:00' };
+  state.settings = { winterMode: 'auto', hemisphere: guessHemisphere(), reminderTime: '09:00', calendarMode: 'daily' };
   await saveSettings();
+  state.meta.lastIcsExport = null; await DB.setMeta('lastIcsExport', null);
   updateBadge(); go('#/today'); render(); toast('Everything has been reset');
 }
 
@@ -887,6 +1084,9 @@ async function init() {
   const saved = await DB.getMeta('settings');
   if (saved) Object.assign(state.settings, saved);
   else { state.settings.hemisphere = guessHemisphere(); await saveSettings(); }
+  if (!['daily', 'plant'].includes(state.settings.calendarMode)) state.settings.calendarMode = 'daily';
+  for (const k of Object.keys(state.meta)) state.meta[k] = (await DB.getMeta(k)) ?? null;
+  if (!state.meta.firstUse) { state.meta.firstUse = todayKey(); await DB.setMeta('firstUse', state.meta.firstUse); }
   if (!(await DB.getMeta('persistAsked'))) {
     try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {}
     await DB.setMeta('persistAsked', true);

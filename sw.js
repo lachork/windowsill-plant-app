@@ -1,6 +1,6 @@
 /* Windowsill service worker: cache-first app shell, works fully offline.
  * BUMP CACHE_VERSION ON EVERY DEPLOY so phones pick up the new files. */
-const CACHE_VERSION = 'windowsill-v1';
+const CACHE_VERSION = 'windowsill-v2';
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './care-library.js', './manifest.webmanifest',
   './fonts/Outfit-latin.woff2', './fonts/NunitoSans-latin.woff2',

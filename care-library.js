@@ -65,16 +65,16 @@ const CARE_LIBRARY = [
     temperature: '13–27 °C (55–80 °F)',
     cats: 'safe', dogs: 'safe',
     problems: ['Brown tips from fluoride in tap water', 'Pale leaves in low light', 'Root rot in soggy soil'],
-    tip: 'Water when the top few centimetres are dry. Rain or filtered water helps the tips.'
+    tip: 'Water when the top few centimeters are dry. Rain or filtered water helps the tips.'
   },
   {
     key: 'fiddle-leaf-fig', name: 'Fiddle leaf fig', botanical: 'Ficus lyrata', shape: 'round',
     waterEveryDays: 9, feedEveryDays: 30, light: 'bright indirect',
     lightText: 'Bright light, some gentle direct sun is good. Hates being moved.',
     humidity: 'Medium humidity.',
-    temperature: '18–30 °C (65–85 °F). No cold draughts.',
+    temperature: '18–30 °C (65–85 °F). No cold drafts.',
     cats: 'toxic', dogs: 'toxic',
-    problems: ['Dropping leaves after a move or draught', 'Brown spots from overwatering', 'Leaning towards the window'],
+    problems: ['Dropping leaves after a move or draft', 'Brown spots from overwatering', 'Leaning toward the window'],
     tip: 'Water thoroughly when the top 5 cm (2 in) is dry. Keep it in one spot.'
   },
   {
@@ -124,7 +124,7 @@ const CARE_LIBRARY = [
     humidity: 'Needs high humidity. A bathroom or a pebble tray helps.',
     temperature: '15–24 °C (60–75 °F)',
     cats: 'safe', dogs: 'safe',
-    problems: ['Crispy brown fronds in dry air', 'Shedding leaflets when the soil dries out', 'Grey, limp fronds when overwatered'],
+    problems: ['Crispy brown fronds in dry air', 'Shedding leaflets when the soil dries out', 'Gray, limp fronds when overwatered'],
     tip: 'Keep the soil lightly moist, never soggy. Check it every couple of days.'
   },
   {
@@ -140,11 +140,11 @@ const CARE_LIBRARY = [
   {
     key: 'chinese-evergreen', name: 'Chinese evergreen', botanical: 'Aglaonema spp.', shape: 'fan',
     waterEveryDays: 9, feedEveryDays: 42, light: 'low',
-    lightText: 'Low to medium indirect light; colourful types like more.',
+    lightText: 'Low to medium indirect light; colorful types like more.',
     humidity: 'Average humidity is fine.',
     temperature: '18–27 °C (65–80 °F). Dislikes cold.',
     cats: 'toxic', dogs: 'toxic',
-    problems: ['Yellow leaves from overwatering', 'Brown patches from cold draughts', 'Faded colour in low light'],
+    problems: ['Yellow leaves from overwatering', 'Brown patches from cold drafts', 'Faded color in low light'],
     tip: 'Water when the top half of the soil is dry.'
   },
   {
@@ -170,7 +170,7 @@ const CARE_LIBRARY = [
   {
     key: 'christmas-cactus', name: 'Christmas cactus', botanical: 'Schlumbergera spp.', shape: 'trail',
     waterEveryDays: 9, feedEveryDays: 30, light: 'bright indirect',
-    lightText: 'Bright indirect light. Needs long nights in autumn to flower.',
+    lightText: 'Bright indirect light. Needs long nights in fall to flower.',
     humidity: 'Likes medium humidity.',
     temperature: '15–24 °C (60–75 °F)',
     cats: 'safe', dogs: 'safe',
@@ -241,7 +241,7 @@ const SYMPTOMS = [
       { title: 'Old leaves retiring', tags: ['natural'], tell: 'Only one or two of the lowest, oldest leaves turn yellow while new growth looks healthy.', fix: 'Nothing to fix. Pull the leaf off gently once it is fully yellow.' },
       { title: 'Too dry for too long', tags: ['under'], tell: 'Soil is bone-dry and pulling away from the pot edge. Leaves are yellow and crispy, not soft.', fix: 'Water thoroughly until it drains out the bottom. Check the soil a little sooner next time.' },
       { title: 'Not enough light', tags: ['lowlight'], tell: 'Yellowing is slow and spread out, growth is sparse, and the plant is far from a window.', fix: 'Move it closer to a window, out of harsh direct sun unless it likes sun.' },
-      { title: 'Hungry plant', tags: ['natural'], tell: 'Older leaves turn pale evenly and it has not been fed for months in the growing season.', fix: 'Feed with a balanced houseplant fertiliser at half strength in spring and summer.' }
+      { title: 'Hungry plant', tags: ['natural'], tell: 'Older leaves turn pale evenly and it has not been fed for months in the growing season.', fix: 'Feed with a balanced houseplant fertilizer at half strength in spring and summer.' }
     ]
   },
   {
@@ -249,16 +249,16 @@ const SYMPTOMS = [
     causes: [
       { title: 'Dry air', tags: ['dry'], tell: 'Just the tips and edges are brown. Worse in winter with the heating on. Common in calatheas and ferns.', fix: 'Group plants together, use a pebble tray with water, or move it away from radiators.' },
       { title: 'Uneven watering', tags: ['under'], tell: 'The soil sometimes gets completely dry between waterings.', fix: 'Water a little sooner. Soak the whole root ball each time rather than giving small sips.' },
-      { title: 'Tap water or fertiliser salts', tags: ['natural'], tell: 'White crust on the soil or pot. Spider plants, dracaenas and calatheas are sensitive.', fix: 'Use filtered or rain water. Flush the soil with plenty of water every few months. Feed less.' },
+      { title: 'Tap water or fertilizer salts', tags: ['natural'], tell: 'White crust on the soil or pot. Spider plants, dracaenas and calatheas are sensitive.', fix: 'Use filtered or rain water. Flush the soil with plenty of water every few months. Feed less.' },
       { title: 'Too much direct sun', tags: ['sun'], tell: 'Brown, papery patches on the leaves facing the window.', fix: 'Move it back from the glass or filter the light with a sheer curtain.' }
     ]
   },
   {
     key: 'droop', label: 'Drooping', opposite: true,
     causes: [
-      { title: 'Thirsty', tags: ['under'], tell: 'Soil is dry several centimetres down and the pot feels light. Leaves are limp but not mushy.', fix: 'Water thoroughly. It should perk up within a few hours to a day.' },
+      { title: 'Thirsty', tags: ['under'], tell: 'Soil is dry several centimeters down and the pot feels light. Leaves are limp but not mushy.', fix: 'Water thoroughly. It should perk up within a few hours to a day.' },
       { title: 'Overwatered (roots struggling)', tags: ['over'], tell: 'Soil is wet, yet the plant still droops. Stems may be soft or the soil smells sour.', fix: 'Stop watering. Let it dry out. If stems are mushy, check the roots (see "Mushy stem").' },
-      { title: 'Shock from a move or cold', tags: ['cold'], tell: 'It drooped right after being moved, repotted, or sitting near a cold window or door.', fix: 'Keep it somewhere warm and stable, out of draughts. Give it a week or two to settle.' }
+      { title: 'Shock from a move or cold', tags: ['cold'], tell: 'It drooped right after being moved, repotted, or sitting near a cold window or door.', fix: 'Keep it somewhere warm and stable, out of drafts. Give it a week or two to settle.' }
     ]
   },
   {
@@ -271,7 +271,7 @@ const SYMPTOMS = [
   {
     key: 'leggy', label: 'Leggy growth',
     causes: [
-      { title: 'Not enough light', tags: ['lowlight'], tell: 'Long bare stems with big gaps between small leaves, all leaning towards the window.', fix: 'Move it to a brighter spot. Turn the pot a quarter turn every week or two.' },
+      { title: 'Not enough light', tags: ['lowlight'], tell: 'Long bare stems with big gaps between small leaves, all leaning toward the window.', fix: 'Move it to a brighter spot. Turn the pot a quarter turn every week or two.' },
       { title: 'Needs a trim', tags: ['natural'], tell: 'Healthy leaves but long, straggly stems.', fix: 'Trim stems just above a leaf node. Many plants (pothos, philodendron, basil) grow bushier after a cut.' }
     ]
   },
@@ -287,7 +287,7 @@ const SYMPTOMS = [
   {
     key: 'drop', label: 'Leaf drop',
     causes: [
-      { title: 'Sudden change', tags: ['cold'], tell: 'Leaves fell after a move, a repot, or a cold draught. Fiddle leaf figs are famous for this.', fix: 'Keep it in one bright, warm spot away from doors and radiators. It should settle in a few weeks.' },
+      { title: 'Sudden change', tags: ['cold'], tell: 'Leaves fell after a move, a repot, or a cold draft. Fiddle leaf figs are famous for this.', fix: 'Keep it in one bright, warm spot away from doors and radiators. It should settle in a few weeks.' },
       { title: 'Too much water', tags: ['over'], tell: 'Leaves yellow first and then drop. Soil stays damp.', fix: 'Let the soil dry out more between waterings.' },
       { title: 'Too little water', tags: ['under'], tell: 'Leaves go crispy or wrinkled before dropping. Soil is very dry.', fix: 'Water thoroughly and check the soil a bit sooner next time.' },
       { title: 'Not enough light', tags: ['lowlight'], tell: 'Lower leaves drop slowly over weeks, mostly in winter.', fix: 'Move it closer to a window.' }
@@ -296,7 +296,7 @@ const SYMPTOMS = [
   {
     key: 'nogrowth', label: 'No new growth',
     causes: [
-      { title: 'Winter rest', tags: ['natural'], tell: 'It is autumn or winter and the plant otherwise looks fine.', fix: 'Totally normal. Water less and skip feeding until spring.' },
+      { title: 'Winter rest', tags: ['natural'], tell: 'It is fall or winter and the plant otherwise looks fine.', fix: 'Totally normal. Water less and skip feeding until spring.' },
       { title: 'Not enough light', tags: ['lowlight'], tell: 'Far from a window, or the window faces a wall or north (south in the southern hemisphere).', fix: 'Give it more light. This is the most common reason plants stall.' },
       { title: 'Root-bound or hungry', tags: ['natural'], tell: 'Roots poke out of the drainage holes or circle the pot. Not fed for a long time.', fix: 'Repot into a pot 2–5 cm (1–2 in) wider in spring, or feed during the growing season.' }
     ]
