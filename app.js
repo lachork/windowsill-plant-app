@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.10.1';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -1904,74 +1904,118 @@ state.doctor = docFresh();
 /* ---------------- Views: Settings ---------------- */
 function viewSettings() {
   const s = state.settings;
-  const wrap = h('div', { class: 'view' }, h('header', { class: 'page-head' }, h('h1', { text: 'Settings' })));
+  const wrap = h('div', { class: 'view settings' }, h('header', { class: 'page-head' }, h('h1', { text: 'Settings' })));
+  const group = (title, ...rows) => h('section', { class: 'pref-group' },
+    h('h2', { text: title }), h('div', { class: 'pref-list' }, rows));
+  const row = (symbol, label, value) => [
+    h('span', { class: 'pref-icon' }, icon(symbol)),
+    h('span', { class: 'pref-caption' }, h('strong', { text: label }), value ? h('span', { class: 'pref-value', text: value }) : null),
+    icon('next', 'ico pref-arrow')
+  ];
+  // Preserve expanded rows when exporting, importing or refreshing from storage.
+  const panel = (key, symbol, label, value, ...children) => {
+    const id = 'pref-' + key;
+    return h('details', { id, open: !!document.getElementById(id)?.open },
+      h('summary', null, row(symbol, label, value)), h('div', { class: 'pref-body' }, children));
+  };
+  const help = text => h('p', { class: 'help', text });
+  const date = key => fmt(key, { month: 'short', day: 'numeric', year: 'numeric' });
+  const pace = () => winterActive() ? 'Winter pace' : 'Normal pace';
+  const seasonValue = () => s.winterMode === 'auto' ? 'Auto · ' + pace() : pace();
+  const timeLabel = () => new Date('2000-01-01T' + s.reminderTime).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const reminderValue = () => (s.calendarMode === 'daily' ? 'Daily' : 'Per plant') + ' · ' + timeLabel();
+  const changed = async (key, value) => {
+    const prev = s[key];
+    s[key] = value;
+    refresh();
+    try { await saveSettings(); updateBadge(); }
+    catch (error) {
+      if (s[key] === value) { s[key] = prev; render(false); }
+      saveFailed(error);
+    }
+  };
   const radios = (name, legend, opts, val, onPick, help) => h('fieldset', { class: 'seg-field' }, h('legend', { class: 'label', text: legend }),
     help ? h('p', { class: 'help', text: help }) : null,
     h('div', { class: 'seg' }, opts.map(([v, label]) => h('label', { class: 'seg-opt' },
       h('input', { type: 'radio', name, value: v, checked: val === v, onchange: () => onPick(v) }), h('span', { text: label })))));
 
-  wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-season' }, h('h2', { id: 'h-season', text: 'Seasons' }),
-    radios('winter', 'Winter watering', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']], s.winterMode, async v => { s.winterMode = v; await saveSettings(); render(false); updateBadge(); },
-      'Plants drink less in winter, so we wait 30% longer between waterings. Auto uses the months below.'),
-    radios('hemi', 'Where you live', [['north', 'Northern'], ['south', 'Southern']], s.hemisphere, async v => { s.hemisphere = v; await saveSettings(); render(false); updateBadge(); },
-      'Northern: winter is November to February. Southern: May to August.'),
-    h('p', { class: 'status', text: winterActive() ? 'Winter pace is on right now.' : 'Normal pace right now.' })));
-
-  const timeI = h('input', { id: 's-time', type: 'time', class: 'input', value: s.reminderTime, onchange: async e => { if (/^\d{2}:\d{2}$/.test(e.target.value)) { s.reminderTime = e.target.value; await saveSettings(); } } });
+  const seasons = panel('season', 'water', 'Seasonal watering', seasonValue(),
+    radios('winter', 'Winter pace', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']], s.winterMode, v => changed('winterMode', v),
+      'Winter pace adds 30% more time between waterings. Auto follows your hemisphere.'),
+    radios('hemi', 'Hemisphere', [['north', 'Northern'], ['south', 'Southern']], s.hemisphere, v => changed('hemisphere', v),
+      'Winter runs November–February in the north and May–August in the south.'));
+  const timeI = h('input', { id: 's-time', type: 'time', class: 'input', value: s.reminderTime });
+  function saveTime() {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(timeI.value)) return;
+    if (timeI.value !== s.reminderTime) changed('reminderTime', timeI.value);
+  }
+  timeI.addEventListener('input', saveTime);
+  timeI.addEventListener('change', () => { saveTime(); timeI.value = s.reminderTime; });
   const lastIcs = state.meta.lastIcsExport;
-  const icsStale = s.calendarMode === 'plant' && lastIcs && lastIcs.mode === 'plant' && lastIcs.signature !== icsSignature();
-  wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-rem' }, h('h2', { id: 'h-rem', text: 'Reminders' }),
-    h('fieldset', { class: 'seg-field' }, h('legend', { class: 'label', text: 'Calendar reminders' }),
-      h('div', { class: 'choices' }, [['daily', 'One daily reminder: “Check Windowsill” (recommended)'], ['plant', "One reminder per plant (won't adjust if you water early or late)"]].map(([v, label]) =>
-        h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'calmode', value: v, checked: s.calendarMode === v, onchange: async () => { s.calendarMode = v; await saveSettings(); render(false); } }), h('span', { text: label }))))),
-    h('div', { class: 'field' }, h('label', { class: 'label', for: 's-time', text: 'Reminder time' }), timeI),
-    icsStale ? h('p', { class: 'notice', role: 'status', text: 'Your schedule changed. Export again to update your calendar.' }) : null,
-    h('button', { type: 'button', class: 'btn primary wide', disabled: s.calendarMode === 'plant' && !state.plants.length, onclick: exportICS }, icon('calendar'), 'Add watering reminders to my calendar'),
-    h('p', { class: 'help', text: 'Exporting again replaces the old reminders instead of adding duplicates. If you switch reminder types, delete the old ones in your calendar app.' }),
-    isIOS ? h('p', { class: 'help', text: IOS_ICS_HINT }) : null,
-    lastIcs ? h('p', { class: 'help', text: `Last exported ${fmt(lastIcs.date, { month: 'short', day: 'numeric', year: 'numeric' })}.` }) : null));
+  const warning = h('p', { class: 'notice', role: 'status' });
+  const exportButton = h('button', { type: 'button', class: 'btn primary wide', onclick: exportICS }, icon('calendar'), 'Export to calendar');
+  const modeHelp = help('');
+  const reminders = panel('rem', 'calendar', 'Calendar reminders', 'Set up calendar export',
+    radios('calmode', 'Reminder schedule', [['daily', 'Daily'], ['plant', 'Per plant']], s.calendarMode, v => changed('calendarMode', v)),
+    modeHelp, h('div', { class: 'pref-time' }, h('label', { class: 'label', for: 's-time', text: 'Reminder time' }), timeI),
+    warning, exportButton, isIOS ? help(IOS_ICS_HINT) : null,
+    lastIcs ? help('Last exported ' + date(lastIcs.date) + '.') : null);
+  function refresh() {
+    seasons.querySelector('.pref-value').textContent = seasonValue();
+    const daily = s.calendarMode === 'daily';
+    modeHelp.textContent = daily ? 'Export one daily reminder to check Windowsill.' : 'Each plant gets a fixed schedule. Export again if you water early or late.';
+    exportButton.disabled = !daily && !state.plants.length;
+    const switched = lastIcs && lastIcs.mode !== s.calendarMode;
+    const stale = lastIcs && !switched && lastIcs.signature !== (daily ? s.reminderTime : icsSignature());
+    reminders.querySelector('.pref-value').textContent = !lastIcs ? 'Set up calendar export' :
+      switched || stale ? 'Changes to export' : reminderValue();
+    warning.textContent = exportButton.disabled ? 'Add a plant first or choose Daily.' :
+      switched ? 'Remove the old reminders in your calendar before switching schedules.' :
+      stale ? 'Export again to update your calendar.' : '';
+    warning.hidden = !warning.textContent;
+  }
+  refresh();
+  wrap.append(group('Plant care', seasons, reminders,
+    h('a', { class: 'pref-link', href: '#/sitter' }, row('print', 'Plant-sitter sheet', 'Printable care instructions'))));
 
   const importI = h('input', { type: 'file', accept: 'application/json,.json', id: 's-import', class: 'sr-only', onchange: importJSON });
-  wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-backup' }, h('h2', { id: 'h-backup', text: 'Backup' }),
-    h('p', { class: 'help', text: 'Everything lives only on this phone. Save a backup file now and then, in case you lose or change phones.' }),
-    h('p', { class: 'help', text: `Last backup: ${state.meta.lastBackup ? fmt(state.meta.lastBackup, { month: 'short', day: 'numeric', year: 'numeric' }) : 'never'}.` }),
+  const backup = panel('backup', 'download', 'Backup & restore', state.meta.lastBackup ? 'Last saved ' + date(state.meta.lastBackup) : 'No backup yet',
+    help('Your plants and photos are stored on this device. Export a copy before changing phones. Importing replaces your current collection.'),
     h('div', { class: 'btn-col' },
       h('button', { type: 'button', class: 'btn secondary wide', onclick: exportJSON }, icon('download'), 'Export backup'),
-      importI, h('label', { for: 's-import', class: 'btn secondary wide' }, icon('upload'), 'Import backup'))));
+      importI, h('label', { for: 's-import', class: 'btn secondary wide' }, icon('upload'), 'Import backup')));
 
   const samples = state.plants.filter(p => p.sample);
-  if (samples.length) wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-ex' }, h('h2', { id: 'h-ex', text: 'Example plants' }),
+  const examples = samples.length ? h('div', { class: 'pref-samples' },
     h('button', { type: 'button', class: 'btn secondary wide', onclick: async () => {
       try { for (const p of samples) { await DB.deletePlantAndPhotos(p.id); p.growth.forEach(g => forgetPhoto(g.id)); } } catch (e) { saveFailed(e); return; }
       state.plants = state.plants.filter(p => !p.sample); updateBadge(); render(false); toast(`Removed ${plural(samples.length, 'example plant')}`);
-    } }, `Remove ${plural(samples.length, 'example plant')}`)));
+    } }, `Remove ${plural(samples.length, 'example plant')}`)) : null;
 
-  wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-inst' }, h('h2', { id: 'h-inst', text: 'Install on your phone' }),
-    isStandalone() ? h('p', { class: 'status', text: 'Windowsill is installed.' }) : [
+  const install = isStandalone() ? null : panel('install', 'share', 'Add to Home Screen', null,
       h('h3', { class: 'small-h', text: 'iPhone or iPad' }),
       h('p', null, 'Open this page in Safari, tap the Share button ', icon('share', 'ico inline'), ', then ', h('strong', null, 'Add to Home Screen'), '.'),
       h('h3', { class: 'small-h', text: 'Android' }),
       h('p', null, 'Open this page in Chrome, tap the menu ', h('strong', null, '⋮'), ', then ', h('strong', null, 'Install app'), ' or ', h('strong', null, 'Add to Home screen'), '.'),
-      state.installPrompt ? h('button', { type: 'button', class: 'btn primary', onclick: async () => { const e = state.installPrompt; state.installPrompt = null; e.prompt(); try { await e.userChoice; } catch (x) {} render(false); } }, 'Install app') : null]));
+      state.installPrompt ? h('button', { type: 'button', class: 'btn primary', onclick: async () => { const e = state.installPrompt; state.installPrompt = null; e.prompt(); try { await e.userChoice; } catch (x) {} render(false); } }, 'Install app') : null);
 
   const storeP = h('p', { class: 'help' });
   if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(({ usage = 0 }) => { storeP.textContent = `Windowsill is using about ${(usage / 1048576).toFixed(1)} MB on this phone.`; }).catch(() => {});
-  wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-sitter' }, h('h2', { id: 'h-sitter', text: 'Going away?' }),
-    h('p', { class: 'help', text: 'A simple sheet for whoever looks after your plants: when to water, how much, and your notes.' }),
-    h('a', { class: 'btn secondary wide', href: '#/sitter' }, icon('print'), 'Plant-sitter sheet')));
   const consent = state.meta.plantnetConsent === true;
-  wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-plantid' }, h('h2', { id: 'h-plantid', text: 'Plant ID' }),
-    h('p', { class: 'help', text: !plantnetReady() ? 'Plant ID is not set up in this copy of Windowsill. The scanner’s color check still works.'
-      : consent ? 'On. When you identify a plant, that one photo is sent to Pl@ntNet, a plant research service. Nothing else leaves your phone.'
-        : 'Off. The scanner will ask before sending any photo to Pl@ntNet.' }),
-    plantnetReady() && consent ? h('button', { type: 'button', class: 'btn secondary', onclick: async () => { state.meta.plantnetConsent = null; await DB.setMeta('plantnetConsent', null); render(false); toast('Plant ID turned off'); } }, 'Turn off plant ID') : null));
-  wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-about' }, h('h2', { id: 'h-about', text: 'About' }),
+  const privacy = panel('privacy', 'scan', 'Plant ID', !plantnetReady() ? 'Unavailable' : consent ? 'Photo sharing allowed' : 'Ask before sharing',
+    help(!plantnetReady() ? 'Plant ID is unavailable. You can still check leaf colors offline.' :
+      consent ? 'When you identify a plant, Windowsill sends that photo to Pl@ntNet. Leaf color checks stay on this device.' :
+      'The scanner asks before sending a photo to Pl@ntNet for identification. Leaf color checks stay on this device.'),
+    plantnetReady() && consent ? h('button', { type: 'button', class: 'btn secondary', onclick: async () => { state.meta.plantnetConsent = null; await DB.setMeta('plantnetConsent', null); render(false); toast('Plant ID turned off'); } }, 'Turn off plant ID') : null);
+  wrap.append(group('Data & privacy', backup, privacy, examples));
+  const about = panel('about', 'heart', 'About Windowsill', 'Version ' + APP_VERSION,
+    isStandalone() ? help('Installed on this device.') : null,
     PERSONAL_NOTE.text ? h('div', { class: 'note-card quiet' }, h('h3', { class: 'note-h' }, icon('heart'), `A note for you, ${OWNER}`), h('p', { class: 'note-text', text: PERSONAL_NOTE.text }),
       PERSONAL_NOTE.from ? h('p', { class: 'note-from', text: `– ${PERSONAL_NOTE.from}` }) : null) : null,
-    h('p', null, `Windowsill version ${APP_VERSION}`),
-    h('p', { class: 'help', text: 'No accounts, no tracking. Your plants and photos stay on this phone. The only exception: a photo you choose to identify is sent to Pl@ntNet.' }), storeP,
-    h('p', { class: 'help', text: 'Plant ID by Pl@ntNet (plantnet.org). Pet safety follows the ASPCA plant lists.' }),
-    h('button', { type: 'button', class: 'btn danger-outline wide', onclick: resetAll }, icon('trash'), 'Reset everything')));
+    help('No accounts or tracking. Plant ID is the only feature that sends a photo to Pl@ntNet.'), storeP,
+    help('Plant ID by Pl@ntNet (plantnet.org). Pet safety follows the ASPCA plant lists.'));
+  wrap.append(group('Windowsill', install, about),
+    h('div', { class: 'pref-reset' }, h('button', { type: 'button', class: 'link-btn', onclick: resetAll }, 'Reset everything')));
   return wrap;
 }
 

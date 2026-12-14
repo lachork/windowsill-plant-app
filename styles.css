@@ -857,3 +857,31 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .doc-preview { display: flex; gap: 12px; align-items: center; }
 .doc-preview button { flex: 1; white-space: normal; }
 .doc-compare + .doc-search { margin: 6px 0 12px; }
+
+/* Settings */
+.settings { padding: 0 16px 24px; }
+.settings .page-head { padding-inline: 0; }
+.pref-group { margin: 14px 0 22px; }
+.pref-group h2 { margin: 0 0 8px 4px; font: 700 .8125rem var(--body); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.pref-list { border: 1px solid var(--line); border-radius: 18px; background: var(--card); }
+.pref-list > * + * { border-top: 1px solid var(--line); }
+.pref-list summary, .pref-link { display: flex; align-items: center; gap: 12px; padding: 13px 14px; min-height: 64px; color: var(--text); text-decoration: none; cursor: pointer; }
+.pref-list summary:focus-visible, .pref-link:focus-visible { outline-offset: -3px; border-radius: 12px; }
+.pref-list summary::-webkit-details-marker { display: none; }
+.pref-list summary:active, .pref-link:active { background: var(--surface); }
+.pref-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; background: var(--green-soft); color: var(--green-ink); border-radius: 12px; }
+.pref-icon .ico { width: 21px; height: 21px; }
+.pref-caption { flex: 1; min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
+.pref-caption strong { font: 600 1.0625rem/1.2 var(--head); }
+.pref-value { color: var(--muted); font-size: .875rem; line-height: 1.25; }
+.pref-arrow { color: var(--muted); width: 18px; height: 18px; }
+.pref-list details[open] .pref-arrow { transform: rotate(90deg); }
+.pref-body, .pref-samples { padding: 2px 14px 16px; }
+.pref-body > :last-child { margin-bottom: 0; }
+.pref-body .seg-field { margin-bottom: 12px; }
+.pref-time { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 16px 0; }
+.pref-time .label { margin: 0; }
+.pref-time .input { width: auto; min-width: 0; max-width: 100%; }
+.pref-samples { padding-top: 14px; }
+.pref-reset { text-align: center; }
+.pref-reset .link-btn { color: var(--danger); text-decoration: none; }
