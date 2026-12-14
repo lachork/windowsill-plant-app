@@ -93,14 +93,14 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
 - `meta.lastIcsExport.signature` = sorted `id:interval` list + reminder time (`icsSignature()`); in per-plant mode
   Settings shows "Your schedule changed. Export again…" when it no longer matches.
 
-## Launch intro ("the windowsill wakes up", ~1.2s) + launch screen
+## Launch intro ("the windowsill wakes up", ~2.2s) + launch screen
 - Static `#intro` overlay in index.html (aria-hidden, no focusable content) so it shows on the first paint, plus an
-  inline safety timeout that removes it after 2.5s even if JS fails.
+  inline safety timeout that removes it after 4s even if JS fails.
 - Phases 1–3 are CSS keyframes in styles.css (`intro-*`): pot drops 24px onto the ledge with a slight overshoot
-  (0–300ms); leaves unfold from the center out, staggered 60ms (200–620ms); a water drop falls (650–900ms) and the
-  gauge fills (760–980ms). The intro pot is a static copy of `potMarkup()`'s monstera with each leaf wrapped in
+  (0–500ms); leaves unfold from the center out, staggered 100ms (350–1000ms); a water drop falls (1100–1500ms) and
+  the gauge fills (1300–1650ms). (v1.2.1 slowed it from ~1.2s: the user found 1.2s too fast to follow.) The intro pot is a static copy of `potMarkup()`'s monstera with each leaf wrapped in
   `<g class="il">` (a CSS transform on the rotated `<g>` would override its transform attribute).
-- Phase 4 (`runIntro()` in app.js, 900–1200ms, timed from the CSS animation's startTime): on Today, the green
+- Phase 4 (`runIntro()` in app.js, 1700–2200ms, timed from the CSS animation's startTime): on Today, the green
   background scales into the real `.sill` rect, the ledge moves onto the real ledge, the pot flies to the first
   shelf pot and cross-fades, and main + tab bar fade in. Any other route: overlay fades out. Web Animations API.
 - Cold launch only (it is static markup, so it plays once per page load; never on visibilitychange or routing).

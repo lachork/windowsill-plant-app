@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -1126,7 +1126,7 @@ function guessHemisphere() {
 }
 /* Launch intro. Phases 1–3 (pot drop, leaves, water) are CSS keyframes on the static #intro markup in
  * index.html, so they run from first paint. This drives phase 4 (900–1200ms): the overlay morphs into the
- * real Today band (shared-element feel), or simply fades on other routes. Transform + opacity only.
+ * real Today band (shared-element feel), or simply fades on other routes. Phase 4 = 1700–2200ms. Transform + opacity only.
  * Never blocks: the app renders underneath straight away; tap/any key skips; removed from the DOM when done. */
 function runIntro() {
   const ov = document.getElementById('intro');
@@ -1147,7 +1147,7 @@ function runIntro() {
     const a = ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-out', fill: 'forwards' });
     anims.push(a); a.onfinish = finish; return;
   }
-  const D = 300, ease = 'cubic-bezier(.4, 0, .2, 1)';
+  const D = 500, ease = 'cubic-bezier(.4, 0, .2, 1)';
   const fadeOut = () => { const a = ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: D, easing: 'ease-out', fill: 'forwards' }); anims.push(a); a.onfinish = finish; };
   const morph = () => {
     if (done) return;
@@ -1173,7 +1173,7 @@ function runIntro() {
   const potAnim = ov.querySelector('.intro-pot').getAnimations ? ov.querySelector('.intro-pot').getAnimations()[0] : null;
   const schedule = () => {
     const elapsed = potAnim && potAnim.startTime != null ? document.timeline.currentTime - potAnim.startTime : 0;
-    timer = setTimeout(morph, Math.max(0, 900 - elapsed));
+    timer = setTimeout(morph, Math.max(0, 1700 - elapsed));
   };
   if (potAnim) potAnim.ready.then(schedule, schedule); else schedule();
 }
