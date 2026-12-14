@@ -47,7 +47,7 @@ test('A02 a failed save (phone full) is reported and not shown as done', async (
   await expect(page.locator('.row-name')).toHaveText(['Thirsty']);          // still in Needs water
   // Add plant while full: the plant is not added, the form stays open with the draft
   await page.evaluate(() => { window.__fail = v => v && v.name === 'Fresh'; location.hash = '#/add'; });
-  await page.fill('#f-name', 'Fresh');
+  await page.getByRole('button', { name: 'Customize', exact: true }).click(); await page.fill('#f-name', 'Fresh');
   await page.click('.sheet-head button[type="submit"]');
   await expect(page.locator('#toast')).toContainText(/couldn.t save|could not save/i);
   expect(await page.evaluate(() => state.plants.length)).toBe(1);
@@ -71,7 +71,7 @@ test('A03 prototype keys in a backup (speciesKey "constructor" etc.) cannot brea
 
 test('A04 double-tapping Save adds one plant, double-tapping Water logs once', async ({ page, errors }) => {
   await boot(page, { time: '2027-06-10T09:00', hash: '#/add' });
-  await page.fill('#f-name', 'Twice');
+  await page.getByRole('button', { name: 'Customize', exact: true }).click(); await page.fill('#f-name', 'Twice');
   await page.evaluate(() => { const b = document.querySelector('.sheet-head button[type="submit"]'); b.click(); b.click(); });
   await page.waitForSelector('.detail-head');
   expect(await page.evaluate(() => state.plants.length)).toBe(1);
@@ -201,9 +201,9 @@ test('A19 calendar lines: no broken emoji, none over 75 bytes, no line injection
 
 test('A20 Add form left open past midnight still accepts the new today', async ({ page, errors }) => {
   await boot(page, { time: '2027-06-10T23:58', hash: '#/add' });
-  await page.fill('#f-name', 'Midnight');
+  await page.getByRole('button', { name: 'Customize', exact: true }).click(); await page.fill('#f-name', 'Midnight');
   await setTime(page, '2027-06-11T00:03');
-  await page.fill('#f-last', '2027-06-11');
+  await page.getByRole('button', { name: 'Care', exact: true }).click(); await page.fill('#f-last', '2027-06-11');
   await page.click('.sheet-head button[type="submit"]');
   await page.waitForSelector('.detail-head');
   expect(await page.evaluate(() => lastOf(state.plants[0], 'water'))).toBe('2027-06-11');

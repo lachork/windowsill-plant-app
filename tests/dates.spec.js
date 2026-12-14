@@ -42,7 +42,7 @@ test.describe('calendar edge cases', () => {
 
   test('plant added at 11:59pm is acquired today, and is due exactly one interval later', async ({ page, errors }) => {
     await boot(page, { time: '2027-06-10T23:59', hash: '#/add' });
-    await page.fill('#f-name', 'Late night fern');
+    await page.getByRole('button', { name: 'Customize', exact: true }).click(); await page.fill('#f-name', 'Late night fern');
     await page.click('.sheet-head button[type="submit"]');
     await page.waitForSelector('.detail-head');
     const p = await page.evaluate(() => { const p = state.plants[0]; return { acq: p.acquiredDate, due: dueDate(p), iv: p.waterEveryDays }; });

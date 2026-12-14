@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.13.0';
+const APP_VERSION = '1.14.0';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -372,11 +372,81 @@ const SHAPES = {
   spiky: { a: [-66, -44, -22, 0, 22, 44, 66], l: [26, 34, 40, 44, 40, 34, 26], w: 3.6 },
   trail: { a: [-34, 0, 34], l: [26, 32, 26], w: 9, trail: true }
 };
+const LEAF_ART = {
+  split: 'M0 0C-15-3-23-16-17-29L-10-24-15-35-8-40-4-30-5-43Q0-49 5-43L4-30 10-39 16-34 10-24 19-28C25-14 15-3 0 0ZM-7-27Q-12-22-7-17Q-4-21-7-27ZM7-31Q3-25 7-20Q12-26 7-31Z',
+  sword: 'M0 0Q-12-20 -3-45L0-56Q13-40 5-17Z',
+  aloe: 'M0 0L-7-10-5-16-8-21-6-26-8-33-4-38 0-47 3-37 3-29 7-26 5-20 7-15 5-9Z',
+  ribbon: 'M0 0Q-8-30-1-50Q11-38 9-22Q3-28 0 0Z',
+  heart: 'M0 0C-18-7-21-21-14-28Q-8-35 0-26Q8-35 14-28C21-21 18-7 0 0Z',
+  fiddle: 'M0 0C-10-4-19-13-13-21Q-9-25-16-32Q-21-44-9-48Q0-52 10-47Q21-42 15-30Q9-24 14-20C19-12 11-3 0 0Z',
+  oval: 'M0 0C-18-13-15-33 0-44C15-33 18-13 0 0Z',
+  fern: 'M0 0Q-3-16-1-43L1-52L4-41L11-39L3-36L15-33L4-30L17-27L4-25L16-22L4-19L14-16L3-13L10-10L2-8L0 0L-3-9L-11-12L-4-15L-14-18L-4-21L-17-24L-4-27L-16-30L-4-32L-12-36L-3-38L-8-42L-1-44Z',
+  scallop: 'M0 0Q-7-3-7-9Q-13-9-11-16Q-17-16-13-24Q-19-28-11-34Q-7-43 0-45Q9-40 12-34Q19-28 13-24Q17-16 11-16Q13-9 7-9Q7-3 0 0Z'
+};
+const BOTANICAL_ART = {
+  monstera: ['split', '#37925e', '#216447', 1],
+  'monstera-adansonii': ['split', '#4a9f63', '#216644', .76],
+  'mini-monstera': ['split', '#609d57', '#327343', .7],
+  'snake-plant': ['sword', '#538059', '#244e3d', .82, '#b7bc66'],
+  'snake-plant-laurentii': ['sword', '#6e9860', '#34574b', .84, '#e0cb70'],
+  'cylindrical-snake-plant': ['sword', '#609777', '#3b655c', .48],
+  'aloe-vera': ['aloe', '#639d76', '#327756', .85],
+  succulent: ['aloe', '#8eb689', '#577f67', 1.12],
+  'spider-plant': ['ribbon', '#8cab59', '#396c3c', .77, '#e3e9b1'],
+  'fiddle-leaf-fig': ['fiddle', '#4c944b', '#296738', .92],
+  'rubber-plant': ['oval', '#325f4a', '#233e36', .91, '#d88c7a'],
+  'bird-of-paradise': ['oval', '#519659', '#347446', 1],
+  'zz-plant': ['oval', '#478952', '#286747', .48],
+  pothos: ['heart', '#609c50', '#397247', .92],
+  'marble-queen-pothos': ['heart', '#9bb971', '#5d8f54', .92, '#f0e8b9'],
+  'neon-pothos': ['heart', '#9bbf47', '#77a339', 1],
+  'njoy-pothos': ['heart', '#6fa45a', '#376f48', .76, '#f3edd4'],
+  'manjula-pothos': ['heart', '#85a961', '#507c59', 1.04, '#f5deb0'],
+  'cebu-blue-pothos': ['oval', '#62998c', '#40766b', .65],
+  'satin-pothos': ['heart', '#729988', '#356961', .91, '#c4d7c2'],
+  'heartleaf-philodendron': ['heart', '#46955b', '#265f3a', .84],
+  'peace-lily': ['oval', '#639055', '#2f6641', .73],
+  'jade-plant': ['oval', '#77a466', '#478651', .63, '#b46d62'],
+  'boston-fern': ['fern', '#6a9c47', '#3f7944', .88],
+  'maidenhair-fern': ['fern', '#8dbe67', '#518750', 1.02],
+  'birds-nest-fern': ['ribbon', '#a0b45b', '#64924b', 1.35],
+  'staghorn-fern': ['fern', '#8dad87', '#638e74', 1.2],
+  'kimberly-queen-fern': ['fern', '#709a56', '#2f7346', .65],
+  'blue-star-fern': ['fern', '#719b91', '#4d7971', 1.15],
+  'rabbits-foot-fern': ['fern', '#759f57', '#3a8248', 1],
+  'button-fern': ['fern', '#45945f', '#316447', .72],
+  calathea: ['oval', '#5b9882', '#34715b', 1.14, '#bace9c'],
+  'chinese-evergreen': ['oval', '#76a890', '#387456', .82, '#c6e2ae'],
+  peperomia: ['heart', '#58965d', '#2c644d', .7, '#aacfb0'],
+  'christmas-cactus': ['scallop', '#559869', '#388163', .64],
+  'english-ivy': ['split', '#5c8761', '#2a6e4f', .62, '#d4dfab'],
+  basil: ['oval', '#7cae52', '#55903b', .72]
+};
+const POT_STYLES = { classic: 'Classic', bowl: 'Low bowl', cylinder: 'Cylinder' };
+const PLANT_STAGES = { small: 'Small', medium: 'Medium', mature: 'Mature' };
+function botanicalLeaf(art, hue, muted, i, angle, length, width) {
+  const [kind, light, dark, span, stripe] = art;
+  const color = muted ? hue : i % 2 ? dark : light;
+  const vein = muted ? '#d2d6b27f' : stripe || '#c8e1ad80';
+  const markings = stripe && ['sword', 'heart', 'oval'].includes(kind)
+    ? '<path d="M0-9Q-5-17-7-25M0-17Q6-22 8-29M0-27Q-6-31-7-37" stroke="' + vein + '" stroke-width="1.6" fill="none"/>' : '';
+  return '<g transform="translate(50 68) rotate(' + angle + ') scale(' + span * width + ' ' + length + ')">'
+    + '<path d="' + LEAF_ART[kind] + '" fill="' + color + '" fill-rule="evenodd" stroke="' + vein + '" stroke-width=".65"/>'
+    + '<path d="M0-1Q-1-15 0-31" stroke="' + vein + '" fill="none"/>' + markings + '</g>';
+}
 let potSeq = 0;
 function potMarkup(p, { badge = false, animateFrom = null } = {}) {
   const sp = CARE_BY_KEY[p.speciesKey];
   const shapeKey = sp ? sp.shape : ['fan', 'round', 'tall', 'spiky', 'trail'][hash(p.id) % 5];
   const S = SHAPES[shapeKey];
+  const art = own(BOTANICAL_ART, p.speciesKey) ? BOTANICAL_ART[p.speciesKey] : null;
+  const size = p.plantStage === 'small' ? .77 : p.plantStage === 'mature' ? 1.16 : 1;
+  const variation = p.id ? (hash(p.id) % 11 - 5) : 0;
+  const profile = p.potStyle === 'bowl'
+    ? ['M18 77h64l-8 29q-3 10-12 11H38q-9-1-12-11Z', 15, 70]
+    : p.potStyle === 'cylinder'
+      ? ['M23 77h54v38q0 5-5 5H28q-5 0-5-5Z', 21, 58]
+      : ['M24 77h52l-6 40a3 3 0 0 1-3 2.6H33a3 3 0 0 1-3-2.6Z', 19, 62];
   const d = daysUntil(p), overdue = d < 0;
   const level = moisture(p);
   const start = animateFrom != null ? animateFrom : level;
@@ -388,23 +458,35 @@ function potMarkup(p, { badge = false, animateFrom = null } = {}) {
   S.a.forEach((ang, i) => {
     const a = overdue ? Math.max(-112, Math.min(112, ang * 1.9 + (ang === 0 ? 14 : 0))) : ang;
     const len = S.l[i] * (overdue ? 0.88 : 1), col = i % 2 ? leafB : leafA;
+    if (art) {
+      leaves += botanicalLeaf(art, col, overdue, i, a + variation, len / 48 * size, size);
+      return;
+    }
     leaves += S.round
       ? `<g transform="rotate(${a} 50 68)"><line x1="50" y1="68" x2="50" y2="${68 - len + S.w}" stroke="${stem}" stroke-width="2"/><ellipse cx="50" cy="${68 - len}" rx="${S.w}" ry="${S.w * 1.2}" fill="${col}"/></g>`
       : `<g transform="rotate(${a} 50 68)"><ellipse cx="50" cy="${68 - len / 2}" rx="${S.w}" ry="${len / 2}" fill="${col}"/><line x1="50" y1="66" x2="50" y2="${70 - len + 4}" stroke="#ffffff" stroke-opacity=".22" stroke-width="1"/></g>`;
   });
+  if (art?.[0] === 'fiddle') {
+    leaves = '<path d="M50 69Q43 49 52 25" stroke="#806346" stroke-width="3" fill="none"/>' + leaves;
+  }
   let trail = '';
   if (S.trail) {
     const dy = overdue ? 6 : 0;
     trail = `<path d="M30 70 C20 78 14 ${92 + dy} 16 ${110 + dy}" stroke="${stem}" stroke-width="2.2" fill="none"/><path d="M70 70 C80 78 86 ${92 + dy} 84 ${110 + dy}" stroke="${stem}" stroke-width="2.2" fill="none"/>` +
       [[21, 82], [16, 96], [17, 108]].map(([x, y]) => `<ellipse cx="${x}" cy="${y + dy}" rx="4.5" ry="3.4" fill="${leafA}"/><ellipse cx="${100 - x}" cy="${y + dy}" rx="4.5" ry="3.4" fill="${leafB}"/>`).join('');
   }
-  const badgeSvg = badge ? `<g class="due-badge"><circle cx="82" cy="52" r="13" fill="#2f80ed" stroke="#ffffff" stroke-width="2.5"/><path d="M82 44.5c0 0-6 6.8-6 10.6a6 6 0 0 0 12 0c0-3.8-6-10.6-6-10.6Z" fill="#ffffff"/></g>` : '';
+  if (p.speciesKey === 'spider-plant') {
+    trail += '<path d="M52 68Q84 63 88 90M88 90Q79 77 78 89M88 90Q88 76 93 80M88 90Q94 79 98 87" stroke="' + stem + '" stroke-width="1.6" fill="none"/>';
+  }
+  const recovering = p.checkups?.some(c => c.followUp && !c.outcome);
+  const badgeSvg = badge ? `<g class="due-badge"><circle cx="82" cy="52" r="13" fill="#2f80ed" stroke="#ffffff" stroke-width="2.5"/><path d="M82 44.5c0 0-6 6.8-6 10.6a6 6 0 0 0 12 0c0-3.8-6-10.6-6-10.6Z" fill="#ffffff"/></g>`
+    : recovering ? '<g class="pot-recovery"><circle cx="82" cy="52" r="10" fill="#906121" stroke="white" stroke-width="2"/><path d="M78 52h8m-4-4v8" stroke="white" stroke-width="2"/></g>' : '';
   return `<svg viewBox="0 0 100 122" class="pot${overdue ? ' is-overdue' : ''}" aria-hidden="true" focusable="false">
     <defs><clipPath id="${id}"><rect x="44" y="83" width="12" height="28" rx="6"/></clipPath></defs>
-    ${leaves}
-    <path d="M24 77h52l-6 40a3 3 0 0 1-3 2.6H33a3 3 0 0 1-3-2.6Z" fill="${potC}"/>
-    <rect x="19" y="66" width="62" height="13" rx="3.5" fill="${rimC}"/>
-    <rect x="19" y="66" width="62" height="3" rx="1.5" fill="#ffffff" fill-opacity=".18"/>
+    ${art ? leaves : `<g transform="translate(50 68) scale(${size}) translate(-50 -68)">${leaves}</g>`}
+    <path d="${profile[0]}" fill="${potC}"/>
+    <rect x="${profile[1]}" y="66" width="${profile[2]}" height="13" rx="3.5" fill="${rimC}"/>
+    <rect x="${profile[1]}" y="66" width="${profile[2]}" height="3" rx="1.5" fill="#ffffff" fill-opacity=".18"/>
     <rect x="44" y="83" width="12" height="28" rx="6" fill="#3b1d10" fill-opacity=".35"/>
     <g clip-path="url(#${id})"><rect class="gauge-fill" x="44" y="83" width="12" height="28" fill="#5ea3ff" style="transform:scaleY(${start.toFixed(3)})"${animateFrom != null ? ` data-anim-to="${level.toFixed(3)}"` : ''}/></g>
     <rect x="44" y="83" width="12" height="28" rx="6" fill="none" stroke="#ffffff" stroke-opacity=".55" stroke-width="1.5"/>
@@ -702,7 +784,10 @@ function render(moveFocus = true) {
   const views = { today: viewToday, plants: viewPlants, plant: viewPlant, add: viewEdit, edit: viewEdit, doctor: viewDoctor, settings: viewSettings, scan: viewScan, sitter: viewSitter };
   const view = own(views, r.name) ? views[r.name] : viewToday;
   if (state.leave) { const f = state.leave; state.leave = null; f(); }
-  if (r.name !== 'add' && r.name !== 'edit' && !(r.name === 'scan' && state.scanFrom === 'add')) state.draft = null;
+  if (r.name !== 'add' && r.name !== 'edit' && !(r.name === 'scan' && state.scanFrom === 'add')) {
+    if (state.draft?.newPhoto) URL.revokeObjectURL(state.draft.newPhoto.url);
+    state.draft = null;
+  }
   if (r.name !== 'scan' && r.name !== 'add') state.scanFrom = null;
   const main = $('#main');
   const scroller = appScroller();
@@ -714,6 +799,7 @@ function render(moveFocus = true) {
   document.body.classList.toggle('is-sheet', sheet);
   document.body.classList.toggle('is-detail', r.name === 'plant');
   document.body.classList.toggle('is-scan', r.name === 'scan'); // toast moves to the bottom: never over Back/Edit
+  document.documentElement.classList.toggle('doctor-swipe', r.name === 'doctor' && r.id === 'see');
   state.renderedDay = todayKey(); state.renderedGreeting = greeting();
   const tab = { plant: 'plants', add: 'plants', edit: 'plants', scan: 'plants', sitter: 'settings' }[r.name] || r.name;
   const bar = $('.tabbar');
@@ -1486,7 +1572,8 @@ function viewPlant(r) {
   const p = byId(r.id);
   if (!p) return notFound();
   const sp = CARE_BY_KEY[p.speciesKey], prefs = profileState(p.id);
-  const wrap = h('div', { class: 'view detail', 'data-plant': p.id });
+  const wrap = h('div', { class: 'view detail' + (state.welcomePlant === p.id ? ' plant-welcome' : ''), 'data-plant': p.id });
+  state.welcomePlant = null;
   const head = h('div', { class: 'detail-head pad' }, h('h1', { text: p.name }),
     h('p', { class: 'species', text: [sp && !sp.generic ? sp.name : p.sci || sp?.groupLabel || 'Custom plant', p.room].filter(Boolean).join(' · ') }),
     p.sample ? h('span', { class: 'tag', text: 'Example plant' }) : withYou(p));
@@ -1775,12 +1862,50 @@ function notFound() {
 }
 
 /* ---------------- Views: Add / edit ---------------- */
+const PLANT_DRAFT_KEY = 'ws-plant-draft';
+function readPlantDraft(key) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PLANT_DRAFT_KEY));
+    if (saved?.for !== key) return null;
+    if (saved.draftPhoto) {
+      const photo = dataURLToBlob(saved.draftPhoto.photo);
+      const thumb = dataURLToBlob(saved.draftPhoto.thumb);
+      saved.newPhoto = { photo, thumb, url: URL.createObjectURL(thumb) };
+    }
+    return saved;
+  } catch { return null; }
+}
+function persistPlantDraft(draft) {
+  if (state.draft !== draft) return;
+  const { newPhoto, growth, checkups, log, health, ...fields } = draft;
+  try { localStorage.setItem(PLANT_DRAFT_KEY, JSON.stringify(fields)); } catch {}
+}
+function clearPlantDraft() {
+  if (state.draft?.newPhoto) URL.revokeObjectURL(state.draft.newPhoto.url);
+  state.draft = null;
+  try { localStorage.removeItem(PLANT_DRAFT_KEY); } catch {}
+}
+async function persistDraftPhoto(draft) {
+  const selected = draft.newPhoto;
+  if (selected) {
+    const photo = await blobToDataURL(selected.photo);
+    const thumb = await blobToDataURL(selected.thumb);
+    if (state.draft === draft && draft.newPhoto === selected) draft.draftPhoto = { photo, thumb };
+  }
+  persistPlantDraft(draft);
+}
+
 function viewEdit(r) {
   const editing = r.name === 'edit' ? byId(r.id) : null;
   if (r.name === 'edit' && !editing) return notFound();
   const src = editing || { name: '', speciesKey: null, room: '', light: 'medium', waterEveryDays: 7, feedEveryDays: 30, potSize: '', acquiredDate: todayKey(), notes: '', photo: null, thumb: null, photoId: null, thumbId: null };
-  const draft = state.draft && state.draft.for === (editing ? editing.id : 'new') ? state.draft : { for: editing ? editing.id : 'new', ...src, lastWatered: todayKey(), speciesChosen: !!editing };
+  const draft = state.draft && state.draft.for === (editing ? editing.id : 'new') ? state.draft : readPlantDraft(editing ? editing.id : 'new') || { for: editing ? editing.id : 'new', ...src, lastWatered: todayKey(), speciesChosen: !!editing };
   state.draft = draft;
+  draft.previewId ||= editing?.id || uid();
+  const preview = h('div', { class: 'add-preview', 'aria-hidden': 'true' });
+  function updatePreview() {
+    preview.replaceChildren(potEl({ ...draft, id: draft.previewId, log: [{ type: 'water', date: todayKey() }] }));
+  }
   const t = todayKey();
 
   const field = (id, label, input, help) => h('div', { class: 'field' }, h('label', { class: 'label', for: id, text: label }), input, help ? h('p', { class: 'help', id: id + '-help', text: help }) : null, h('p', { class: 'field-error', id: id + '-err', hidden: true }));
@@ -1798,29 +1923,37 @@ function viewEdit(r) {
     const q = spSearch.value.trim().toLowerCase();
     const matches = CARE_LIBRARY.filter(s => !s.generic && (!q || [s.name, s.botanical, ...(s.aliases || []), ...(s.botanicalSynonyms || [])].some(x => x.toLowerCase().includes(q))));
     const opt = (key, label, sub) => h('button', { type: 'button', class: 'species-opt', 'aria-pressed': String(draft.speciesChosen && draft.speciesKey === key), onclick: () => pick(key) },
+      key ? potEl({ id: key, speciesKey: key, acquiredDate: todayKey(), log: [] }) : icon('plants'),
       h('span', null, h('span', { class: 'sp-name', text: label }), sub ? h('span', { class: 'sp-bot', text: sub }) : null), icon('check', 'ico tick'));
-    spList.replaceChildren(...matches.map(s => opt(s.key, s.name, s.botanical)), opt(null, 'Other / not sure', 'Set your own schedule'));
+    spList.replaceChildren(...matches.slice(0, q ? 30 : 8).map(s => opt(s.key, s.name, s.botanical)));
     const cur = draft.speciesChosen ? (CARE_BY_KEY[draft.speciesKey] ? CARE_BY_KEY[draft.speciesKey].name : 'Other / not sure') : null;
-    spChosen.textContent = cur ? `Selected: ${cur}` : 'No species selected yet.';
+    spChosen.textContent = cur ? `Selected: ${cur}` : '';
   };
   const pick = key => {
     draft.speciesKey = key; draft.speciesChosen = true;
-    if (draft.fromScan) { draft.fromScan = null; draft.sci = null; scanCard.remove(); }
+    if (draft.fromScan) { draft.fromScan = null; draft.sci = null; scanCard?.remove(); }
     const sp = CARE_BY_KEY[key];
     if (sp) {
       draft.waterEveryDays = sp.waterEveryDays; draft.feedEveryDays = sp.feedEveryDays; draft.light = sp.light;
       waterI.value = sp.waterEveryDays; feedI.value = sp.feedEveryDays; lightS.value = sp.light;
       if (!draft.name.trim()) { draft.name = sp.name.replace(/ \(.*\)$/, ''); nameI.value = draft.name; }
-      toast(`Filled in care for ${sp.name}. Change anything you like.`);
     }
     drawSpecies();
+    spPicker.hidden = true;
+    chooseSpecies.lastChild.textContent = 'Change species';
+    chooseSpecies.hidden = false;
+    carePet.textContent = sp ? petText(sp) : 'Pet safety depends on the species.';
+    updatePreview();
+    showStage(1);
   };
   spSearch.addEventListener('input', drawSpecies);
   drawSpecies();
   // After a scan the kind is already chosen: show it, keep the full list one tap away.
   const fs = !editing && draft.fromScan;
-  const spPicker = h('div', { class: 'sp-picker', hidden: !!fs }, spSearch, spList);
-  const spChange = fs ? h('button', { type: 'button', class: 'link-btn', onclick: e => { spPicker.hidden = false; e.currentTarget.remove(); spSearch.focus(); } }, 'Change') : null;
+  const spPicker = h('div', { class: 'sp-picker', hidden: true }, spSearch, spList);
+  const chooseSpecies = h('button', { type: 'button', class: 'btn secondary', onclick: () => { spPicker.hidden = false; chooseSpecies.hidden = true; spSearch.focus(); } }, icon('search'), draft.speciesChosen ? 'Change species' : 'Plant library');
+  const knownSpecies = CARE_BY_KEY[draft.speciesKey];
+  const carePet = h('p', { class: 'hint', text: knownSpecies ? petText(knownSpecies) : 'Pet safety depends on the species.' });
   const scanCard = !fs ? null : h('div', { class: 'scan-result' },
     draft.newPhoto ? h('img', { class: 'scan-result-img', src: draft.newPhoto.url, alt: '', decoding: 'async' }) : null,
     h('div', { class: 'scan-result-text' },
@@ -1836,15 +1969,15 @@ function viewEdit(r) {
 
   // Photo
   const photoPrev = h('div', { class: 'photo-prev' });
-  const dropNew = () => { if (draft.newPhoto) URL.revokeObjectURL(draft.newPhoto.url); draft.newPhoto = null; };
+  const dropNew = () => { if (draft.newPhoto) URL.revokeObjectURL(draft.newPhoto.url); draft.newPhoto = null; delete draft.draftPhoto; };
   const drawPhoto = () => photoPrev.replaceChildren(draft.newPhoto || hasPhoto(draft)
     ? h('div', { class: 'photo-row' },
       draft.newPhoto ? h('img', { src: draft.newPhoto.url, alt: 'Selected photo', decoding: 'async' }) : photoImg(...thumbOf(draft), { alt: 'Selected photo' }),
-      h('button', { type: 'button', class: 'link-btn', onclick: () => { dropNew(); draft.photo = draft.thumb = draft.photoId = draft.thumbId = null; drawPhoto(); } }, 'Remove photo'))
+      h('button', { type: 'button', class: 'link-btn', onclick: () => { dropNew(); draft.photo = draft.thumb = draft.photoId = draft.thumbId = null; drawPhoto(); updatePreview(); persistPlantDraft(draft); } }, 'Remove photo'))
     : h('p', { class: 'muted small', text: 'Optional. Without a photo, we draw a little pot.' }));
   const onPhoto = async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    try { const r = await processPhoto(f); dropNew(); draft.newPhoto = { ...r, url: URL.createObjectURL(r.thumb) }; drawPhoto(); } catch (x) { toast('Sorry, that photo could not be read.'); }
+    try { const r = await processPhoto(f); dropNew(); draft.newPhoto = { ...r, url: URL.createObjectURL(r.thumb) }; drawPhoto(); updatePreview(); await persistDraftPhoto(draft); } catch (x) { toast('Sorry, that photo could not be read.'); }
   };
   drawPhoto();
 
@@ -1858,7 +1991,7 @@ function viewEdit(r) {
   const potS = h('select', { id: 'f-pot', class: 'input', onchange: e => { draft.potSize = e.target.value; } }, POT_SIZES.map(s => h('option', { value: s, selected: draft.potSize === s }, POT_SIZE_LABEL[s])));
   const notesI = h('textarea', { id: 'f-notes', class: 'input', rows: 3, maxlength: 500, value: draft.notes, oninput: e => { draft.notes = e.target.value; } });
 
-  const close = () => { state.draft = null; go(editing ? `#/plant/${encodeURIComponent(editing.id)}` : (history.length > 1 ? '#/plants' : '#/today')); };
+  const close = () => { clearPlantDraft(); go(editing ? `#/plant/${encodeURIComponent(editing.id)}` : (history.length > 1 ? '#/plants' : '#/today')); };
 
   const saveForm = async () => {
     const t = todayKey(); // not the day the form was opened: it may have been left open past midnight
@@ -1873,8 +2006,14 @@ function viewEdit(r) {
     if (fv && (!Number.isInteger(Number(fv)) || Number(fv) < 1 || Number(fv) > 180)) bad(feedI, 'Use a whole number between 1 and 180, or leave it empty.');
     if (!editing && (!isKey(draft.lastWatered) || draft.lastWatered > t)) bad(lastI, 'Pick a date that is today or earlier.');
     if (draft.acquiredDate && (!isKey(draft.acquiredDate) || draft.acquiredDate > t)) bad(acqI, 'Pick a date that is today or earlier, or leave it empty.');
-    if (errs.length) { errs[0].focus(); return; }
-    let base = editing || { id: uid(), addedAt: Date.now(), log: [], growth: [] };
+    if (errs.length) {
+      showStage(stages.findIndex(stage => stage.contains(errs[0])), false);
+      errs[0].closest('details')?.setAttribute('open', '');
+      errs[0].focus(); return;
+    }
+    const sameName = !editing && state.plants.some(p => p.name.toLowerCase() === draft.name.trim().toLowerCase());
+    if (sameName && !await ask({ title: 'A plant already has this name', body: 'You can add another plant with the same name.', confirmLabel: 'Add anyway' })) return;
+    let base = editing || { id: draft.previewId, addedAt: Date.now(), log: [], growth: [] };
     if (editing) { const cur = await DB.getPlant(editing.id).catch(() => null); if (cur) base = { ...editing, log: cur.log, growth: cur.growth, health: cur.health }; } // care logged in another window meanwhile
     const np = draft.newPhoto, recs = [];
     let photoId = draft.photoId || null, thumbId = draft.thumbId || null;
@@ -1884,57 +2023,102 @@ function viewEdit(r) {
     }
     const gone = editing ? [editing.photoId, editing.thumbId].filter(x => x && x !== photoId && x !== thumbId) : [];
     const p = normalizePlant({ ...base, name: draft.name.trim(), speciesKey: draft.speciesKey, room: draft.room.trim(), light: draft.light, waterEveryDays: wv,
-      feedEveryDays: fv ? Number(fv) : null, potSize: draft.potSize, potColor: draft.potColor, sci: draft.sci, acquiredDate: draft.acquiredDate || t, notes: draft.notes.trim(),
+      feedEveryDays: fv ? Number(fv) : null, potSize: draft.potSize, potColor: draft.potColor, potStyle: draft.potStyle, plantStage: draft.plantStage, sci: draft.sci, acquiredDate: draft.acquiredDate || t, notes: draft.notes.trim(),
       photoId, thumbId, photo: np ? null : draft.photo, thumb: np ? null : draft.thumb });
     if (!editing) p.log.push({ type: 'water', date: draft.lastWatered });
     try { await DB.putPlantAndPhotos(p, recs, gone); } catch (x) { saveFailed(x); return; } // nothing changed: the form stays as it was
     if (editing) Object.assign(editing, p); else state.plants.push(p);
     gone.forEach(forgetPhoto); if (np) { URL.revokeObjectURL(np.url); draft.newPhoto = null; }
-    state.draft = null; updateBadge();
+    clearPlantDraft(); updateBadge();
+    if (!editing) state.welcomePlant = p.id;
     toast(editing ? 'Saved' : `${p.name} is on your windowsill`);
     go(`#/plant/${encodeURIComponent(p.id)}`);
     if (np) storageWarning();
   };
-  const form = h('form', { class: 'sheet-form', novalidate: true, onsubmit: async e => {
-    e.preventDefault();
-    if (form.dataset.saving) return; // double tap on Save
-    form.dataset.saving = '1';
-    try { await saveForm(); } finally { delete form.dataset.saving; }
-  } },
-    h('header', { class: 'sheet-head' },
-      h('button', { type: 'button', class: 'link-btn', onclick: close }, 'Cancel'),
-      h('h1', { text: editing ? 'Edit plant' : 'Add plant' }),
-      h('button', { type: 'submit', class: 'btn primary small' }, 'Save')),
-    h('div', { class: 'sheet-body' },
-      scanCard || (editing ? null : h('div', { class: 'field scan-cta' }, h('button', { type: 'button', class: 'btn secondary wide', onclick: () => { state.scanFrom = 'add'; go('#/scan'); } }, icon('scan'), 'Scan the plant to identify it'),
-        h('p', { class: 'help', text: 'Or pick the kind of plant yourself below.' }))),
-      h('div', { class: 'field' }, h('label', { class: 'label', for: 'f-species', text: 'What kind of plant?' }),
-        h('p', { class: 'help', id: 'f-species-help', text: 'Picking one fills in a care schedule for you.' }),
-        fs ? h('div', { class: 'chosen-row' }, spChosen, spChange) : spChosen, spPicker),
-      field('f-name', 'Nickname', nameI),
-      field('f-room', 'Room', roomI),
-      h('datalist', { id: 'room-list' }, rooms().map(rm => h('option', { value: rm }))),
+
+  const optionSelect = (label, key, options, fallback) => h('label', { class: 'add-select' }, label,
+    h('select', { class: 'input', onchange: e => { draft[key] = e.target.value; } },
+      Object.entries(options).map(([value, text]) => h('option', { value, text, selected: value === (draft[key] || fallback) }))));
+  const adjust = (field, name, max) => h('div', { class: 'add-adjust' }, [-1, 1].map(delta =>
+    h('button', { type: 'button', class: 'btn secondary small', 'aria-label': (delta < 0 ? 'Decrease ' : 'Increase ') + name,
+      onclick: () => {
+        field.value = Math.max(field === feedI ? 0 : 1, Math.min(max, (+field.value || 0) + delta)) || '';
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      } }, delta < 0 ? '−' : '+')));
+  const forward = (text, index) => h('button', { type: 'button', class: 'btn primary add-forward', onclick: () => showStage(index) }, text);
+  const heading = text => h('h2', { text, tabindex: '-1' });
+  const stages = [
+    h('section', { class: 'add-stage' }, heading('Identify your plant'),
+      h('p', { class: 'help', id: 'f-species-help', text: 'Choose a species to get suggested care.' }), spChosen,
+      h('div', { class: 'add-methods' }, editing ? null : h('button', { type: 'button', class: 'btn secondary',
+        onclick: () => { persistPlantDraft(draft); state.scanFrom = 'add'; go('#/scan'); } }, icon('scan'), 'Scan a plant'),
+        chooseSpecies, h('button', { type: 'button', class: 'btn secondary', onclick: () => pick(null) }, icon('edit'), 'Add manually')),
+      spPicker),
+    h('section', { class: 'add-stage' }, heading('Make it yours'), scanCard, preview, field('f-name', 'Nickname', nameI), field('f-room', 'Room', roomI),
+      rooms().length ? h('div', { class: 'add-rooms' }, rooms().map(room => h('button', { type: 'button', class: 'chip',
+        onclick: () => { roomI.value = room; roomI.dispatchEvent(new Event('input', { bubbles: true })); } }, room))) : null,
       h('div', { class: 'field' }, h('span', { class: 'label', text: 'Photo' }), photoPrev,
         h('div', { class: 'photo-btns', id: 'photo-select', tabindex: '-1' },
           h('input', { type: 'file', accept: 'image/*', capture: 'environment', id: 'f-cam', class: 'sr-only', onchange: onPhoto }),
           h('label', { for: 'f-cam', class: 'btn secondary small' }, icon('camera'), 'Take photo'),
           h('input', { type: 'file', accept: 'image/*', id: 'f-lib', class: 'sr-only', onchange: onPhoto }),
           h('label', { for: 'f-lib', class: 'btn secondary small' }, icon('image'), 'Choose photo'))),
+      h('details', { class: 'add-options' }, h('summary', { text: 'Pot and plant details' }), potColorF,
+        optionSelect('Pot style', 'potStyle', POT_STYLES, 'classic'), optionSelect('Growth stage', 'plantStage', PLANT_STAGES, 'medium'),
+        field('f-pot', 'Pot size', potS), field('f-acq', 'Date acquired', acqI)),
+      forward('Continue to care', 2)),
+    h('section', { class: 'add-stage' }, heading('Set up care'),
+      h('div', { class: 'two' },
+        h('div', null, field('f-water', 'Water every (days)', waterI), adjust(waterI, 'watering interval', 90)),
+        h('div', null, field('f-feed', 'Feed every (days)', feedI), adjust(feedI, 'feeding interval', 180))),
       editing ? null : field('f-last', 'Last watered', lastI),
-      h('div', { class: 'two' }, field('f-water', 'Water every (days)', waterI), field('f-feed', 'Feed every (days)', feedI)),
-      field('f-light', 'Light where it lives', lightS),
-      potColorF,
-      field('f-pot', 'Pot size', potS),
-      field('f-acq', 'Got it on', acqI),
-      field('f-notes', 'Notes', notesI),
-      h('p', { class: 'hint', text: 'Intervals are starting points: always check the soil first.' }),
-      h('div', { class: 'form-end' },
-        h('button', { type: 'submit', class: 'btn primary wide' }, editing ? 'Save changes' : 'Add plant'),
-        editing ? h('button', { type: 'button', class: 'btn danger-outline wide', onclick: async () => {
+      field('f-light', 'Light where it lives', lightS), carePet,
+      h('details', { class: 'add-options' }, h('summary', { text: 'Notes' }), field('f-notes', 'Plant notes', notesI)),
+      h('button', { type: 'submit', class: 'btn primary wide' }, editing ? 'Save changes' : 'Add to my windowsill'),
+      editing ? h('button', { type: 'button', class: 'btn danger-outline wide', onclick: async () => {
           if (!(await ask({ title: `Delete ${editing.name}?`, body: 'Its care history and photos will be deleted too. This cannot be undone.', confirmLabel: 'Delete plant', danger: true }))) return;
-          await DB.deletePlantAndPhotos(editing.id); [editing.photoId, editing.thumbId, ...editing.growth.map(g => g.id)].forEach(forgetPhoto); state.plants = state.plants.filter(x => x !== editing); state.draft = null; updateBadge();
+          await DB.deletePlantAndPhotos(editing.id); [editing.photoId, editing.thumbId, ...editing.growth.map(g => g.id)].forEach(forgetPhoto); state.plants = state.plants.filter(x => x !== editing); clearPlantDraft(); updateBadge();
           toast(`${editing.name} deleted`); go('#/plants');
-        } }, icon('trash'), 'Delete plant') : null)));
+        } }, icon('trash'), 'Delete plant') : null)
+  ];
+  const controls = ['Identify', 'Customize', 'Care'].map((label, index) => h('button', {
+    type: 'button', class: 'add-step', onclick: () => showStage(index)
+  }, label));
+  function showStage(index, focus = true) {
+    if (!stages[index]) return;
+    stages.forEach((section, i) => { section.hidden = i !== index; });
+    controls.forEach((button, i) => {
+      if (i === index) button.setAttribute('aria-current', 'step');
+      else button.removeAttribute('aria-current');
+    });
+    draft.stage = index;
+    persistPlantDraft(draft);
+    if (focus) {
+      appScroller().scrollTo(0, 0);
+      stages[index].querySelector('h2').focus({ preventScroll: true });
+      if (!reduceMotion()) stages[index].animate?.([{ transform: 'translateY(6px)' }, { transform: 'translateY(0)' }], { duration: 180 });
+    }
+  }
+  const form = h('form', { class: 'sheet-form', novalidate: true,
+    oninput: e => { if (e.target !== spSearch) persistPlantDraft(draft); },
+    onchange: () => { updatePreview(); persistPlantDraft(draft); },
+    onsubmit: async e => {
+      e.preventDefault();
+      if (form.dataset.saving) return;
+      form.dataset.saving = '1';
+      try { await saveForm(); } finally { delete form.dataset.saving; }
+    } },
+    h('header', { class: 'sheet-head' },
+      h('button', { type: 'button', class: 'link-btn', onclick: close }, 'Cancel'),
+      h('h1', { text: editing ? 'Edit plant' : 'Add plant' }),
+      h('button', { type: 'submit', class: 'btn primary small' }, 'Save')),
+    h('div', { class: 'sheet-body add-flow' }, h('nav', { class: 'add-progress', 'aria-label': 'Add plant steps' }, controls), stages));
+  const focus = state.focusField;
+  const initial = focus === 'f-species' ? 0 : focus === 'f-name' || focus === 'photo-select' ? 1 : draft.stage ?? (editing ? 1 : 0);
+  if (focus === 'f-species') { spPicker.hidden = false; chooseSpecies.hidden = true; }
+  if (focus === 'f-name' && !editing) draft.speciesChosen = true;
+  showStage(initial, false);
+  updatePreview();
   return h('div', { class: 'view sheet' }, form);
 }
 
@@ -1955,6 +2139,8 @@ function normalizePlant(x) {
     waterEveryDays: int(x.waterEveryDays, 1, 90) || 7,
     feedEveryDays: int(x.feedEveryDays, 1, 180),
     potSize: POT_SIZES.includes(x.potSize) ? x.potSize : '',
+    ...(own(POT_STYLES, x.potStyle) ? { potStyle: x.potStyle } : {}),
+    ...(own(PLANT_STAGES, x.plantStage) ? { plantStage: x.plantStage } : {}),
     potColor: own(POT_COLORS, x.potColor) ? x.potColor : 'terracotta',
     acquiredDate: isKey(x.acquiredDate) ? x.acquiredDate : todayKey(),
     notes: str(x.notes, 500),
@@ -2107,8 +2293,13 @@ function docPick() {
   const st = state.doctor;
   const { wrap, body } = docShell(1, 'Plant check-up', 'Which plant needs a check-up?');
   const pick = p => {
-    if (!p || p.id !== st.plantId || st.viewing || st.result) startCheckup(p);
+    const current = state.doctor;
+    if (!p || p.id !== current.plantId || current.viewing || current.result) startCheckup(p);
+    for (const button of list.querySelectorAll('.doc-plant')) {
+      button.setAttribute('aria-pressed', String(button.dataset.plant === p?.id));
+    }
     go('#/doctor/see');
+    history.replaceState({ ...history.state, fromDoctorPicker: true }, '');
   };
   const search = h('input', { type: 'search', class: 'doc-search', placeholder: 'Search by name, species or room', 'aria-label': 'Search by name, species or room' });
   const list = h('ul', { class: 'doc-plants', 'aria-label': 'Your plants' });
@@ -2125,8 +2316,9 @@ function docPick() {
     const first = shown;
     for (const { p, days } of batch) {
       const status = isSnoozed(p) ? 'Paused' : days < 0 ? 'Overdue' : p.room;
-      list.append(h('li', null, h('button', { type: 'button', class: 'doc-plant', 'aria-pressed': String(st.plantId === p.id), onclick: () => pick(p) },
+      list.append(h('li', null, h('button', { type: 'button', class: 'doc-plant', 'data-plant': p.id, 'aria-pressed': String(st.plantId === p.id), onclick: () => pick(p) },
         thumbEl(p, 'thumb doc-thumb'), h('span', { class: 'doc-plant-name', text: p.name }),
+        h('span', { class: 'doc-plant-check', 'aria-hidden': 'true' }, icon('check')),
         status ? h('span', { class: 'doc-plant-status' + (status === 'Overdue' ? ' late-text' : ''), text: status }) : null)));
     }
     shown += batch.length;
@@ -2164,6 +2356,26 @@ function docPick() {
 function docSee() {
   const st = state.doctor, p = docPlant();
   const { wrap, body } = docShell(2, 'What do you see?', `Pick up to ${DOC_MAX_SYMPTOMS} symptoms${p ? ` for ${p.name}` : ''}.`);
+  if (state.plants.length && history.state?.fromDoctorPicker) {
+    const back = () => history.back();
+    body.prepend(h('div', { class: 'doc-current pad' },
+      h('button', { type: 'button', class: 'link-btn', onclick: back }, icon('back'), 'Change plant'),
+      h('span', { text: p ? p.name : 'Unlisted plant' })));
+    let start;
+    body.addEventListener('touchstart', e => {
+      start = e.touches.length === 1 ? e.touches[0] : null;
+    }, { passive: true });
+    body.addEventListener('touchcancel', () => { start = null; });
+    body.addEventListener('touchend', e => {
+      const end = e.changedTouches[0];
+      if (start && end && end.clientX - start.clientX > 72 &&
+          end.clientX - start.clientX > 2 * Math.abs(end.clientY - start.clientY)) {
+        if (e.cancelable) e.preventDefault();
+        back();
+      }
+      start = null;
+    }, { passive: false });
+  }
   const hint = h('p', { class: 'doc-hint', role: 'status', 'aria-live': 'polite' });
   const next = h('button', { type: 'button', class: 'btn primary wide doc-next', onclick: () => {
     if (!st.symptoms.length) return;
@@ -2716,7 +2928,7 @@ async function resetAll() {
   await DB.clearPlants(); await DB.clearPhotos(); forgetAllPhotos();
   clearDoctorDraft(); state.doctor = docFresh(); state.plants = [];
   try { localStorage.removeItem('ws-collection'); } catch {}
-  state.filter = collectionPrefs(); profileViews.clear();
+  state.filter = collectionPrefs(); profileViews.clear(); clearPlantDraft();
   state.settings = { winterMode: 'auto', hemisphere: guessHemisphere(), reminderTime: '09:00', calendarMode: 'daily' };
   await saveSettings();
   for (const k of ['lastIcsExport', 'lastBackup', 'backupNudgeUntil', 'plantnetConsent', 'noteSeen']) { state.meta[k] = null; await DB.setMeta(k, null); }

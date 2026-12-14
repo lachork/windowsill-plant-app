@@ -1201,3 +1201,51 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
   .stat strong { font-size: .93rem; }
   .journal-links .link-btn { font-size: .8rem; }
 }
+
+/* Add and edit plant */
+.add-flow { padding-top: 12px; }
+.add-progress { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 30px; background: var(--green-soft); margin-bottom: 20px; }
+.add-step { min-height: 44px; border: 0; border-radius: 24px; background: transparent; color: var(--green-ink); font: 700 .95rem var(--head); cursor: pointer; }
+.add-step[aria-current=step] { background: var(--card); box-shadow: inset 0 1px #fff4, 0 2px 6px #14351d22; }
+.add-stage > h2 { margin-bottom: 12px; }
+.add-stage > h2:focus { outline: 0; }
+.add-methods { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.add-methods .btn { flex: 1 0 120px; min-height: 46px; }
+.add-flow .species-opt { display: grid; grid-template-columns: 42px minmax(0,1fr) 20px; gap: 8px; align-items: center; }
+.add-flow .species-opt .potwrap, .add-flow .species-opt .pot { display: block; width: 36px; }
+.add-preview { display: grid; place-items: center; height: 175px; border-radius: 22px; overflow: hidden; background: radial-gradient(ellipse at 50% 100%,#b1d5b9,var(--green-soft)); margin-bottom: 16px; }
+.add-preview .potwrap, .add-preview .pot { display: block; width: 121px; }
+.add-select { display: block; margin-block: 10px; font-weight: 700; }
+.add-rooms { display: flex; gap: 7px; overflow-x: auto; margin: -6px 0 14px; }
+.add-rooms .chip { white-space: nowrap; min-height: 44px; border-radius: 24px; }
+.add-options { border: 1px solid var(--line); border-radius: 16px; padding: 0 12px; margin: 12px 0; }
+.add-options summary { padding: 12px 0; cursor: pointer; font-weight: 700; color: var(--green-ink); }
+.add-forward { width: 100%; margin-block: 14px 4px; }
+.add-adjust { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-bottom: 14px; }
+.add-adjust button { min-height: 44px; font-size: 1.15rem; }
+.add-flow .scan-result-btns button[type=submit] { display: none; }
+.add-flow .danger-outline { margin-top: 12px; }
+.doctor-swipe, .doctor-swipe body { overscroll-behavior-x: none; }
+.doctor-swipe .doc-step { touch-action: pan-y pinch-zoom; }
+.doc-current { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--green-ink); font-weight: 700; }
+.doc-current .link-btn { display: flex; gap: 4px; align-items: center; min-height: 44px; flex: none; }
+.doc-current span { overflow-wrap: anywhere; }
+.doc-plant { position: relative; }
+.doc-plant-check { display: none; position: absolute; top: 8px; right: 8px; padding: 4px; border-radius: 50%; background: var(--green-ink); color: var(--card); }
+.doc-plant-check .ico { width: 16px; height: 16px; }
+.doc-plant[aria-pressed=true] .doc-plant-check { display: grid; }
+@media (prefers-color-scheme: dark) {
+  .add-preview { background: radial-gradient(ellipse at 50% 100%,#395a49,var(--green-soft)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .plant-welcome .detail-pot, .plant-welcome .detail-photo { animation: plant-arrive .42s cubic-bezier(.2,.85,.23,1); }
+  @keyframes plant-arrive { from { transform: scale(.9); opacity: .45; } }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pot-recovery { animation: recovery-appear .28s ease-out both; }
+  @keyframes recovery-appear { from { opacity: 0; } }
+}
+.add-flow .chosen:empty { display: none; }
+.add-adjust { margin-top: -9px; }
+.add-flow input[type=number] { appearance: textfield; }
+.add-flow input[type=number]::-webkit-inner-spin-button { appearance: none; }

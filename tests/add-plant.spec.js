@@ -1,0 +1,89 @@
+const { test, expect, boot, seed, noHScroll } = require('./helpers');
+
+test('add flow shows botanical preview and restores a customized draft @webkit', async ({ page }) => {
+  await boot(page, { hash: '#/add' });
+  await page.getByRole('button', { name: 'Plant library', exact: true }).click();
+  await page.fill('#f-species', 'Epipremnum aureum');
+  await page.getByRole('button', { name: /Marble Queen pothos/ }).click();
+  await expect(page.locator('#f-name')).toBeVisible();
+  await expect(page.locator('#f-species')).toBeHidden();
+  const initial = await page.locator('.add-preview svg').innerHTML();
+  await page.fill('#f-name', 'Marble');
+  await page.locator('.add-options summary', { hasText: 'Pot and plant details' }).click();
+  await page.getByLabel('Pot style').selectOption('bowl');
+  await page.getByLabel('Growth stage').selectOption('mature');
+  expect(await page.locator('.add-preview svg').innerHTML()).not.toBe(initial);
+  await page.reload();
+  await expect(page.locator('#f-name')).toHaveValue('Marble');
+  await page.locator('.add-options summary', { hasText: 'Pot and plant details' }).click();
+  await expect(page.getByLabel('Growth stage')).toHaveValue('mature');
+  await page.getByRole('button', { name: 'Continue to care' }).click();
+  await expect(page.locator('.add-stage:visible')).toContainText('Cats:');
+  const water = Number(await page.locator('#f-water').inputValue());
+  await page.getByRole('button', { name: 'Increase watering interval' }).click();
+  await expect(page.locator('#f-water')).toHaveValue(String(water + 1));
+  await page.getByRole('button', { name: 'Add to my windowsill' }).click();
+  await expect(page.locator('.detail h1')).toHaveText('Marble');
+  const saved = await page.evaluate(() => state.plants.map(p => [p.speciesKey, p.potStyle, p.plantStage, p.waterEveryDays]));
+  expect(saved).toEqual([['marble-queen-pothos', 'bowl', 'mature', water + 1]]);
+  expect(await noHScroll(page)).toBe(true);
+});
+
+test('manual add offers to keep a duplicate, and cancel clears the draft @webkit', async ({ page }) => {
+  await boot(page, { hash: '#/add' });
+  await seed(page, [{ name: 'Basil' }]);
+  await page.getByRole('button', { name: 'Add manually' }).click();
+  await page.fill('#f-name', 'Basil');
+  await page.locator('.sheet-head button[type=submit]').click();
+  await expect(page.locator('dialog[open]')).toContainText('already has this name');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+  expect(await page.evaluate(() => state.plants.length)).toBe(1);
+  await page.locator('.sheet-head button').first().click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('ws-plant-draft'))).toBeNull();
+});
+
+test('Doctor selection is visible before routing and a content swipe returns to the selected plant @webkit', async ({ page }) => {
+  await boot(page);
+  await seed(page, [{ name: 'Aloe' }, { name: 'Pothos' }]);
+  await page.evaluate(() => { location.hash = '#/doctor'; });
+  const plant = page.locator('.doc-plant', { hasText: 'Pothos' });
+  await expect(plant).toBeVisible();
+  await plant.evaluate(button => {
+    button.click();
+    window.pressedBeforeRoute = button.getAttribute('aria-pressed');
+  });
+  expect(await page.evaluate(() => window.pressedBeforeRoute)).toBe('true');
+  await expect(page.locator('.doc-current')).toContainText('Pothos');
+  const tabbarTop = await page.locator('.tabbar').evaluate(el => el.getBoundingClientRect().top);
+  await page.locator('.doc-step').evaluate(body => {
+    const begin = new Event('touchstart', { bubbles: true });
+    Object.defineProperty(begin, 'touches', { value: [{ clientX: 40, clientY: 200 }] });
+    body.dispatchEvent(begin);
+    const end = new Event('touchend', { bubbles: true, cancelable: true });
+    Object.defineProperty(end, 'changedTouches', { value: [{ clientX: 170, clientY: 204 }] });
+    body.dispatchEvent(end);
+  });
+  await expect(plant).toHaveAttribute('aria-pressed', 'true');
+  await expect(plant.locator('.doc-plant-check')).toBeVisible();
+  expect(await page.locator('.tabbar').evaluate(el => el.getBoundingClientRect().top)).toBe(tabbarTop);
+  expect(await page.locator('.doc-head').evaluate(el => el.getAnimations().length)).toBe(0);
+});
+
+
+test('a draft restores the optional photo after reopening @webkit', async ({ page }) => {
+  await boot(page, { hash: '#/add' });
+  await page.getByRole('button', { name: 'Add manually' }).click();
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    canvas.getContext('2d').fillRect(0, 0, 64, 64);
+    return canvas.toDataURL().split(',')[1];
+  });
+  await page.setInputFiles('#f-lib', { name: 'fern.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await expect.poll(() => page.evaluate(() => !!JSON.parse(localStorage.getItem('ws-plant-draft')).draftPhoto)).toBe(true);
+  await page.reload();
+  await expect(page.locator('.photo-prev img')).toBeVisible();
+  await page.fill('#f-name', 'Fern');
+  await page.locator('.sheet-head button[type=submit]').click();
+  await expect(page.locator('.detail-photo')).toBeVisible();
+});

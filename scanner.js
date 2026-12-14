@@ -381,6 +381,8 @@ async function addFromScan(m) {
   d.fromScan = m ? { name: d.name, sci: m.sci, score: m.score, how: m.care ? m.care.how : 'general' } : null;
   if (photo) { if (d.newPhoto) URL.revokeObjectURL(d.newPhoto.url); d.newPhoto = { ...photo, url: URL.createObjectURL(photo.thumb) }; }
   state.draft = d;
+  d.stage = 1;
+  try { await persistDraftPhoto(d); } catch { persistPlantDraft(d); }
   go('#/add');
 }
 
