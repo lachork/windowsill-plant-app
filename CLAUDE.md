@@ -121,10 +121,10 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
   shelf pot and cross-fades, and main + tab bar fade in. Any other route: overlay fades out. Web Animations API.
 - Cold launch only (it is static markup, so it plays once per page load; never on visibilitychange or routing).
   Not at all after an update reload: the inline script removes #intro if sessionStorage `ws-reloaded` is < 10s old.
+- Tap (click, so the tap can't fall through) or any key skips straight to the end. The app renders underneath
+  immediately; the update banner waits until the overlay is gone.
 - The morph lands on the first non-overdue pot that is on screen (else the first pot); the intro ledge fades out
   in the first 30% of the morph so no grey bar is left under the shrinking band.
-  Tap (click, so the tap can't fall through) or any key skips straight to the end. The app renders underneath
-  immediately; the update banner waits until the overlay is gone.
 - Launch screen: manifest `background_color` #17452c (Android splash); `apple-touch-startup-image` tags for iPhone
   (11 sizes incl. iPhone Air 1260×2736);
   status bar `black-translucent` with a fixed green `body::before` strip of height env(safe-area-inset-top) so the
