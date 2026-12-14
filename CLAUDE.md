@@ -227,7 +227,7 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
 - iOS Home Screen launch bug (1.7.4): iOS sometimes lays the page out a status bar's height short on a cold launch,
   so bottom-pinned things float above a blank band. `watchIOSGap()` (app.js, iPhone + standalone only) measures it
   with a fixed zero-height probe at bottom:0 vs `screen.height` and sets `--ios-gap`; every fixed `bottom:` rule in
-  styles.css subtracts `var(--ios-gap, 0px)`. A new bottom-pinned element must do the same. Test: audit A25.
+  styles.css subtracts `var(--ios-gap, 0px)`. A new bottom-pinned element must do the same. Measure at launch and after settled layout changes only. Scrolling and visual viewport events can return transient offsets. Tests: audit A25 and bottom-tabs.spec.js.
 - Today rows (`li.row`) are a grid: [thumb + text (min-width 0)] [button, never shrinks]; "Still damp"
   (`.row-extra`) sits in row 2 under the text column. Names clamp to 2 lines; rooms (`.row-room`) are one line
   with ellipsis and wrap below the status when both don't fit. Cards: name 2 lines, room 1 line.

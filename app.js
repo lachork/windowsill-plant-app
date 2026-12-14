@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.10.1';
+const APP_VERSION = '1.10.2';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -802,11 +802,22 @@ function fixIOSGap() {
 }
 function watchIOSGap() {
   fixIOSGap();
-  let queued = false; const later = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; fixIOSGap(); }); } };
-  ['resize', 'orientationchange', 'pageshow', 'scroll', 'focusout'].forEach(ev => addEventListener(ev, later, { passive: true }));
-  if (window.visualViewport) visualViewport.addEventListener('resize', later);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') later(); });
-  [100, 400, 1000, 2500, 5000].forEach(ms => setTimeout(later, ms));
+  if (!gapProbe) return;
+  // The visual viewport can move while the layout viewport is unchanged.
+  // Never feed those transient scroll offsets back into fixed elements.
+  let timer;
+  const settled = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (document.hidden || (window.visualViewport && visualViewport.scale !== 1)) return;
+      fixIOSGap();
+    }, 180);
+  };
+  for (const event of ['resize', 'orientationchange', 'pageshow', 'focusout']) {
+    window.addEventListener(event, settled);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) settled(); });
+  settled();
 }
 /* On iPhone, Safari and the Home Screen app have SEPARATE storage, and Safari may wipe it after ~7 days unused. */
 const safariMode = () => isIOS && !isStandalone();
