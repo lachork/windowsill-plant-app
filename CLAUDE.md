@@ -1,7 +1,8 @@
 # Windowsill — plant-care PWA
 
 An installable, offline-first plant-care app for one non-technical person on their own phone (iPhone or Android).
-No backend, no accounts, no analytics, no third-party requests. All data stays on the phone.
+No backend, no accounts, no analytics, no trackers. All data stays on the phone, with ONE exception: the scanner's
+plant ID (Pl@ntNet), described under "Scanner" below.
 
 - Live: https://lachork.github.io/windowsill-plant-app/ (repo: github.com/lachork/windowsill-plant-app) (GitHub Pages, `main` branch, repo root)
 - Version: `APP_VERSION` in `app.js` (shown in Settings → About)
@@ -11,7 +12,9 @@ No backend, no accounts, no analytics, no third-party requests. All data stays o
 index.html            shell: <main>, bottom tab bar, toast region (aria-live), <dialog>
 styles.css            all styles; light + dark (prefers-color-scheme); mobile-first 390px
 app.js                everything else: dates, IndexedDB, routing, views, pot SVG, ics, backup
-care-library.js       CARE_LIBRARY (22 species), CARE_BY_KEY, SYMPTOMS (plant doctor data)
+care-library.js       CARE_LIBRARY (161 species), CARE_GROUPS, ASPCA_FIXES, CARE_BY_KEY, SYMPTOMS (plant doctor)
+scanner.js            plant scanner: camera, overlay, on-device color check, capture, Pl@ntNet identify (loaded before app.js)
+config.js             PLANTNET_KEY ('YOUR_KEY' = plant ID off; the color check still works)
 manifest.webmanifest  relative paths (start_url/scope "./") so it works under the Pages subpath
 sw.js                 cache-first app shell; CACHE_VERSION constant (bump every deploy!)
 fonts/                self-hosted Outfit + Nunito Sans (latin, variable woff2)
@@ -25,6 +28,9 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
 `qr/` (QR PNG + printable card) is generated output, kept in the repo for convenience.
 
 ## Hard rules
+- Network: the only request that ever leaves the phone is the Pl@ntNet identify call (and its reference
+  images in the results), only when online and only after the user tapped Allow (meta.plantnetConsent).
+  Never add any other external request, analytics or tracker. sw.js never caches cross-origin requests.
 - Plain HTML/CSS/JS. No framework, no build step, no npm deps at runtime.
 - Never render user text with innerHTML. Use the `h()` helper (textContent). `trustedSVG()` is only for
   constant/numeric SVG strings generated in app.js (icons, pots).
@@ -55,7 +61,8 @@ plant = { id, name, speciesKey|null, room, light: "low"|"medium"|"bright indirec
           log: [{ type: "water"|"feed"|"repot"|"mist"|"note", date: "YYYY-MM-DD", text? }],
           growth: [{ id, date, photo? }],     // max 30; id = photo record id (photo = legacy data URL fallback)
           snoozeUntil: "YYYY-MM-DD"|null,      // "Still damp": not due until this date; watering clears it
-          suggestDismissedUntil: "YYYY-MM-DD"|null }  // "Keep" on a smart-schedule suggestion (60 days)
+          suggestDismissedUntil: "YYYY-MM-DD"|null,  // "Keep" on a smart-schedule suggestion (60 days)
+          health: [{ date, green, yellow, brown, pale }] }  // leaf color checks, whole percents, max 24
 meta.settings = { winterMode: "auto"|"on"|"off", hemisphere: "north"|"south", reminderTime: "09:00",
                   calendarMode: "daily"|"plant" }
 meta.persistAsked = true            // navigator.storage.persist() requested once
@@ -63,6 +70,7 @@ meta.firstUse = "YYYY-MM-DD"        // set on first launch (backup nudge timing)
 meta.lastBackup = "YYYY-MM-DD"|null // set on every backup export
 meta.backupNudgeUntil = date|null   // backup card dismissed (14 days)
 meta.lastIcsExport = { date, mode, signature }|null   // see Calendar below
+meta.plantnetConsent = true|null    // user tapped Allow on the plant ID explainer (Settings can turn it off)
 photo  = { id, plantId, kind: "main"|"thumb"|"growth", date, blob }   // JPEG Blob via canvas.toBlob, q0.7
          // main ≤600px, thumb 160px square, growth ≤600px
 localStorage "ws-install-dismissed" = Android/desktop install banner dismissed
@@ -139,6 +147,52 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
 - Coming back to the app (visibilitychange) only re-renders if the day changed (`state.renderedDay`), so focus and
   the keyboard survive; a timer also re-renders at local midnight while the app stays open.
 
+## Care library (care-library.js)
+- 22 hand-written entries, then ~140 rows in `MORE_SPECIES` built from `CARE_GROUPS` templates (vine, aroid, alocasia,
+  prayer, fern, palm, cane, ficus, hoya, peperomia, small, flowering, bromeliad, begonia, succulent, trailsucc,
+  cactus, herb, patio). Fields: key, name, botanical, shape, waterEveryDays, feedEveryDays, light, lightText,
+  humidity, temperature, cats, dogs ('safe'|'toxic'|'unknown'|'varies'), petNote, problems, tip, amount (how much to
+  water, used by the sitter sheet), aliases, botanicalSynonyms. Species search matches name, botanical, aliases, synonyms.
+- Pet safety: checked against the ASPCA cats and dogs lists on 2026-12-13; `ASPCA_FIXES` (applied last) is the
+  source of truth where rows disagreed. Not listed by species = 'unknown', shown as "unknown (treat as toxic)".
+  A genus entry ("Begonia spp.") counts as listed for its species.
+- Order matters for scanner matching: the base species comes before its cultivars (pothos before Neon pothos).
+
+## Scanner (scanner.js) — the one network exception
+- Opened from Plants (header "Scan"), Add plant ("Scan the plant to identify it"; keeps the typed draft via
+  `state.scanFrom = 'add'`), and plant detail ("Health check" -> `#/scan/<id>`). Tab bar hidden (`body.is-scan`).
+- Camera starts on a tap (iOS): getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } }),
+  video playsinline + muted. Denied / no camera / start errors show a message; "Choose a photo instead" (file
+  input) always works. Tracks stop on capture, on leaving the view (`state.leave`), when hidden, and on pagehide.
+- Overlay: brackets drawn on a canvas around the center 70%; sweep line is a CSS transform animation (1.6s, off
+  under reduced motion). Capture flash/scale via WAAPI (transform/opacity only).
+- Color check (on-device, every 140ms): center crop -> 96×96 canvas -> HSV. Plant pixel: s > 0.18, v > 0.15,
+  hue 15–170°. Pale: s < 0.3 & v > 0.55; green: hue ≥ 70; yellow: 40–70 (or 15–40 bright); brown: 15–40 with v < 0.65.
+  Moving average (alpha 0.35). Words: "Point at the leaves" (< 12% plant), "Lots of brown" (≥ 20%), "Some
+  yellowing" (yellow ≥ 15% or yellow+brown ≥ 20%), else "Mostly healthy color". Always "estimate", never "diagnosis".
+- Motion: 32×32 luminance mean abs diff > 6 = moving ("Hold steady…"); steady 1s with enough plant = auto-capture.
+- Identify: POST https://my-api.plantnet.org/v2/identify/all?include-related-images=true&nb-results=3&lang=en&api-key=…
+  multipart `images` (JPEG ≤1280px q0.8) + `organs=auto`. 15s timeout (AbortController). 404 = no match, 429 =
+  "Try again tomorrow", 401/403 = unavailable; never retried automatically. Offline, no key, or "Not now": a
+  friendly note; the color check and "Add as a new plant" (with the photo) still work.
+- Results sheet: top 3 with common + botanical name, confidence bar, reference image (referrerpolicy no-referrer),
+  tag "In your care guide" (`matchSpecies`: binomial of botanical/synonyms, then common names vs name/aliases) or
+  "New to Windowsill". Tap -> Add plant prefilled (species care, name, photo). Unknown species: custom plant,
+  7-day water, no feeding, note "Scientific name: … Care schedule is a starting guess: adjust as you learn it."
+- Credit "Plant ID by Pl@ntNet" in the results, the scanner and Settings → About.
+- Health check mode saves `{date, green, yellow, brown, pale}` to `p.health` (same day replaces, cap 24). Plant
+  detail shows the latest, the change since the previous one (±5 points), and a Plant doctor link (symptom
+  preselected) when yellow or brown rose 10+ points.
+- Key: config.js `PLANTNET_KEY` from my.plantnet.org; restrict it there to lachork.github.io and localhost.
+
+## Other v1.4 features
+- Plant-sitter sheet (`#/sitter`, Settings → Going away?): each plant with thumb, room, next water, how much
+  (`sp.amount`), notes and a pet warning. Print (print CSS hides chrome) or "Share as a file": a standalone,
+  escaped HTML file with inline thumbs (`shareSitter`, `escHTML`).
+- Spring repotting check on Today (Mar–Apr north, Sep–Oct south): plants with no repot log (or acquired) 12+ months ago.
+- Plant detail "Last 12 weeks": 7×12 dot grid (numeric SVG), blue = watered, terracotta = fed, ring = today.
+- manifest shortcuts: "Add plant" (./#/add) and "Scan a plant" (./#/scan).
+
 ## iPhone specifics
 - Safari and the Home Screen app have SEPARATE storage; Safari can wipe data after ~7 days unused.
   `safariMode()` = isIOS && !standalone: empty state leads with install steps; with plants, Today shows a
@@ -150,7 +204,9 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
   intervals are starting points: check the soil.
 
 ## Routes (hash)
-`#/today` · `#/plants` · `#/plant/<id>` · `#/add` · `#/edit/<id>` · `#/doctor` · `#/settings`
+`#/today` · `#/plants` · `#/plant/<id>` · `#/add` · `#/edit/<id>` · `#/doctor` · `#/settings` · `#/scan` (identify)
+· `#/scan/<id>` (health check for that plant) · `#/sitter` (plant-sitter sheet)
+Views can set `state.leave` (cleanup run by render() before the next view; the scanner stops the camera).
 
 ## Test (one pass, Playwright, iPhone 13 emulation)
 Serve the folder (`python -m http.server 8765`), then load at 390×844, add a plant, water it, screenshot
@@ -171,7 +227,18 @@ v1.3 checks (all must pass):
   photos (1.3.0: ~50ms, 2.4MB, ~5ms both ways). Gallery images load only when scrolled to.
 - Backup round trip (17.6MB for that seed): export has data URLs and no ids; import restores 15×32 photo records.
 - Intro absent when `ws-reloaded` was just set; present on a normal cold load. visibilitychange keeps focus in
-  the Plants search. Top-level `state`, `byId`, `render`, `todayKey`,
+  the Plants search.
+v1.4 checks (scanner):
+- Chromium flags --use-fake-ui-for-media-stream --use-fake-device-for-media-stream
+  --use-file-for-fake-video-capture=<plant.y4m> (Pillow-made leaves video: 1.5s shaking, then still), context
+  permissions ['camera']. Route config.js to a test key; route my-api.plantnet.org to a 3-result fixture (one
+  in the library, one alias match, one unknown with "<b>" in the name) and bs.plantnet.org to a PNG.
+- Expect: brackets drawn, sweep animating, meter shows % + words, "Hold steady…" seen, auto-capture ~3s after start,
+  consent dialog before any call, exactly one POST with plant.jpg, sheet with tags + credit, unknown match ->
+  custom plant with note and photo saved as Blobs, library match keeps the typed room, 404/429/500/timeout ->
+  nomatch/limit/error/timeout with one call each, offline -> note and no call, hidden/leave -> track ended,
+  health check saves + comparison + doctor link, sitter file escaped, backup keeps health, no overflow at
+  360/375/390/430 on every route incl. #/scan (live), the results sheet, #/sitter. Top-level `state`, `byId`, `render`, `todayKey`,
 `addDays` are reachable from `page.evaluate` for seeding test data (e.g. watering history, hemisphere).
 - Copy is US English (fertilizer, color, gray, centimeters, drafts, fall) with metric + inch equivalents.
 

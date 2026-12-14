@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -69,6 +69,9 @@ const ICONS = {
   share: '<path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v8h14v-8"/>',
   download: '<path d="M12 4v11M8 11l4 4 4-4"/><path d="M5 20h14"/>',
   upload: '<path d="M12 20V9M8 13l4-4 4 4"/><path d="M5 4h14"/>',
+  scan: '<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M12 16v-5"/><path d="M12 11c0-2 1.6-3.5 3.5-3.5 0 2-1.6 3.5-3.5 3.5ZM12 13c0-1.7-1.3-3-3-3 0 1.7 1.3 3 3 3Z"/>',
+  print: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
+  heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/>',
   calendar: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>'
 };
 function icon(name, cls = 'ico') {
@@ -213,13 +216,15 @@ const thumbOf = p => p.thumbId ? [p.thumbId, null] : p.thumb ? [null, p.thumb] :
 const state = {
   plants: [],
   settings: { winterMode: 'auto', hemisphere: 'north', reminderTime: '09:00', calendarMode: 'daily' },
-  meta: { lastBackup: null, firstUse: null, backupNudgeUntil: null, lastIcsExport: null },
+  meta: { lastBackup: null, firstUse: null, backupNudgeUntil: null, lastIcsExport: null, plantnetConsent: null },
   filter: { room: null, q: '' },
   doctor: { symptom: null, plantId: '' },
   animate: null,          // Map plantId -> moisture before watering (refills the soil gauge)
   installPrompt: null,
   draft: null,            // add/edit form working copy
-  renderedDay: null       // todayKey() of the last render (re-render on a new day only)
+  renderedDay: null,      // todayKey() of the last render (re-render on a new day only)
+  leave: null,            // cleanup for the current view (the scanner stops the camera)
+  scanFrom: null          // 'add' when the scanner was opened from Add plant (keeps the draft)
 };
 const byId = id => state.plants.find(p => p.id === id);
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
@@ -513,17 +518,20 @@ const go = hash => { location.hash = hash; };
 
 function render(moveFocus = true) {
   const r = route();
-  const views = { today: viewToday, plants: viewPlants, plant: viewPlant, add: viewEdit, edit: viewEdit, doctor: viewDoctor, settings: viewSettings };
+  const views = { today: viewToday, plants: viewPlants, plant: viewPlant, add: viewEdit, edit: viewEdit, doctor: viewDoctor, settings: viewSettings, scan: viewScan, sitter: viewSitter };
   const view = views[r.name] || viewToday;
-  if (r.name !== 'add' && r.name !== 'edit') state.draft = null;
+  if (state.leave) { const f = state.leave; state.leave = null; f(); }
+  if (r.name !== 'add' && r.name !== 'edit' && !(r.name === 'scan' && state.scanFrom === 'add')) state.draft = null;
+  if (r.name !== 'scan' && r.name !== 'add') state.scanFrom = null;
   const main = $('#main');
   const keepScroll = !moveFocus ? window.scrollY : 0;
   main.replaceChildren(view(r));
   const sheet = r.name === 'add' || r.name === 'edit';
   document.body.classList.toggle('is-sheet', sheet);
-  document.body.classList.toggle('is-detail', r.name === 'plant'); // toast moves to the bottom: never over Back/Edit
+  document.body.classList.toggle('is-detail', r.name === 'plant');
+  document.body.classList.toggle('is-scan', r.name === 'scan'); // toast moves to the bottom: never over Back/Edit
   state.renderedDay = todayKey();
-  const tab = { plant: 'plants', add: 'plants', edit: 'plants' }[r.name] || r.name;
+  const tab = { plant: 'plants', add: 'plants', edit: 'plants', scan: 'plants', sitter: 'settings' }[r.name] || r.name;
   document.querySelectorAll('.tabbar a').forEach(a => a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (moveFocus) { window.scrollTo(0, 0); const h1 = main.querySelector('h1'); if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); } }
   else window.scrollTo(0, keepScroll);
@@ -533,7 +541,7 @@ function render(moveFocus = true) {
 
 /* ---------------- App updates: waiting service worker -> "New version ready" ---------------- */
 const upd = { reg: null, waiting: null, requested: false, reloading: false, lastCheck: 0 };
-const isBusy = () => ['add', 'edit'].includes(route().name) || !!document.querySelector('dialog[open]');
+const isBusy = () => ['add', 'edit', 'scan'].includes(route().name) || !!document.querySelector('dialog[open]');
 function drawUpdateBanner() {
   queueMicrotask(() => document.body.classList.toggle('has-update', !!document.getElementById('update-banner')));
   let el = document.getElementById('update-banner');
@@ -669,6 +677,11 @@ function viewToday() {
           h('span', { class: 'row-sub' }, p.room ? h('span', { class: 'row-room', text: p.room }) : null, h('span', { class: d < 0 ? 'late-text' : 'feed-text', text: d < 0 ? (d === -1 ? '1 day late' : `${-d} days late`) : 'Due today' })))),
       h('button', { class: 'btn feed', type: 'button', 'aria-label': `Feed ${p.name}`, onclick: () => logAction(p, 'feed') }, icon('feed'), 'Feed'))))));
 
+  const repots = repotSeason() ? state.plants.filter(p => diffDays(lastOf(p, 'repot') || p.acquiredDate, t) >= 365) : [];
+  if (repots.length) wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-repot' }, h('h2', { id: 'h-repot', text: 'Spring repotting check' }),
+    h('ul', { class: 'rows compact' }, repots.map(p => h('li', null, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm'),
+      h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), h('span', { class: 'row-sub', text: 'Check if it needs a bigger pot' }))))))));
+
   const coming = h('section', { class: 'section', 'aria-labelledby': 'h-coming' }, h('h2', { id: 'h-coming', text: 'Coming up' }));
   let any = false;
   for (let i = 1; i <= 7; i++) {
@@ -720,7 +733,9 @@ async function loadExamples() {
 /* ---------------- Views: Plants ---------------- */
 function viewPlants() {
   const wrap = h('div', { class: 'view' });
-  wrap.append(h('header', { class: 'page-head' }, h('h1', { text: 'Plants' }), h('p', { class: 'muted', text: state.plants.length ? plural(state.plants.length, 'plant') : 'No plants yet' })));
+  wrap.append(h('header', { class: 'page-head with-action' },
+    h('div', null, h('h1', { text: 'Plants' }), h('p', { class: 'muted', text: state.plants.length ? plural(state.plants.length, 'plant') : 'No plants yet' })),
+    h('a', { class: 'btn secondary small', href: '#/scan' }, icon('scan'), 'Scan')));
   const grid = h('div', { class: 'grid', role: 'list' });
   const chipsBox = h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter by room' });
   const drawChips = () => {
@@ -819,6 +834,8 @@ function viewPlant(r) {
   if (p.notes) care.append(h('div', { class: 'notes' }, h('h3', { text: 'Notes' }), h('p', { text: p.notes })));
   wrap.append(care);
 
+  wrap.append(healthSection(p), calendarSection(p));
+
   // Growth photos
   const growth = h('section', { class: 'section', 'aria-labelledby': 'h-growth' }, h('h2', { id: 'h-growth', text: 'Growth photos' }));
   const gInput = h('input', { type: 'file', accept: 'image/*', class: 'sr-only', id: 'growth-input', onchange: async e => {
@@ -859,8 +876,100 @@ function viewPlant(r) {
   wrap.append(hist);
   return wrap;
 }
+/* ---------------- Plant detail: leaf color checks (from the scanner) ---------------- */
+function healthSection(p) {
+  const sec = h('section', { class: 'section', 'aria-labelledby': 'h-health' }, h('h2', { id: 'h-health', text: 'Leaf color checks' }));
+  const hs = p.health || [], last = hs[hs.length - 1], prev = hs[hs.length - 2];
+  if (last) {
+    sec.append(h('p', { class: 'health-last' }, h('strong', { text: `${fmt(last.date)}: ` }),
+      `${last.green}% green, ${last.yellow}% yellow, ${last.brown}% brown${last.pale >= 5 ? `, ${last.pale}% pale` : ''} (estimate)`));
+    if (prev) {
+      const lines = [];
+      for (const [k, label] of [['yellow', 'Yellow'], ['brown', 'Brown']]) {
+        const dlt = last[k] - prev[k];
+        if (Math.abs(dlt) >= 5) lines.push(`${label} ${dlt > 0 ? 'up' : 'down'} from ${prev[k]}% to ${last[k]}% since ${fmt(prev.date)}.`);
+      }
+      sec.append(h('p', { class: 'muted', text: lines.length ? lines.join(' ') : `About the same as on ${fmt(prev.date)}.` }));
+      const doc = (sym, label) => h('button', { type: 'button', class: 'link-btn', onclick: () => { state.doctor = { symptom: sym, plantId: p.id }; go('#/doctor'); } }, label);
+      if (last.yellow - prev.yellow >= 10) sec.append(doc('yellow', 'Look up yellow leaves in the Plant doctor'));
+      else if (last.brown - prev.brown >= 10) sec.append(doc('tips', 'Look up brown leaves in the Plant doctor'));
+    }
+  } else sec.append(h('p', { class: 'muted small', text: 'Point the camera at the leaves for a quick color estimate. Do it now and then to see changes.' }));
+  sec.append(h('a', { class: 'btn secondary', href: `#/scan/${encodeURIComponent(p.id)}` }, icon('heart'), 'Health check'),
+    h('p', { class: 'hint', text: 'A rough color estimate, not a diagnosis. Good light and a plain background give better results.' }));
+  return sec;
+}
+
+/* ---------------- Plant detail: 12-week watering calendar (numeric SVG only) ---------------- */
+function calendarSection(p) {
+  const t = todayKey(), dow = (parseKey(t).getDay() + 6) % 7;      // Monday = 0
+  const start = addDays(t, -dow - 77);                              // Monday, 11 weeks before this week
+  const water = new Set(p.log.filter(e => e.type === 'water').map(e => e.date)), feed = new Set(p.log.filter(e => e.type === 'feed').map(e => e.date));
+  const S = 16, W = 12 * S, H = 7 * S;
+  let dots = '', nw = 0, nf = 0;
+  for (let w = 0; w < 12; w++) for (let d = 0; d < 7; d++) {
+    const k = addDays(start, w * 7 + d); if (k > t) continue;
+    const cx = w * S + S / 2, cy = d * S + S / 2, iw = water.has(k), fe = feed.has(k);
+    if (iw) nw++; if (fe) nf++;
+    if (iw && fe) dots += `<circle class="cal-w" cx="${cx}" cy="${cy}" r="5.5"/><circle class="cal-f-ring" cx="${cx}" cy="${cy}" r="5.5" fill="none" stroke-width="2"/>`;
+    else if (iw) dots += `<circle class="cal-w" cx="${cx}" cy="${cy}" r="5.5"/>`;
+    else if (fe) dots += `<circle class="cal-f" cx="${cx}" cy="${cy}" r="5.5"/>`;
+    else dots += `<circle class="cal-n${k === t ? ' cal-today' : ''}" cx="${cx}" cy="${cy}" r="${k === t ? 4 : 2.5}"/>`;
+  }
+  const svg = trustedSVG(`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Last 12 weeks: watered ${plural(nw, 'time')}, fed ${plural(nf, 'time')}">${dots}</svg>`, 'cal-grid');
+  return h('section', { class: 'section', 'aria-labelledby': 'h-cal' }, h('h2', { id: 'h-cal', text: 'Last 12 weeks' }),
+    h('div', { class: 'cal' }, h('div', { class: 'cal-days', 'aria-hidden': 'true' }, ['M', '', 'W', '', 'F', '', 'S'].map(x => h('span', { text: x }))), svg),
+    h('p', { class: 'cal-legend muted small' }, h('span', { class: 'lg lg-w' }), `Watered ${plural(nw, 'time')}`, h('span', { class: 'lg lg-f' }), `Fed ${plural(nf, 'time')}`),
+    h('p', { class: 'cal-note muted small', text: 'Each column is a week. The ring is today.' }));
+}
+
+/* ---------------- Today: spring repotting check ---------------- */
+function repotSeason() { const m = new Date().getMonth() + 1; return state.settings.hemisphere === 'south' ? (m === 9 || m === 10) : (m === 3 || m === 4); }
+
+/* ---------------- Plant-sitter sheet (print or share as an HTML file) ---------------- */
+function waterAmount(p) { const sp = CARE_BY_KEY[p.speciesKey]; return sp && sp.amount ? sp.amount : 'Water slowly until it runs out of the bottom, then empty the saucer.'; }
+function sitterRows() {
+  return [...state.plants].sort((a, b) => dueDate(a).localeCompare(dueDate(b)) || a.name.localeCompare(b.name)).map(p => {
+    const sp = CARE_BY_KEY[p.speciesKey], d = daysUntil(p), next = dueDate(p);
+    const notes = [p.notes.trim()];
+    if (sp && (sp.cats !== 'safe' || sp.dogs !== 'safe')) notes.push(sp.cats === 'unknown' ? 'Keep away from pets (safety unknown).' : 'Toxic to pets: keep out of reach.');
+    return { p, next: d <= 0 ? 'Today' : fmtLong(next), every: `then about every ${plural(interval(p), 'day')}`, amount: waterAmount(p), notes: notes.filter(Boolean).join(' ') };
+  });
+}
+function viewSitter() {
+  const wrap = h('div', { class: 'view sitter' },
+    h('header', { class: 'page-head with-action' }, h('div', null, h('h1', { text: 'Plant-sitter sheet' }), h('p', { class: 'muted', text: 'For whoever looks after your plants. Always check the soil first.' })),
+      h('a', { class: 'btn ghost small no-print', href: '#/settings' }, 'Done')));
+  if (!state.plants.length) { wrap.append(h('p', { class: 'pad muted', text: 'Add a plant first.' })); return wrap; }
+  wrap.append(h('div', { class: 'pad btn-row no-print' },
+    h('button', { type: 'button', class: 'btn primary', onclick: () => window.print() }, icon('print'), 'Print'),
+    h('button', { type: 'button', class: 'btn secondary', onclick: shareSitter }, icon('share'), 'Share as a file')));
+  wrap.append(h('ul', { class: 'sitter-list' }, sitterRows().map(r => h('li', { class: 'sitter-item' }, thumbEl(r.p),
+    h('div', { class: 'sitter-text' },
+      h('h2', { class: 'sitter-name', text: r.p.name }), r.p.room ? h('p', { class: 'muted', text: r.p.room }) : null,
+      h('p', null, h('strong', { text: 'Next water: ' }), `${r.next}, ${r.every}`),
+      h('p', null, h('strong', { text: 'How much: ' }), r.amount),
+      r.notes ? h('p', null, h('strong', { text: 'Notes: ' }), r.notes) : null)))));
+  return wrap;
+}
+const escHTML = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+async function shareSitter() {
+  const rows = sitterRows(), items = [];
+  for (const r of rows) {
+    const [id, legacy] = hasPhoto(r.p) ? thumbOf(r.p) : [null, null];
+    const src = id ? await photoDataURL(id) : legacy;
+    items.push(`<li>${src && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(src) ? `<img src="${src}" alt="">` : '<span class="ph"></span>'}<div><h2>${escHTML(r.p.name)}</h2>${r.p.room ? `<p class="m">${escHTML(r.p.room)}</p>` : ''}<p><b>Next water:</b> ${escHTML(r.next)}, ${escHTML(r.every)}</p><p><b>How much:</b> ${escHTML(r.amount)}</p>${r.notes ? `<p><b>Notes:</b> ${escHTML(r.notes)}</p>` : ''}</div></li>`);
+  }
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Plant-sitter sheet</title><style>
+body{font:16px/1.45 system-ui,sans-serif;color:#17261c;max-width:680px;margin:0 auto;padding:20px}h1{color:#17452c;margin:0 0 4px}ul{list-style:none;padding:0}li{display:flex;gap:14px;padding:14px 0;border-top:1px solid #dde5df;break-inside:avoid}
+img,.ph{width:72px;height:72px;border-radius:12px;object-fit:cover;flex:none;background:#e7f0ea}h2{font-size:18px;margin:0}p{margin:4px 0}.m{color:#5b6b60}</style></head><body>
+<h1>Plant-sitter sheet</h1><p class="m">Made ${escHTML(fmtLong(todayKey()))} with Windowsill. Always check the soil first: if it is still damp, wait a day or two.</p><ul>${items.join('')}</ul></body></html>`;
+  const how = await saveFile(`plant-sitter-sheet-${todayKey()}.html`, 'text/html', html, 'Plant-sitter sheet');
+  if (how !== 'cancelled') toast(how === 'shared' ? 'Sheet ready to send' : 'Sheet saved');
+}
+
 function petText(sp) {
-  const w = v => v === 'safe' ? 'safe' : v === 'toxic' ? 'toxic' : 'varies';
+  const w = v => v === 'safe' ? 'safe' : v === 'toxic' ? 'toxic' : v === 'unknown' ? 'unknown (treat as toxic)' : 'varies';
   let s = `Cats: ${w(sp.cats)}. Dogs: ${w(sp.dogs)}.`;
   if (sp.petNote) s += ' ' + sp.petNote;
   return s + ' (ASPCA)';
@@ -891,7 +1000,7 @@ function viewEdit(r) {
   const lightS = h('select', { id: 'f-light', class: 'input', onchange: e => { draft.light = e.target.value; } }, LIGHTS.map(l => h('option', { value: l, selected: draft.light === l }, LIGHT_LABEL[l])));
   const drawSpecies = () => {
     const q = spSearch.value.trim().toLowerCase();
-    const matches = CARE_LIBRARY.filter(s => !q || s.name.toLowerCase().includes(q) || s.botanical.toLowerCase().includes(q));
+    const matches = CARE_LIBRARY.filter(s => !q || [s.name, s.botanical, ...(s.aliases || []), ...(s.botanicalSynonyms || [])].some(x => x.toLowerCase().includes(q)));
     const opt = (key, label, sub) => h('button', { type: 'button', class: 'species-opt', 'aria-pressed': String(draft.speciesChosen && draft.speciesKey === key), onclick: () => pick(key) },
       h('span', null, h('span', { class: 'sp-name', text: label }), sub ? h('span', { class: 'sp-bot', text: sub }) : null), icon('check', 'ico tick'));
     spList.replaceChildren(...matches.map(s => opt(s.key, s.name, s.botanical)), opt(null, 'Other / not sure', 'Set your own schedule'));
@@ -973,6 +1082,8 @@ function viewEdit(r) {
       h('h1', { text: editing ? 'Edit plant' : 'Add plant' }),
       h('button', { type: 'submit', class: 'btn primary small' }, 'Save')),
     h('div', { class: 'sheet-body' },
+      editing ? null : h('div', { class: 'field scan-cta' }, h('button', { type: 'button', class: 'btn secondary wide', onclick: () => { state.scanFrom = 'add'; go('#/scan'); } }, icon('scan'), 'Scan the plant to identify it'),
+        h('p', { class: 'help', text: 'Or pick the kind of plant yourself below.' })),
       h('div', { class: 'field' }, h('label', { class: 'label', for: 'f-species', text: 'What kind of plant?' }),
         h('p', { class: 'help', id: 'f-species-help', text: 'Picking one fills in a care schedule for you.' }), spSearch, spChosen, spList),
       field('f-name', 'Nickname', nameI),
@@ -1023,6 +1134,8 @@ function normalizePlant(x) {
     growth: (Array.isArray(x.growth) ? x.growth : []).filter(g => g && isKey(g.date) && (img(g.photo) || pid(g.id))).slice(-MAX_GROWTH_PHOTOS)
       .map(g => img(g.photo) ? { id: str(g.id, 80) || uid(), date: g.date, photo: g.photo } : { id: g.id, date: g.date }),
     sample: !!x.sample,
+    health: (Array.isArray(x.health) ? x.health : []).filter(e => e && isKey(e.date)).slice(-24)
+      .map(e => ({ date: e.date, green: int(e.green, 0, 100) ?? 0, yellow: int(e.yellow, 0, 100) ?? 0, brown: int(e.brown, 0, 100) ?? 0, pale: int(e.pale, 0, 100) ?? 0 })),
     snoozeUntil: isKey(x.snoozeUntil) ? x.snoozeUntil : null,
     suggestDismissedUntil: isKey(x.suggestDismissedUntil) ? x.suggestDismissedUntil : null
   };
@@ -1131,9 +1244,19 @@ function viewSettings() {
 
   const storeP = h('p', { class: 'help' });
   if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(({ usage = 0 }) => { storeP.textContent = `Windowsill is using about ${(usage / 1048576).toFixed(1)} MB on this phone.`; }).catch(() => {});
+  wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-sitter' }, h('h2', { id: 'h-sitter', text: 'Going away?' }),
+    h('p', { class: 'help', text: 'A simple sheet for whoever looks after your plants: when to water, how much, and your notes.' }),
+    h('a', { class: 'btn secondary wide', href: '#/sitter' }, icon('print'), 'Plant-sitter sheet')));
+  const consent = state.meta.plantnetConsent === true;
+  wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-plantid' }, h('h2', { id: 'h-plantid', text: 'Plant ID' }),
+    h('p', { class: 'help', text: !plantnetReady() ? 'Plant ID is not set up in this copy of Windowsill. The scanner’s color check still works.'
+      : consent ? 'On. When you identify a plant, that one photo is sent to Pl@ntNet, a plant research service. Nothing else leaves your phone.'
+        : 'Off. The scanner will ask before sending any photo to Pl@ntNet.' }),
+    plantnetReady() && consent ? h('button', { type: 'button', class: 'btn secondary', onclick: async () => { state.meta.plantnetConsent = null; await DB.setMeta('plantnetConsent', null); render(false); toast('Plant ID turned off'); } }, 'Turn off plant ID') : null));
   wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-about' }, h('h2', { id: 'h-about', text: 'About' }),
     h('p', null, `Windowsill version ${APP_VERSION}`),
-    h('p', { class: 'help', text: 'No accounts, no tracking. Your plants and photos never leave this phone.' }), storeP,
+    h('p', { class: 'help', text: 'No accounts, no tracking. Your plants and photos stay on this phone. The only exception: a photo you choose to identify is sent to Pl@ntNet.' }), storeP,
+    h('p', { class: 'help', text: 'Plant ID by Pl@ntNet (plantnet.org). Pet safety follows the ASPCA plant lists.' }),
     h('button', { type: 'button', class: 'btn danger-outline wide', onclick: resetAll }, icon('trash'), 'Reset everything')));
   return wrap;
 }
