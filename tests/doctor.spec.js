@@ -205,12 +205,16 @@ test('reduced motion: steps change instantly; no animation on tiles or cards', a
   await ctx.close();
 });
 
-test('steps slide in with a CSS animation; the View Transitions API is never called (it crashed WebKit) @webkit', async ({ page, errors }) => {
+test('questions slide in with CSS while plant selection stays in place @webkit', async ({ page, errors }) => {
   await page.addInitScript(() => { window.__vt = 0; if (Document.prototype.startViewTransition) Document.prototype.startViewTransition = function () { window.__vt++; throw new Error('should not be called'); }; });
   await boot(page, { time: '2027-06-10T09:00' });
   await seed(page, [MONTY]);
   await page.evaluate(() => { location.hash = '#/doctor'; });
   await page.locator('.doc-none').click();
+  await expect(page.locator('.sym-tile').first()).toBeVisible();
+  await expect(page.locator('.doc-step')).not.toHaveClass(/anim-fwd|anim-back/);
+  await page.locator('.sym-tile', { hasText: 'Yellow leaves' }).click();
+  await page.locator('.doc-next').click();
   await expect(page.locator('.doc-step.anim-fwd')).toHaveCount(1);
   await page.goBack();
   await expect(page.locator('.doc-step.anim-back')).toHaveCount(1);

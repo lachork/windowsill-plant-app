@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.14.0';
+const APP_VERSION = '1.14.1';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -776,7 +776,10 @@ const docStepOf = hash => { const m = /^#\/?doctor(?:\/([a-z]*))?/.exec(hash || 
  * document.startViewTransition() crashed the WebKit engine (the one iPhones use), so it is never called. */
 function onHashChange() {
   const a = docStepOf(state.lastHash), b = docStepOf(location.hash);
-  if (a && b && a !== b && !reduceMotion()) state.docDir = b > a ? 'fwd' : 'back';
+  // Choosing or changing a plant updates the current Doctor view in place.
+  const choosingPlant = (a === 1 && b === 2) || (a === 2 && b === 1);
+  state.docDir = a && b && a !== b && !choosingPlant && !reduceMotion()
+    ? (b > a ? 'fwd' : 'back') : null;
   render();
 }
 function render(moveFocus = true) {

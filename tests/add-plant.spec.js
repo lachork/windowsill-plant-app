@@ -54,6 +54,7 @@ test('Doctor selection is visible before routing and a content swipe returns to 
   });
   expect(await page.evaluate(() => window.pressedBeforeRoute)).toBe('true');
   await expect(page.locator('.doc-current')).toContainText('Pothos');
+  await expect(page.locator('.doc-step')).not.toHaveClass(/anim-fwd|anim-back/);
   const tabbarTop = await page.locator('.tabbar').evaluate(el => el.getBoundingClientRect().top);
   await page.locator('.doc-step').evaluate(body => {
     const begin = new Event('touchstart', { bubbles: true });
@@ -65,6 +66,7 @@ test('Doctor selection is visible before routing and a content swipe returns to 
   });
   await expect(plant).toHaveAttribute('aria-pressed', 'true');
   await expect(plant.locator('.doc-plant-check')).toBeVisible();
+  await expect(page.locator('.doc-step')).not.toHaveClass(/anim-fwd|anim-back/);
   expect(await page.locator('.tabbar').evaluate(el => el.getBoundingClientRect().top)).toBe(tabbarTop);
   expect(await page.locator('.doc-head').evaluate(el => el.getAnimations().length)).toBe(0);
 });
