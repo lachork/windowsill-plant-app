@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.14.3';
+const APP_VERSION = '1.15.0';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -2011,11 +2011,11 @@ function viewEdit(r) {
   const scanCard = !fs ? null : h('div', { class: 'scan-result' },
     draft.newPhoto ? h('img', { class: 'scan-result-img', src: draft.newPhoto.url, alt: '', decoding: 'async' }) : null,
     h('div', { class: 'scan-result-text' },
-      h('p', { class: 'scan-result-kicker', text: 'Identified by your scan' }),
+      h('p', { class: 'scan-result-kicker', text: 'Selected from your scan' }),
       h('h2', { class: 'scan-result-name', text: fs.name }),
-      h('p', { class: 'match-sci' }, h('i', { text: fs.sci }), ` · ${Math.round(fs.score * 100)}% sure`)),
+      h('p', { class: 'match-sci' }, h('i', { text: fs.sci }), ` · ${Math.round(fs.score * 100)}% match score`)),
     h('p', { class: 'scan-result-care', text: careSummary(fs, draft) }),
-    fs.score < 0.3 ? h('p', { class: 'scan-result-next', text: 'Pl@ntNet wasn’t very sure. If this looks wrong, tap Scan again in good light.' }) : null,
+    fs.score < 0.3 ? h('p', { class: 'scan-result-next', text: 'This was a weak match. If this looks wrong, tap Scan again in good light.' }) : null,
     h('p', { class: 'scan-result-next', text: 'Add a room if you like, then tap Save.' }),
     h('div', { class: 'scan-result-btns' },
       h('button', { type: 'submit', class: 'btn primary' }, 'Save plant'),
@@ -2992,7 +2992,7 @@ async function importJSON(e) {
 async function resetAll() {
   const ok = await ask({ title: 'Reset everything?', body: 'This deletes every plant, photo and setting on this phone. Export a backup first if you might want them back.', confirmLabel: 'Delete everything', danger: true, typeToConfirm: 'RESET' });
   if (!ok) return;
-  await DB.clearPlants(); await DB.clearPhotos(); forgetAllPhotos();
+  await DB.clearPlants(); await DB.clearPhotos(); await DB.setMeta('scanHistory', []); forgetAllPhotos();
   clearDoctorDraft(); state.doctor = docFresh(); state.plants = [];
   try { localStorage.removeItem('ws-collection'); } catch {}
   state.filter = collectionPrefs(); profileViews.clear(); clearPlantDraft();

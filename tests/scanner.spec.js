@@ -24,6 +24,7 @@ async function trackStreams(page) {
 const live = page => page.evaluate(() => window.__streams.flatMap(s => s.getTracks()).filter(t => t.readyState === 'live').length);
 async function pickPhoto(page) {
   await page.setInputFiles('#scan-file', { name: 'leaf.png', mimeType: 'image/png', buffer: PNG });
+  await page.click('.scan-review .primary');
   const consented = await page.evaluate(() => state.meta.plantnetConsent === true || !navigator.onLine);
   if (!consented) { const allow = page.locator('dialog[open] .btn.primary'); await allow.waitFor({ timeout: 5000 }); await allow.click(); }
 }
@@ -139,6 +140,24 @@ test('Retake cancels a running identification; results tags are readable in dark
     const t = document.querySelector('.matches .tag'), cs = getComputedStyle(t); const a = lum(cs.color), b = lum(cs.backgroundColor); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); });
   expect(ratio).toBeGreaterThanOrEqual(4.5);
   await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Add photo', exact: true }).click();
   await page.focus('#scan-file');
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('label[for="scan-file"]')).outlineStyle)).not.toBe('none');
+});
+
+test('manual shutter stops camera and keeps the capture local until confirmed', async ({ page, errors }) => {
+  await trackStreams(page);
+  await boot(page, { hash: '#/scan' });
+  let requests = 0;
+  await page.route('**/my-api.plantnet.org/**', r => { requests++; return r.abort(); });
+  await page.click('.scan-auto');
+  await page.click('.scan-start button');
+  await expect(page.locator('.shutter')).toBeEnabled();
+  await page.click('.shutter');
+  await expect(page.locator('.scan-review .primary')).toBeVisible();
+  expect(await live(page)).toBe(0);
+  await page.click('.scan-review .primary');
+  await page.getByRole('button', { name: 'Not now' }).click();
+  await expect(page.locator('.scan-note').first()).toContainText('Not identified');
+  expect(requests).toBe(0);
 });

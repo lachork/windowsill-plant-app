@@ -13,6 +13,7 @@ const STEADY_MS = 1000;        // auto-capture after this long without motion
 const MIN_PLANT = 0.12;        // below this share of plant-colored pixels: "Point at the leaves"
 
 const scan = {
+  revision: 0, photos: [], cameraId: 0,
   stream: null, timer: null, video: null, els: null, ema: null, prevGray: null, steadySince: 0, moving: false,
   shot: null, shotURL: null, color: null, phase: 'idle', mode: 'identify', plantId: null
 };
@@ -60,7 +61,10 @@ function cropCanvas() {
   return scan.cropCtx;
 }
 function analyzeSource(src, w, hh) { // center ~70% square of an image/video -> analysis + raw data
-  const ctx = cropCanvas(), side = Math.min(w, hh) * 0.7;
+  // Match the centered brackets even when object-fit: cover crops a wide camera feed.
+  const box = src === scan.video && scan.frame;
+  const visible = box ? Math.min(box.width, box.height) / Math.max(box.width / w, box.height / hh) : Math.min(w, hh);
+  const ctx = cropCanvas(), side = visible * .7;
   ctx.drawImage(src, (w - side) / 2, (hh - side) / 2, side, side, 0, 0, SCAN_SIZE, SCAN_SIZE);
   const data = ctx.getImageData(0, 0, SCAN_SIZE, SCAN_SIZE).data;
   return { c: analyzeColor(data), data };
@@ -78,17 +82,41 @@ function tick() {
   if (scan.prevGray) { for (let i = 0; i < g.length; i++) diff += Math.abs(g[i] - scan.prevGray[i]); diff /= g.length; }
   scan.prevGray = g;
   const now = performance.now();
-  const moving = diff > 6;
-  if (moving || !scan.steadySince) scan.steadySince = moving ? 0 : now;
-  scan.moving = moving;
-  drawMeter(scan.ema);
-  const enough = scan.ema.plant >= MIN_PLANT * 1.5;
-  setStatus(scan.ema.plant < MIN_PLANT ? 'Point at the leaves' : moving ? 'Hold steady…' : enough ? 'Hold still: capturing…' : 'Move a little closer');
-  if (!moving && enough && scan.steadySince && now - scan.steadySince >= STEADY_MS) capture('auto');
+  let light = 0, detail = 0;
+  for (let i = 0; i < g.length; i++) {
+    light += g[i];
+    if (i % 32) detail += Math.abs(g[i] - g[i - 1]);
+    if (i >= 32) detail += Math.abs(g[i] - g[i - 32]);
+  }
+  const E = scan.els;
+  const hint = light / g.length < 46 ? 'Find a little more light' :
+    scan.ema.plant < MIN_PLANT ? 'Center the leaves in the frame' :
+    diff > 6 ? 'Hold steady' : scan.ema.plant < MIN_PLANT * 1.5 ? 'Move a little closer' :
+    detail / g.length < 6 ? 'Check focus or move closer' : '';
+  if (scan.mode === 'health') drawMeter(scan.ema);
+  E.stage.classList.toggle('ready', !hint);
+  if (hint || !scan.auto) scan.steadySince = 0;
+  else if (!scan.steadySince) scan.steadySince = now;
+  const progress = scan.steadySince ? Math.min(1, (now - scan.steadySince) / STEADY_MS) : 0;
+  E.shutter.style.setProperty('--progress', progress + 'turn');
+  setStatus(hint || (scan.auto ? 'Hold still to capture' : 'Ready to capture'));
+  if (progress === 1) capture('auto');
 }
 
 /* ---------- Camera ---------- */
 function stopCamera() {
+  scan.cameraId++;
+  scan.starting = false;
+  if (scan.els) {
+    const E = scan.els;
+    E.torch.hidden = true;
+    E.torch.setAttribute('aria-pressed', 'false');
+    E.shutter.disabled = true;
+    E.shutter.style.removeProperty('--progress');
+    E.stage.classList.remove('ready', 'is-live');
+    E.startBtn.disabled = false;
+    E.startBtn.replaceChildren(icon('camera'), 'Start camera');
+  }
   clearInterval(scan.timer); scan.timer = null;
   if (scan.stream) scan.stream.getTracks().forEach(t => t.stop());
   scan.stream = null;
@@ -97,24 +125,30 @@ function stopCamera() {
 async function startCamera() {
   if (!scan.els || scan.starting || scan.stream) return; // a double tap (Start, Retake) must not open a second camera stream
   scan.starting = true;
-  try { await startCameraInner(); } finally { scan.starting = false; }
+  const id = ++scan.cameraId;
+  try { await startCameraInner(id); } finally { if (scan.cameraId === id) scan.starting = false; }
 }
-async function startCameraInner() {
+async function startCameraInner(id) {
   const E = scan.els;
   E.startMsg.textContent = '';
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { cameraProblem('This browser cannot use the camera here. Choose a photo instead.'); return; }
   try {
     E.startBtn.disabled = true; E.startBtn.textContent = 'Starting camera…';
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
-    if (scan.stream) { stream.getTracks().forEach(t => t.stop()); return; }
+    if (id !== scan.cameraId || document.hidden || scan.stream) { stream.getTracks().forEach(t => t.stop()); return; }
     scan.stream = stream;
     if (!scan.els || scan.els !== E) { stopCamera(); return; }  // left the screen while the prompt was open
     scan.video.srcObject = scan.stream;
     await scan.video.play();
+    if (id !== scan.cameraId) return;
+    const track = stream.getVideoTracks()[0];
+    track.onended = () => { if (id === scan.cameraId) pauseCamera(); };
+    E.torch.hidden = !track.getCapabilities?.().torch;
     scan.phase = 'live'; scan.ema = null; scan.prevGray = null; scan.steadySince = 0;
     E.stage.classList.add('is-live'); E.start.hidden = true; E.shutter.disabled = false;
     scan.timer = setInterval(tick, 140);
   } catch (e) {
+    if (id !== scan.cameraId) return;
     stopCamera();
     const name = e && e.name;
     cameraProblem(name === 'NotAllowedError' || name === 'SecurityError'
@@ -122,18 +156,33 @@ async function startCameraInner() {
       : name === 'NotFoundError' || name === 'OverconstrainedError' || name === 'NotReadableError'
         ? 'No camera is available right now. Choose a photo instead.'
         : 'The camera could not start. Choose a photo instead.');
-  } finally { E.startBtn.disabled = false; E.startBtn.replaceChildren(icon('camera'), 'Start camera'); }
+  } finally { if (id === scan.cameraId) { E.startBtn.disabled = false; E.startBtn.replaceChildren(icon('camera'), 'Start camera'); } }
 }
 function cameraProblem(msg) { const E = scan.els; if (!E) return; E.start.hidden = false; E.startMsg.textContent = msg; E.stage.classList.remove('is-live'); }
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden' && scan.stream) { stopCamera(); if (scan.phase === 'live') { scan.phase = 'idle'; cameraProblem('Tap to start the camera again.'); } }
-});
-window.addEventListener('pagehide', stopCamera);
+function pauseCamera() {
+  if (!scan.stream && !scan.starting) return;
+  stopCamera();
+  scan.phase = 'idle';
+  cameraProblem('Camera paused. Tap to resume.');
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden || document.visibilityState === 'hidden') pauseCamera(); });
+window.addEventListener('pagehide', pauseCamera);
+
+async function toggleTorch() {
+  const track = scan.stream?.getVideoTracks()[0], btn = scan.els.torch;
+  if (!track) return;
+  const torch = btn.getAttribute('aria-pressed') !== 'true';
+  try {
+    await track.applyConstraints({ advanced: [{ torch }] });
+    if (scan.stream?.getVideoTracks()[0] === track) btn.setAttribute('aria-pressed', String(torch));
+  } catch { toast('Flashlight unavailable'); }
+}
 
 /* ---------- Overlay + meter ---------- */
 function drawBrackets() {
   const E = scan.els; if (!E) return;
   const cv = E.brackets, r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+  scan.frame = r.width && r.height ? r : null;
   cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
   const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr); ctx.clearRect(0, 0, r.width, r.height);
   const side = Math.min(r.width, r.height) * 0.7, x0 = (r.width - side) / 2, y0 = (r.height - side) / 2, L = side * 0.16;
@@ -181,69 +230,178 @@ async function capture(how) {
   scan.phase = 'captured';
   clearInterval(scan.timer); scan.timer = null;
   const { c } = analyzeSource(v, v.videoWidth, v.videoHeight);
-  const blob = await toJPEG(v, v.videoWidth, v.videoHeight);
-  stopCamera();
-  flash();
-  afterShot(blob, c.plant >= MIN_PLANT ? c : (scan.ema || c), how);
+  const token = ++scan.revision;
+  try {
+    const encoding = toJPEG(v, v.videoWidth, v.videoHeight);
+    stopCamera();
+    const blob = await encoding;
+    if (token !== scan.revision) return;
+    flash();
+    afterShot(blob, c, how);
+  } catch {
+    if (token !== scan.revision) return;
+    stopCamera();
+    cameraProblem('Could not capture. Try again.');
+  }
 }
 function flash() {
   const E = scan.els; if (!E || !E.flash.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   E.flash.animate([{ opacity: 0 }, { opacity: 0.85, offset: 0.25 }, { opacity: 0 }], { duration: 380, easing: 'ease-out' });
   E.stage.animate([{ transform: 'scale(1)' }, { transform: 'scale(0.97)', offset: 0.3 }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' });
 }
-async function fromFile(file) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
-    stopCamera(); scan.phase = 'captured';
-    const { c } = analyzeSource(img, img.naturalWidth, img.naturalHeight);
-    const blob = await toJPEG(img, img.naturalWidth, img.naturalHeight);
-    afterShot(blob, c, 'file');
-  } catch (e) { toast('Sorry, that photo could not be read.'); }
-  finally { URL.revokeObjectURL(url); }
+function invalidateScan() {
+  scan.ac?.abort();
+  scan.busy = false;
+  scan.lastSheet = null;
+  return ++scan.revision;
+}
+async function fromFiles(files) {
+  const room = (scan.mode === 'health' ? 1 : 5) - scan.photos.length;
+  if (!files.length) return;
+  if (files.length > room) { toast('Choose up to ' + room + ' more photos.'); return; }
+  const token = invalidateScan();
+  stopCamera();
+  const E = scan.els;
+  E.start.hidden = true;
+  E.actions.hidden = true;
+  E.review.hidden = true;
+  setStatus('Preparing photos…');
+  for (const file of files) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      if (token !== scan.revision) return;
+      const { c } = analyzeSource(img, img.naturalWidth, img.naturalHeight);
+      const blob = await toJPEG(img, img.naturalWidth, img.naturalHeight);
+      if (token !== scan.revision) return;
+      scan.photos.push({ blob, c });
+    } catch { if (token === scan.revision) toast('Could not read that photo. Try a different one.'); }
+    finally { URL.revokeObjectURL(url); }
+  }
+  if (token === scan.revision) reviewPhotos();
 }
 function afterShot(blob, c, how) {
-  const E = scan.els; if (!E) return;
-  scan.shot = blob; scan.color = c;
-  if (scan.shotURL) URL.revokeObjectURL(scan.shotURL);
-  scan.shotURL = URL.createObjectURL(blob);
-  E.shotImg.src = scan.shotURL; E.stage.classList.add('has-shot'); E.stage.classList.remove('is-live'); E.start.hidden = true;
-  E.shutter.disabled = true; E.retake.hidden = false;
-  drawMeter(c);
-  setStatus(how === 'auto' ? 'Captured' : 'Photo ready');
-  if (scan.mode === 'health') saveHealth(c); else identifyFlow();
+  invalidateScan();
+  scan.photos.push({ blob, c });
+  reviewPhotos();
+}
+function scanButton(text, onclick, style = 'secondary') {
+  return h('button', { type: 'button', class: 'btn wide ' + style, text, onclick });
+}
+function releaseShots() {
+  for (const photo of scan.photos) if (photo.url) URL.revokeObjectURL(photo.url);
+  scan.photos = [];
+  scan.shot = scan.color = scan.shotURL = null;
+}
+function reviewPhotos(index = 0) {
+  const E = scan.els;
+  invalidateScan();
+  stopCamera();
+  closeSheet();
+  if (!scan.photos.length) { resetScanner(); return; }
+  const health = scan.mode === 'health';
+  scan.previewIndex = index;
+  scan.phase = 'captured';
+  const active = scan.photos[index];
+  scan.shot = active.blob;
+  scan.color = active.c;
+  E.stage.classList.add('has-shot');
+  E.start.hidden = E.actions.hidden = true;
+  E.review.hidden = false;
+  E.auto.hidden = true;
+  const thumbs = h('div', { class: 'scan-thumbs' });
+  scan.photos.forEach((photo, i) => {
+    photo.url ||= URL.createObjectURL(photo.blob);
+    thumbs.append(h('button', { type: 'button', 'aria-label': 'Preview photo ' + (i + 1),
+      'aria-pressed': String(i === index), onclick: () => reviewPhotos(i) },
+      h('img', { src: photo.url, alt: '' })));
+  });
+  scan.shotURL = active.url;
+  E.shotImg.src = active.url;
+  if (health) drawMeter(active.c);
+  setStatus(health ? 'Review this color estimate before saving' : 'One plant · ' + scan.photos.length + ' of 5 photos');
+  const remove = () => {
+    URL.revokeObjectURL(active.url);
+    scan.photos.splice(index, 1);
+    reviewPhotos();
+  };
+  const controls = h('div', { class: 'review-actions' },
+    scanButton('Retake', () => { remove(); if (scan.photos.length) collectMore(); else startCamera(); }, 'ghost'),
+    !health && scan.photos.length < 5 ? scanButton('Add photo', collectMore, 'ghost') : null,
+    scanButton('Remove', remove, 'ghost'));
+  E.review.replaceChildren(thumbs, controls,
+    scanButton(health ? 'Save color check' : 'Identify plant', () => health ? saveHealth(active.c) : identifyFlow(), 'primary'),
+    !health ? h('small', { text: 'Pl@ntNet receives all selected photos. The preview becomes your plant photo.' }) : null);
+}
+function collectMore() {
+  const E = scan.els;
+  invalidateScan();
+  closeSheet();
+  E.stage.classList.remove('has-shot');
+  E.start.hidden = E.actions.hidden = E.auto.hidden = false;
+  E.review.hidden = false;
+  E.review.replaceChildren(scanButton('Review photos', () => reviewPhotos(), 'ghost'));
+  setStatus('Add another angle of the same plant');
+  scan.phase = 'idle';
+}
+function resetScanner() {
+  const E = scan.els;
+  invalidateScan();
+  closeSheet();
+  stopCamera();
+  releaseShots();
+  E.shotImg.removeAttribute('src');
+  E.stage.classList.remove('has-shot');
+  E.start.hidden = E.actions.hidden = E.auto.hidden = false;
+  E.review.hidden = true;
+  E.review.replaceChildren();
+  scan.phase = 'idle';
+  setStatus('Frame one plant in good light');
+  if (scan.mode === 'health') drawMeter(null);
+  E.startBtn.focus({ preventScroll: true });
 }
 function retake() {
-  const E = scan.els; if (!E) return;
-  E.stage.classList.remove('has-shot'); E.retake.hidden = true; closeSheet();
-  if (scan.ac) scan.ac.abort();
-  scan.phase = 'idle'; scan.shot = null; scan.lastSheet = null; E.again.hidden = true;
+  if (scan.starting || scan.stream) return;
+  resetScanner();
   startCamera();
 }
 
-/* ---------- Health check (from a plant's page): save the color estimate to the plant ---------- */
 async function saveHealth(c) {
   const p = byId(scan.plantId); if (!p) return;
   if (c.plant < MIN_PLANT) { setStatus('Not enough leaves in the photo'); toast('Not enough leaves in the photo. Try again closer, with a plain background.'); return; }
   const entry = { date: todayKey(), green: pct(c.green), yellow: pct(c.yellow), brown: pct(c.brown), pale: pct(c.pale) };
   p.health = (p.health || []).filter(x => x.date !== entry.date).concat(entry).slice(-24);
+  const token = scan.revision;
   await savePlant(p);
+  if (token !== scan.revision) return;
   toast(`Color check saved for ${p.name}`);
   go(`#/plant/${encodeURIComponent(p.id)}`);
 }
 
 /* ---------- Identify (Pl@ntNet) ---------- */
 async function identifyFlow() {
-  const c = scan.color;
+  if (scan.busy || !scan.shot) return;
+  scan.busy = true;
+  const token = scan.revision;
+  try { await requestMatches(token); }
+  finally { if (token === scan.revision) scan.busy = false; }
+}
+async function requestMatches(token) {
   if (!plantnetReady()) { showSheet({ note: 'Plant ID is not set up in this copy of Windowsill. The color check still works.' }); return; }
   if (!navigator.onLine) { showSheet({ note: 'You are offline, so the plant can’t be identified right now. The color check still works.' }); return; }
   if (state.meta.plantnetConsent !== true) {
-    const ok = await ask({ title: 'Identify with Pl@ntNet?', body: ['Your photo is sent to Pl@ntNet, a plant research service, to identify it. Nothing else leaves your phone.', 'You can turn this off in Settings.'], confirmLabel: 'Allow', cancelLabel: 'Not now' });
+    const ok = await ask({ title: 'Identify with Pl@ntNet?', body: ['Your selection of up to five photos is sent to Pl@ntNet, a plant research service, to identify it. Nothing else leaves your phone.', 'You can turn this off in Settings.'], confirmLabel: 'Allow', cancelLabel: 'Not now' });
+    if (token !== scan.revision) return;
     if (!ok) { showSheet({ note: 'Not identified. You can still add it as a new plant, or allow plant ID next time.' }); return; }
-    state.meta.plantnetConsent = true; await DB.setMeta('plantnetConsent', true);
+    try { await DB.setMeta('plantnetConsent', true); state.meta.plantnetConsent = true; }
+    catch { toast('Could not remember your choice for next time.'); }
   }
+  if (token !== scan.revision) return;
   showSheet({ loading: true });
-  const r = await identify(scan.shot);
+  const r = await identify(scan.photos.map(x => x.blob));
+  if (token !== scan.revision) return;
   if (scan.phase !== 'captured' || !scan.els) return;
   if (r.kind === 'ok') showSheet({ matches: r.matches });
   else showSheet({ note: {
@@ -256,8 +414,11 @@ async function identifyFlow() {
 }
 async function identify(blob) { // one request, never retried automatically
   const fd = new FormData();
-  fd.append('images', blob, 'plant.jpg');
-  fd.append('organs', 'auto');
+  const images = Array.isArray(blob) ? blob : [blob];
+  images.forEach((image, i) => {
+    fd.append('images', image, 'plant-' + i + '.jpg');
+    fd.append('organs', 'auto');
+  });
   const q = new URLSearchParams({ 'include-related-images': 'true', 'nb-results': '3', lang: 'en', 'api-key': PLANTNET_KEY });
   const ac = new AbortController(), t = setTimeout(() => ac.abort(), 15000);
   scan.ac = ac; // Retake / leaving the screen cancels it
@@ -269,13 +430,14 @@ async function identify(blob) { // one request, never retried automatically
     if (!res.ok) return { kind: 'error' };
     const j = await res.json();
     const matches = (j.results || []).slice(0, 3).map(x => {
-      const sp = x.species || {}, img = (x.images || []).find(i => i && i.url) || null;
+      const sp = x.species || {};
+      const photos = (x.images || []).map(i => i?.url?.m || i?.url?.s).filter(url => typeof url === 'string' && url.startsWith('https://')).slice(0, 4);
       const sci = sp.scientificNameWithoutAuthor || sp.scientificName || '';
       const common = (sp.commonNames || [])[0] || '';
       const genus = (sp.genus && (sp.genus.scientificNameWithoutAuthor || sp.genus.scientificName)) || '';
       const family = (sp.family && (sp.family.scientificNameWithoutAuthor || sp.family.scientificName)) || '';
       const care = careMatch(sci, sp.commonNames || [], genus, family);
-      return { sci, common, score: Math.max(0, Math.min(1, Number(x.score) || 0)), image: img ? (img.url.s || img.url.m || '') : '', lib: care.how === 'species' ? care.sp : null, care };
+      return { sci, common, score: Math.max(0, Math.min(1, Number(x.score) || 0)), photos, lib: care.how === 'species' ? care.sp : null, care };
     }).filter(m => m.sci);
     return matches.length ? { kind: 'ok', matches } : { kind: 'nomatch' };
   } catch (e) { return { kind: e && e.name === 'AbortError' ? 'timeout' : 'error' }; }
@@ -309,10 +471,12 @@ function careMatch(sci, commons, genus, family) {
 /* ---------- Results sheet ---------- */
 function closeSheet(keep) {
   const E = scan.els; if (!E) return;
+  if (scan.busy && E.sheet.querySelector('.scan-loading')) invalidateScan();
+  E.stage.inert = E.actions.inert = E.review.inert = E.header.inert = false;
   E.sheet.classList.remove('open'); E.sheet.style.transform = ''; E.sheet.setAttribute('aria-hidden', 'true');
   E.backdrop.classList.remove('open'); document.body.classList.remove('sheet-open');
   E.again.hidden = !(keep && scan.lastSheet);   // results stay one tap away after swiping them down
-  const back = !E.again.hidden ? E.again : (!E.shutter.disabled ? E.shutter : null); // focus never drops to <body>
+  const back = !E.again.hidden ? E.again : E.review.querySelector('.primary') || (!E.shutter.disabled ? E.shutter : E.startBtn); // focus never drops to <body>
   if (back && E.sheet.contains(document.activeElement)) back.focus({ preventScroll: true });
   else if (back && document.activeElement === document.body) back.focus({ preventScroll: true });
 }
@@ -335,62 +499,182 @@ function sheetDrag(sheet) {
   };
   sheet.addEventListener('touchend', end); sheet.addEventListener('touchcancel', end);
 }
+// Only explicit saves persist images. Keep a small local list outside plant backups.
+async function saveScan(button) {
+  button.disabled = true;
+  const entry = {
+    date: new Date().toLocaleDateString(),
+    name: scan.lastSheet?.matches?.[scan.selected || 0]?.common || 'Plant scan',
+    previewIndex: scan.previewIndex, photos: []
+  };
+  try {
+    // WebKit may abort IndexedDB transactions containing Blobs.
+    entry.photos = await Promise.all(scan.photos.map(async ({ blob, c }) => ({ bytes: await blob.arrayBuffer(), c })));
+    const history = await DB.getMeta('scanHistory') || [];
+    await DB.setMeta('scanHistory', [entry, ...history].slice(0, 8));
+    button.textContent = 'Saved on this device';
+  } catch { button.disabled = false; toast('Could not save this scan. Check device storage.'); }
+}
+async function openScanHistory() {
+  const E = scan.els;
+  const token = scan.revision;
+  pauseCamera();
+  let history;
+  try { history = await DB.getMeta('scanHistory') || []; }
+  catch { toast('Could not open scan history.'); return; }
+  if (E !== scan.els || token !== scan.revision || E.closeHistory) return;
+  pauseCamera();
+  const dialog = h('dialog', { class: 'collection-sheet scan-history', 'aria-label': 'Scan history' });
+  const urls = [];
+  const close = () => { E.closeHistory = null; dialog.close(); dialog.remove(); urls.forEach(url => URL.revokeObjectURL(url)); };
+  E.closeHistory = close;
+  dialog.oncancel = close;
+  dialog.append(h('h2', { text: 'Scan history' }),
+    h('p', { class: 'muted small', text: 'The last eight scans you save stay on this device. Reopen a photo to review or identify it again.' }));
+  for (const entry of history) {
+    const decode = ({ bytes, c }) => ({ blob: new Blob([bytes], { type: 'image/jpeg' }), c });
+    const url = URL.createObjectURL(decode(entry.photos[entry.previewIndex]).blob);
+    urls.push(url);
+    dialog.append(h('button', { type: 'button', class: 'btn secondary wide', onclick: () => {
+      close();
+      releaseShots();
+      scan.photos = entry.photos.map(decode);
+      reviewPhotos(entry.previewIndex);
+    } }, h('img', { src: url, alt: '', class: 'thumb sm' }), entry.name + ' · ' + entry.date));
+  }
+  if (history.length) dialog.append(scanButton('Clear history', async () => {
+    if (await ask({ title: 'Clear scan history?', body: 'This removes saved scans from this device. Your plants stay unchanged.', confirmLabel: 'Clear history', danger: true })) {
+      try { await DB.setMeta('scanHistory', []); close(); }
+      catch { toast('Could not clear history. Try again.'); }
+    }
+  }, 'danger-outline'));
+  dialog.append(scanButton('Done', close, 'ghost'));
+  document.body.append(dialog);
+  dialog.showModal();
+}
+async function checkScan() {
+  const token = scan.revision, photo = scan.shot, c = scan.color;
+  if (!photo) return;
+  const preview = await blobToDataURL(photo);
+  if (token !== scan.revision) return;
+  if (state.doctor?.symptoms?.length && !state.doctor.result) {
+    const replace = await ask({ title: 'Start a new check-up?', body: 'This replaces the check-up in progress.', confirmLabel: 'Start new' });
+    if (!replace || token !== scan.revision) return;
+  }
+  startCheckup(null);
+  state.doctor.leaf = { photo, preview, c };
+  go('#/doctor/see');
+}
+function matchResults(matches) {
+  const near = matches.length > 1 && matches[0].score - matches[1].score < .12;
+  const weak = matches[0].score < .3;
+  const heading = weak ? 'No clear match' : near ? 'Two close matches' : matches[0].score >= .65 ? 'Likely match' : 'Possible match';
+  const section = h('div', { class: 'matches' }, h('h2', { id: 'scan-res-h', text: heading }));
+  if (near || weak) section.append(h('p', { class: 'muted small', text: 'Compare the leaves or add another angle before choosing.' }));
+  const featured = h('div', { class: 'featured-match' });
+  const alternatives = h('details', { class: 'other-matches', open: near || weak },
+    h('summary', null, 'Compare matches (' + matches.length + ')'));
+  const cardFor = (m, i, selected) => {
+    const strength = m.score >= .65 ? 'Strong' : m.score >= .3 ? 'Possible' : 'Weak';
+    const card = h(selected ? 'div' : 'button', selected ? { class: 'match', tabindex: '-1' } :
+      { type: 'button', class: 'match', onclick: () => choose(i) },
+      m.photos.length ? h('img', { class: 'match-img', src: m.photos[0], alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : icon('plants'),
+      h('span', { class: 'match-text' },
+        h('span', { class: 'match-name', text: m.common || m.sci }),
+        h('i', { class: 'match-sci', text: m.sci }),
+        h('span', { class: 'conf', text: strength + ' · ' + Math.round(m.score * 100) + '% match score' }),
+        h('span', { class: 'tag ' + (m.lib ? 'tag-lib' : 'tag-kind'), text: m.lib ? 'In your care guide' : m.care.sp.groupLabel + ' care' })));
+    return card;
+  };
+  const gallery = h('div', { class: 'scan-gallery', tabindex: '0', role: 'group', 'aria-label': 'Your photo and reference photos' });
+  function choose(index) {
+    scan.selected = index;
+    const m = matches[index], sp = m.care.sp;
+    const photos = m.photos.length ? [...m.photos, scan.shotURL] : [scan.shotURL];
+    gallery.replaceChildren(...photos.map(url => h('figure', null,
+      h('img', { src: url, alt: url === scan.shotURL ? 'Your plant' : m.sci, loading: 'lazy', referrerpolicy: 'no-referrer',
+        onerror: e => { e.currentTarget.closest('figure').hidden = true; } }),
+      h('figcaption', { text: url === scan.shotURL ? 'Your photo' : 'Pl@ntNet reference' }))));
+    gallery.scrollLeft = 0;
+    const card = cardFor(m, index, true);
+    section.querySelector('h2').textContent = index === 0 ? heading : 'Alternative match';
+    featured.replaceChildren(card,
+      h('p', { class: 'muted small', text: (m.lib ? 'Care guide' : 'General care') + ' · ' + LIGHT_LABEL[sp.light] + ' · Water about every ' + sp.waterEveryDays + ' days' }),
+      scanButton('Yes, that’s my plant', () => addFromScan(m), 'primary'));
+    alternatives.replaceChildren(alternatives.firstChild, ...matches.flatMap((item, i) => i === index ? [] : [cardFor(item, i, false)]));
+    if (section.isConnected) {
+      alternatives.open = false;
+      scan.els.sheet.scrollTop = 0;
+      card.focus({ preventScroll: true });
+      revealContent(featured);
+    }
+  }
+  section.append(gallery, featured);
+  if (matches.length > 1) section.append(alternatives);
+  choose(scan.selected || 0);
+  return section;
+}
 function showSheet({ loading, matches, note }) {
   const E = scan.els; if (!E) return;
   const c = scan.color;
+  if (matches && matches !== scan.lastSheet?.matches) scan.selected = 0;
   if (!loading) scan.lastSheet = { matches, note };
   E.again.hidden = true;
   const kids = [h('div', { class: 'sheet-top' }, h('div', { class: 'sheet-grip', 'aria-hidden': 'true' }),
-    h('button', { type: 'button', class: 'icon-btn sheet-close', 'aria-label': 'Close matches', onclick: () => closeSheet(true) }, icon('close')))];
+    h('button', { type: 'button', class: 'icon-btn sheet-close', 'aria-label': loading ? 'Cancel identification' : 'Close matches', onclick: () => closeSheet(true) }, icon('close')))];
   if (loading) kids.push(h('p', { class: 'scan-loading', role: 'status', text: 'Identifying…' }));
-  if (matches) {
-    kids.push(h('h2', { id: 'scan-res-h', text: 'Best matches' }));
-    kids.push(h('ul', { class: 'matches' }, matches.map(m => h('li', null,
-      h('button', { type: 'button', class: 'match', onclick: () => addFromScan(m) },
-        m.image ? h('img', { class: 'match-img', src: m.image, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }) : h('span', { class: 'match-img' }),
-        h('span', { class: 'match-text' },
-          h('span', { class: 'match-name', text: m.common || m.sci }),
-          h('i', { class: 'match-sci', text: m.sci }),
-          h('span', { class: 'conf' }, h('span', { class: 'conf-bar', 'aria-hidden': 'true' }, h('span', { style: `width:${Math.round(m.score * 100)}%` })), h('span', { class: 'conf-num', text: `${Math.round(m.score * 100)}% sure` })),
-          h('span', { class: 'tag ' + (m.lib ? 'tag-lib' : 'tag-kind'), text: m.lib ? 'In your care guide' : `${m.care.sp.groupLabel} care` })))))));
-  }
+  if (matches) kids.push(matchResults(matches));
   if (note) kids.push(h('p', { class: 'scan-note', role: 'status', text: note }));
   if (!loading && c && c.plant >= MIN_PLANT) kids.push(h('p', { class: 'muted small', text: `Leaf color estimate: ${colorSummary(c)}. ${colorWords(c)}.` }));
-  if (!loading) kids.push(h('div', { class: 'btn-col' },
-    h('button', { type: 'button', class: 'btn secondary wide', onclick: () => addFromScan(null) }, icon('plus'), matches ? 'None of these: add as a new plant' : 'Add as a new plant'),
-    h('button', { type: 'button', class: 'btn ghost wide', onclick: retake }, icon('camera'), 'Retake')));
+  if (!loading) {
+    if (c && c.plant >= .25 && (c.yellow >= .15 || c.brown >= .12 || c.pale >= .2)) {
+      kids.push(h('p', { class: 'scan-note', text: 'Some leaf colors stand out. Lighting or natural patterns can affect this. Check the photo in Plant Doctor if you’re concerned.' }));
+    }
+    kids.push(h('div', { class: 'btn-col' },
+      note ? scanButton('Try again with these photos', identifyFlow, 'primary') : null,
+      scanButton('Check plant health', checkScan),
+      scanButton(matches ? 'None of these · Add manually' : 'Add as a new plant', () => addFromScan(null)),
+      scanButton('Save scan to history', e => saveScan(e.currentTarget), 'ghost'),
+      scanButton('Review photos', () => closeSheet(false), 'ghost'),
+      scanButton('Retake', retake, 'ghost'),
+      scanButton('Scan another plant', resetScanner, 'ghost')));
+  }
   if (matches || (note && plantnetReady())) kids.push(h('p', { class: 'credit', text: 'Plant ID by Pl@ntNet' }));
   E.sheet.replaceChildren(...kids);
+  E.stage.inert = E.actions.inert = E.review.inert = E.header.inert = true;
   E.sheet.setAttribute('aria-hidden', 'false'); E.sheet.scrollTop = 0;
   document.body.classList.add('sheet-open');
   const f = E.sheet.querySelector('.match') || E.sheet.querySelector('.btn-col .btn') || E.sheet.querySelector('.sheet-close');
   // focus only once the sheet is visible: focusing inside a hidden (not yet .open) sheet is silently ignored
-  requestAnimationFrame(() => { E.sheet.classList.add('open'); E.backdrop.classList.add('open'); if (f && f.isConnected) f.focus({ preventScroll: true }); });
+  requestAnimationFrame(() => { if (scan.els !== E || E.sheet.getAttribute('aria-hidden') === 'true') return; E.sheet.classList.add('open'); E.backdrop.classList.add('open'); if (f && f.isConnected) f.focus({ preventScroll: true }); });
 }
 async function addFromScan(m) {
+  const token = scan.revision;
   const t = todayKey(), sp = m && m.care ? m.care.sp : null;
   let photo = null;
   try { if (scan.shot) photo = await processPhoto(scan.shot); } catch (e) { /* add without photo */ }
+  if (token !== scan.revision) return;
   const d = state.draft && state.draft.for === 'new' ? state.draft
     : { for: 'new', name: '', speciesKey: null, room: '', light: 'medium', waterEveryDays: 7, feedEveryDays: 30, potSize: '', acquiredDate: t, notes: '', photo: null, thumb: null, photoId: null, thumbId: null, lastWatered: t, speciesChosen: false };
   if (sp) {
     Object.assign(d, { speciesKey: sp.key, speciesChosen: true, waterEveryDays: sp.waterEveryDays, feedEveryDays: sp.feedEveryDays, light: sp.light, sci: m.sci });
     const nm = m.common && m.common.length <= 40 ? m.common : sp.generic ? m.sci : sp.name.replace(/ \(.*\)$/, '');
-    if (!d.name.trim()) d.name = nm.slice(0, 40).replace(/^./, x => x.toUpperCase());
+    if (!d.name.trim() || d.name === d.fromScan?.name) d.name = nm.slice(0, 40).replace(/^./, x => x.toUpperCase());
   }
-  d.fromScan = m ? { name: d.name, sci: m.sci, score: m.score, how: m.care ? m.care.how : 'general' } : null;
+  d.fromScan = m ? { name: m.common || m.sci, sci: m.sci, score: m.score, how: m.care ? m.care.how : 'general' } : null;
   if (photo) { if (d.newPhoto) URL.revokeObjectURL(d.newPhoto.url); d.newPhoto = { ...photo, url: URL.createObjectURL(photo.thumb) }; }
   state.draft = d;
   d.stage = 1;
   try { await persistDraftPhoto(d); } catch { persistPlantDraft(d); }
-  go('#/add');
+  if (token === scan.revision) go('#/add');
 }
 
 /* ---------- View ---------- */
 function leaveScan() {
-  if (scan.ac) scan.ac.abort();
+  scan.els?.closeHistory?.();
+  invalidateScan();
   stopCamera();
-  if (scan.shotURL) URL.revokeObjectURL(scan.shotURL);
+  releaseShots();
   document.body.classList.remove('sheet-open');
   Object.assign(scan, { lastSheet: null, els: null, video: null, phase: 'idle', shot: null, shotURL: null, ema: null, prevGray: null });
   if (scan.ro) { scan.ro.disconnect(); scan.ro = null; }
@@ -401,10 +685,20 @@ function viewScan(r) {
   scan.mode = p ? 'health' : 'identify'; scan.plantId = p ? p.id : null; scan.phase = 'idle';
   const back = p ? `#/plant/${encodeURIComponent(p.id)}` : state.scanFrom === 'add' ? '#/add' : '#/plants';
   state.leave = leaveScan;
+  scan.auto = true;
 
   const video = h('video', { class: 'scan-video', playsinline: true, muted: true, autoplay: true, 'aria-hidden': 'true' });
   video.muted = true; video.setAttribute('webkit-playsinline', '');
   const E = scan.els = {
+    review: h('div', { class: 'scan-review', hidden: true }),
+    auto: h('button', { type: 'button', class: 'scan-glass scan-auto', 'aria-pressed': 'true', onclick: () => {
+      scan.auto = !scan.auto;
+      scan.steadySince = 0;
+      E.auto.textContent = scan.auto ? 'Auto' : 'Manual';
+      E.auto.setAttribute('aria-pressed', String(scan.auto));
+    } }, 'Auto'),
+    torch: h('button', { type: 'button', class: 'scan-glass torch', hidden: true, 'aria-pressed': 'false', 'aria-label': 'Flashlight', onclick: toggleTorch },
+      trustedSVG('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg>', 'ico')),
     stage: h('div', { class: 'scan-stage' }),
     brackets: h('canvas', { class: 'scan-brackets', 'aria-hidden': 'true' }),
     sweep: h('div', { class: 'scan-sweep', 'aria-hidden': 'true' }, h('div', { class: 'scan-line' })),
@@ -416,9 +710,8 @@ function viewScan(r) {
     meter: trustedSVG(meterMarkup(), 'meter-ring'),
     words: h('p', { class: 'meter-words', 'aria-live': 'polite', text: 'Point at the leaves' }),
     detail: h('p', { class: 'meter-detail', text: 'Fill the brackets with leaves' }),
-    status: h('p', { class: 'scan-status', text: 'Start the camera, then fill the brackets with leaves' }),
+    status: h('p', { class: 'scan-status', role: 'status', text: 'Frame one plant in good light' }),
     shutter: h('button', { type: 'button', class: 'shutter', 'aria-label': 'Take photo', disabled: true, onclick: () => capture('manual') }),
-    retake: h('button', { type: 'button', class: 'btn secondary small', hidden: true, onclick: retake }, icon('camera'), 'Retake'),
     sheet: h('section', { class: 'scan-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Plant ID results', 'aria-hidden': 'true', tabindex: '-1',
       onkeydown: e => { if (e.key === 'Escape') { e.preventDefault(); closeSheet(true); } } }),
     backdrop: h('div', { class: 'scan-backdrop', 'aria-hidden': 'true', onclick: () => closeSheet(true) }),
@@ -428,23 +721,21 @@ function viewScan(r) {
   scan.video = video;
   E.start.append(E.startBtn, E.startMsg);
   E.stage.append(video, E.shotImg, E.brackets, E.sweep, E.flash, E.start);
-  const fileI = h('input', { type: 'file', accept: 'image/*', id: 'scan-file', class: 'sr-only', onchange: e => { const f = e.target.files[0]; e.target.value = ''; if (f) fromFile(f); } });
-
+  const fileI = h('input', { type: 'file', accept: 'image/*', multiple: !p, id: 'scan-file', class: 'sr-only',
+    onchange: () => { const files = Array.from(fileI.files); fileI.value = ''; fromFiles(files); } });
+  E.actions = h('div', { class: 'scan-actions' },
+    h('div', { class: 'scan-side' }, fileI, h('label', { for: 'scan-file', class: 'link-btn scan-glass' }, icon('image'), 'Photos')),
+    E.shutter, h('div', { class: 'scan-side right' }, E.torch, E.auto));
   const wrap = h('div', { class: 'view scan' },
-    h('header', { class: 'scan-head' },
-      h('a', { class: 'icon-btn on-dark', href: back, 'aria-label': 'Close scanner' }, icon('close')),
-      h('h1', { text: p ? `Color check: ${p.name}` : 'Scan a plant' })),
     E.stage,
+    E.header = h('header', { class: 'scan-head' },
+      h('a', { class: 'icon-btn on-dark', href: back, 'aria-label': 'Close scanner' }, icon('close')),
+      h('h1', { text: p ? 'Color check · ' + p.name : 'Scan a plant' }),
+      p ? null : h('button', { type: 'button', class: 'scan-glass', onclick: openScanHistory }, 'History')),
     h('div', { class: 'scan-panel' },
-      h('div', { class: 'meter' }, E.meter, h('div', { class: 'meter-text' }, E.words, E.detail)),
-      E.status,
-      E.again,
-      h('div', { class: 'scan-actions' },
-        h('div', { class: 'scan-side' }, fileI, h('label', { for: 'scan-file', class: 'link-btn' }, 'Choose a photo instead')),
-        E.shutter,
-        h('div', { class: 'scan-side right' }, E.retake)),
-      h('p', { class: 'hint', text: 'This is a color estimate, not a diagnosis. Good light and a plain background give better results.' }),
-      !p && plantnetReady() ? h('p', { class: 'credit', text: 'Plant ID by Pl@ntNet' }) : null),
+      p ? h('div', { class: 'meter' }, E.meter, h('div', { class: 'meter-text' }, E.words, E.detail)) : null,
+      E.status, E.again, E.actions, E.review,
+      p ? h('small', { text: 'Color estimate only. Lighting and natural markings affect results.' }) : null),
     E.backdrop, E.sheet);
   requestAnimationFrame(() => {
     if (scan.els !== E) return;
