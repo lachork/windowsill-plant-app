@@ -585,3 +585,4 @@ body.sheet-open { overflow: hidden; }
 .chosen-row .chosen { margin: 0; }
 .chosen-row .link-btn { min-height: 44px; }
 @media (prefers-reduced-motion: reduce) { .scan-backdrop, .scan-backdrop.open { transition: none; } }
+.tag-kind { background: var(--green-soft); color: var(--green); }

@@ -263,7 +263,10 @@ async function identify(blob) { // one request, never retried automatically
       const sp = x.species || {}, img = (x.images || []).find(i => i && i.url) || null;
       const sci = sp.scientificNameWithoutAuthor || sp.scientificName || '';
       const common = (sp.commonNames || [])[0] || '';
-      return { sci, common, score: Math.max(0, Math.min(1, Number(x.score) || 0)), image: img ? (img.url.s || img.url.m || '') : '', lib: matchSpecies(sci, sp.commonNames || []) };
+      const genus = (sp.genus && (sp.genus.scientificNameWithoutAuthor || sp.genus.scientificName)) || '';
+      const family = (sp.family && (sp.family.scientificNameWithoutAuthor || sp.family.scientificName)) || '';
+      const care = careMatch(sci, sp.commonNames || [], genus, family);
+      return { sci, common, score: Math.max(0, Math.min(1, Number(x.score) || 0)), image: img ? (img.url.s || img.url.m || '') : '', lib: care.how === 'species' ? care.sp : null, care };
     }).filter(m => m.sci);
     return matches.length ? { kind: 'ok', matches } : { kind: 'nomatch' };
   } catch (e) { return { kind: e && e.name === 'AbortError' ? 'timeout' : 'error' }; }
@@ -274,10 +277,22 @@ const normName = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[
 const binomial = s => normName(s).split(' ').filter(w => w && w !== 'x' && w !== 'var.' && w !== 'subsp.').slice(0, 2).join(' ');
 function matchSpecies(sci, commons) {
   const b = binomial(sci);
-  if (b.includes(' ')) for (const sp of CARE_LIBRARY) if ([sp.botanical, ...(sp.botanicalSynonyms || [])].some(x => binomial(x) === b)) return sp;
+  if (b.includes(' ')) for (const sp of CARE_LIBRARY) if (!sp.generic && [sp.botanical, ...(sp.botanicalSynonyms || [])].some(x => binomial(x) === b)) return sp;
   const cn = new Set((commons || []).map(normName));
-  for (const sp of CARE_LIBRARY) if ([sp.name, ...(sp.aliases || [])].some(a => cn.has(normName(a)))) return sp;
+  for (const sp of CARE_LIBRARY) if (!sp.generic && [sp.name, ...(sp.aliases || [])].some(a => cn.has(normName(a)))) return sp;
   return null;
+}
+/* Best care for an identified plant: the species itself, else the general care of its kind (genus, then
+ * family), else basic houseplant care. how: 'species' | 'genus' | 'family' | 'general'. */
+const cap = w => w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : '';
+function careMatch(sci, commons, genus, family) {
+  const sp = matchSpecies(sci, commons);
+  if (sp) return { sp, how: 'species' };
+  const g = cap(binomial(genus).split(' ')[0] || binomial(sci).split(' ')[0]), f = cap(String(family || '').trim().split(/\s+/)[0]);
+  const grp = GENUS_GROUP[g] || LIBRARY_GENUS_GROUP[g];
+  if (grp) return { sp: CARE_BY_KEY['general-' + grp], how: 'genus' };
+  if (FAMILY_GROUP[f]) return { sp: CARE_BY_KEY['general-' + FAMILY_GROUP[f]], how: 'family' };
+  return { sp: CARE_BY_KEY['general-general'], how: 'general' };
 }
 
 /* ---------- Results sheet ---------- */
@@ -323,7 +338,7 @@ function showSheet({ loading, matches, note }) {
           h('span', { class: 'match-name', text: m.common || m.sci }),
           h('i', { class: 'match-sci', text: m.sci }),
           h('span', { class: 'conf' }, h('span', { class: 'conf-bar', 'aria-hidden': 'true' }, h('span', { style: `width:${Math.round(m.score * 100)}%` })), h('span', { class: 'conf-num', text: `${Math.round(m.score * 100)}% sure` })),
-          h('span', { class: 'tag ' + (m.lib ? 'tag-lib' : 'tag-new'), text: m.lib ? 'In your care guide' : 'New to Windowsill' })))))));
+          h('span', { class: 'tag ' + (m.lib ? 'tag-lib' : 'tag-kind'), text: m.lib ? 'In your care guide' : `${m.care.sp.groupLabel} care` })))))));
   }
   if (note) kids.push(h('p', { class: 'scan-note', role: 'status', text: note }));
   if (!loading && c && c.plant >= MIN_PLANT) kids.push(h('p', { class: 'muted small', text: `Leaf color estimate: ${colorSummary(c)}. ${colorWords(c)}.` }));
@@ -338,20 +353,17 @@ function showSheet({ loading, matches, note }) {
   if (matches) { const f = E.sheet.querySelector('.match'); if (f) f.focus({ preventScroll: true }); }
 }
 async function addFromScan(m) {
-  const t = todayKey(), sp = m && m.lib;
+  const t = todayKey(), sp = m && m.care ? m.care.sp : null;
   let photo = null;
   try { if (scan.shot) photo = await processPhoto(scan.shot); } catch (e) { /* add without photo */ }
   const d = state.draft && state.draft.for === 'new' ? state.draft
     : { for: 'new', name: '', speciesKey: null, room: '', light: 'medium', waterEveryDays: 7, feedEveryDays: 30, potSize: '', acquiredDate: t, notes: '', photo: null, thumb: null, photoId: null, thumbId: null, lastWatered: t, speciesChosen: false };
   if (sp) {
-    Object.assign(d, { speciesKey: sp.key, speciesChosen: true, waterEveryDays: sp.waterEveryDays, feedEveryDays: sp.feedEveryDays, light: sp.light });
-    if (!d.name.trim()) d.name = (m.common && m.common.length <= 40 ? m.common : sp.name.replace(/ \(.*\)$/, '')).replace(/^./, x => x.toUpperCase());
-  } else if (m) {
-    Object.assign(d, { speciesKey: null, speciesChosen: true, waterEveryDays: 7, feedEveryDays: null });
-    if (!d.name.trim()) d.name = (m.common || m.sci).slice(0, 40).replace(/^./, x => x.toUpperCase());
-    d.notes = [d.notes.trim(), `Scientific name: ${m.sci}. Care schedule is a starting guess: adjust as you learn it.`].filter(Boolean).join('\n').slice(0, 500);
+    Object.assign(d, { speciesKey: sp.key, speciesChosen: true, waterEveryDays: sp.waterEveryDays, feedEveryDays: sp.feedEveryDays, light: sp.light, sci: m.sci });
+    const nm = m.common && m.common.length <= 40 ? m.common : sp.generic ? m.sci : sp.name.replace(/ \(.*\)$/, '');
+    if (!d.name.trim()) d.name = nm.slice(0, 40).replace(/^./, x => x.toUpperCase());
   }
-  d.fromScan = m ? { name: d.name, sci: m.sci, score: m.score, lib: sp ? sp.name : null } : null;
+  d.fromScan = m ? { name: d.name, sci: m.sci, score: m.score, how: m.care ? m.care.how : 'general' } : null;
   if (photo) { if (d.newPhoto) URL.revokeObjectURL(d.newPhoto.url); d.newPhoto = { ...photo, url: URL.createObjectURL(photo.thumb) }; }
   state.draft = d;
   go('#/add');

@@ -12,7 +12,7 @@ plant ID (Pl@ntNet), described under "Scanner" below.
 index.html            shell: <main>, bottom tab bar, toast region (aria-live), <dialog>
 styles.css            all styles; light + dark (prefers-color-scheme); mobile-first 390px
 app.js                everything else: dates, IndexedDB, routing, views, pot SVG, ics, backup
-care-library.js       CARE_LIBRARY (161 species), CARE_GROUPS, ASPCA_FIXES, CARE_BY_KEY, SYMPTOMS (plant doctor)
+care-library.js       CARE_LIBRARY (161 species + 20 general-care entries), CARE_GROUPS, ASPCA_FIXES, GENUS_GROUP/FAMILY_GROUP, CARE_BY_KEY, SYMPTOMS
 scanner.js            plant scanner: camera, overlay, on-device color check, capture, Pl@ntNet identify (loaded before app.js)
 config.js             PLANTNET_KEY ('YOUR_KEY' = plant ID off; the color check still works)
 manifest.webmanifest  relative paths (start_url/scope "./") so it works under the Pages subpath
@@ -56,7 +56,7 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
 ```
 plant = { id, name, speciesKey|null, room, light: "low"|"medium"|"bright indirect"|"direct",
           waterEveryDays, feedEveryDays|null, potSize: ""|"Small"|"Medium"|"Large", acquiredDate,
-          notes, photoId|null, thumbId|null, sample (bool, example plants),
+          notes, photoId|null, thumbId|null, sample (bool, example plants), sci: string|null (from a scan),
           photo|null, thumb|null,             // LEGACY data URLs: only present if converting them failed
           log: [{ type: "water"|"feed"|"repot"|"mist"|"note", date: "YYYY-MM-DD", text? }],
           growth: [{ id, date, photo? }],     // max 30; id = photo record id (photo = legacy data URL fallback)
@@ -157,6 +157,14 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
   source of truth where rows disagreed. Not listed by species = 'unknown', shown as "unknown (treat as toxic)".
   A genus entry ("Begonia spp.") counts as listed for its species.
 - Order matters for scanner matching: the base species comes before its cultivars (pothos before Neon pothos).
+- Care by kind (v1.5): every species records its `group`. For each group (+ 'general') there is a hidden entry
+  `general-<group>` ("Fern (general care)", `generic: true`, `groupLabel`), with water/feed = median and light =
+  most common of the guide's species in that group; pets 'unknown' (aroid/alocasia: 'toxic', calcium oxalate), no
+  "(ASPCA)" suffix. Generic entries never show in the species picker and never match by name.
+  `careMatch(sci, commons, genus, family)` in scanner.js: species/synonym/common name -> GENUS_GROUP (curated,
+  wins) -> LIBRARY_GENUS_GROUP (genera in the guide, majority group) -> FAMILY_GROUP -> general-general.
+  Pl@ntNet gives `species.genus` and `species.family`; the genus falls back to the first word of the name.
+  Plants keep the scanned scientific name in `p.sci` (plant detail: "Polystichum munitum · fern care").
 
 ## Scanner (scanner.js) — the one network exception
 - Opened from Plants (header "Scan"), Add plant ("Scan the plant to identify it"; keeps the typed draft via
@@ -176,15 +184,15 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
   "Try again tomorrow", 401/403 = unavailable; never retried automatically. Offline, no key, or "Not now": a
   friendly note; the color check and "Add as a new plant" (with the photo) still work.
 - Results sheet: top 3 with common + botanical name, confidence bar, reference image (referrerpolicy no-referrer),
-  tag "In your care guide" (`matchSpecies`: binomial of botanical/synonyms, then common names vs name/aliases) or
-  "New to Windowsill". Tap -> Add plant prefilled (species care, name, photo). Unknown species: custom plant,
-  7-day water, no feeding, note "Scientific name: … Care schedule is a starting guess: adjust as you learn it."
+  tag "In your care guide" (species match) or "<Kind> care" (e.g. "Fern care", from `careMatch`). Tap -> Add plant
+  prefilled (care, name, photo, `sci`); every match gets a schedule, worst case basic houseplant care.
 - Credit "Plant ID by Pl@ntNet" in the results, the scanner and Settings → About.
 - Results sheet closes by swiping down (touch drag from scrollTop 0, `sheetDrag`), the X, or tapping the dimmed
   backdrop; the page behind never scrolls (backdrop touch-action none, overscroll-behavior contain). After closing,
   "Show matches again" reopens it (`scan.lastSheet`); Retake clears it.
-- Choosing a match sets `draft.fromScan = {name, sci, score, lib}`: Add plant shows an "Identified by your scan"
-  card (photo, names, what was filled in, Save plant / Scan again) in place of the scan button, and the species
+- Choosing a match sets `draft.fromScan = {name, sci, score, how}`: Add plant shows an "Identified by your scan"
+  card (photo, names, `careSummary()` of what was filled in, a low-confidence line under 30%, Save plant /
+  Scan again) in place of the scan button, and the species
   list is collapsed behind "Change". Picking another species removes the card. Test: pw/check5.js.
 - Health check mode saves `{date, green, yellow, brown, pale}` to `p.health` (same day replaces, cap 24). Plant
   detail shows the latest, the change since the previous one (±5 points), and a Plant doctor link (symptom

@@ -432,7 +432,7 @@ for (const [key, name, botanical, group, water, feed, light, cats, dogs, aliases
   CARE_LIBRARY.push({ key, name, botanical, shape: g.shape, waterEveryDays: water, feedEveryDays: feed || null, light,
     lightText: g.lightText, humidity: g.humidity, temperature: g.temperature, cats: st[cats], dogs: st[dogs],
     petNote: petNote || ((cats === 'u' || dogs === 'u') ? 'Not on the ASPCA lists. Treat it as toxic to be careful.' : undefined),
-    problems: g.problems, tip: tip || g.tip, amount: g.amount, aliases, botanicalSynonyms: synonyms });
+    problems: g.problems, tip: tip || g.tip, amount: g.amount, aliases, botanicalSynonyms: synonyms, group });
 }
 /* Aliases, synonyms and watering amounts for the original 22 species. */
 const ORIGINAL_EXTRAS = {
@@ -462,7 +462,7 @@ const ORIGINAL_EXTRAS = {
 for (const sp of CARE_LIBRARY) {
   const x = ORIGINAL_EXTRAS[sp.key];
   if (!x) continue;
-  sp.aliases = x[0]; sp.botanicalSynonyms = x[1]; sp.amount = CARE_GROUPS[x[2]].amount;
+  sp.aliases = x[0]; sp.botanicalSynonyms = x[1]; sp.amount = CARE_GROUPS[x[2]].amount; sp.group = x[2];
 }
 
 /* Pet safety checked against the ASPCA cats and dogs plant lists (2026-12-13). Where a row above disagreed,
@@ -504,6 +504,87 @@ for (const sp of CARE_LIBRARY) {
   sp.cats = sp.dogs = f[0];
   sp.petNote = f[1] || (f[0] === 'unknown' ? 'Not on the ASPCA lists. Treat it as toxic to be careful.' : undefined);
 }
+
+/* ---------- Care by kind: plants the guide doesn't know by name ----------
+ * The scanner gives genus + family. A plant not in the guide gets the general care of its kind (one entry per
+ * care group, key 'general-<group>', generic: true; hidden from the species picker). Schedules are the median of
+ * the guide's own species in that group, so they stay as conservative as the rest of the guide. */
+const GROUP_LABEL = { vine: 'Trailing vine', aroid: 'Aroid', alocasia: 'Elephant ear', prayer: 'Prayer plant', fern: 'Fern', palm: 'Palm',
+  cane: 'Indoor tree', ficus: 'Leafy tree', hoya: 'Wax plant', peperomia: 'Peperomia', small: 'Leafy houseplant', flowering: 'Flowering houseplant',
+  bromeliad: 'Orchid and bromeliad', begonia: 'Begonia', succulent: 'Succulent', trailsucc: 'Trailing succulent', cactus: 'Cactus', herb: 'Herb',
+  patio: 'Outdoor pot plant', general: 'Houseplant' };
+CARE_GROUPS.general = { shape: 'round', lightText: 'Bright indirect light suits most houseplants. Move it closer to a window if it stretches or fades.',
+  humidity: 'Average room humidity is usually fine.', temperature: '16–27 °C (60–80 °F). Keep away from drafts and heaters.',
+  problems: ['Yellow leaves from soggy soil', 'Drooping when the soil is bone-dry', 'Leggy growth in low light'],
+  tip: 'Water when the top few centimeters (an inch) of soil are dry, then let the extra drain away.',
+  amount: 'Water slowly until it runs out of the bottom, then empty the saucer.' };
+{
+  const median = a => { const v = a.filter(x => x != null).sort((x, y) => x - y); return v.length ? v[Math.floor((v.length - 1) / 2)] : null; };
+  const mode = a => { const n = {}; a.forEach(x => { n[x] = (n[x] || 0) + 1; }); return Object.keys(n).sort((x, y) => n[y] - n[x])[0]; };
+  for (const g of Object.keys(GROUP_LABEL)) {
+    const mem = CARE_LIBRARY.filter(sp => sp.group === g), G = CARE_GROUPS[g];
+    const toxicFamily = g === 'aroid' || g === 'alocasia';
+    CARE_LIBRARY.push({ key: `general-${g}`, name: `${GROUP_LABEL[g]} (general care)`, botanical: '', generic: true, group: g, groupLabel: GROUP_LABEL[g],
+      shape: G.shape, waterEveryDays: median(mem.map(x => x.waterEveryDays)) || 7, feedEveryDays: mem.length ? median(mem.map(x => x.feedEveryDays)) : 30,
+      light: mem.length ? mode(mem.map(x => x.light)) : 'medium', lightText: G.lightText, humidity: G.humidity, temperature: G.temperature,
+      cats: toxicFamily ? 'toxic' : 'unknown', dogs: toxicFamily ? 'toxic' : 'unknown',
+      petNote: toxicFamily ? 'Plants in this family contain calcium oxalate, which irritates mouths. Keep it out of reach.'
+        : 'Pet safety depends on the exact species. Treat it as toxic to be careful.',
+      problems: G.problems, tip: G.tip, amount: G.amount, aliases: [], botanicalSynonyms: [] });
+  }
+}
+/* Genus -> group, checked before the guide's own genera (which are added automatically by majority). */
+const GENUS_GROUP = {
+  // aroids and relatives
+  Homalomena: 'aroid', Schismatoglottis: 'aroid', Amydrium: 'aroid', Zamioculcas: 'succulent', Xanthosoma: 'alocasia', Colocasia: 'alocasia', Caladium: 'alocasia',
+  Dracaena: 'cane', Sansevieria: 'succulent', Calathea: 'prayer', Euphorbia: 'cactus',
+  // leafy houseplants
+  Callisia: 'small', Gynura: 'small', Soleirolia: 'small', Pellionia: 'small', Iresine: 'small', Coleus: 'small', Solenostemon: 'small', Selaginella: 'fern',
+  Polyscias: 'ficus', Fatsia: 'ficus', Radermachera: 'ficus', Ardisia: 'ficus', Schefflera: 'ficus', Pandanus: 'cane', Musa: 'alocasia', Ensete: 'alocasia',
+  Dischidia: 'hoya', Aptenia: 'trailsucc',
+  // flowering
+  Saintpaulia: 'flowering', Episcia: 'flowering', Aeschynanthus: 'flowering', Columnea: 'flowering', Nematanthus: 'flowering', Sinningia: 'flowering',
+  Primula: 'flowering', Gerbera: 'flowering', Clivia: 'flowering', Narcissus: 'flowering', Hyacinthus: 'flowering', Muscari: 'flowering', Tulipa: 'flowering',
+  Medinilla: 'flowering', Aphelandra: 'flowering', Justicia: 'flowering', Crossandra: 'flowering', Exacum: 'flowering', Gardenia: 'flowering', Coffea: 'flowering',
+  Rhododendron: 'flowering', Spathiphyllum: 'aroid', Hatiora: 'bromeliad', Epiphyllum: 'bromeliad', Disocactus: 'bromeliad', Lepismium: 'bromeliad',
+  // succulents
+  Haworthia: 'succulent', Gasteria: 'succulent', Agave: 'succulent', Graptopetalum: 'succulent', Graptoveria: 'succulent', Pachyphytum: 'succulent',
+  Aeonium: 'succulent', Adromischus: 'succulent', Cotyledon: 'succulent', Kleinia: 'succulent', Portulacaria: 'succulent', Adenium: 'succulent',
+  Pachypodium: 'succulent', Faucaria: 'succulent', Pleiospilos: 'succulent', Stapelia: 'succulent', Huernia: 'succulent', Gasteraloe: 'succulent',
+  Astroloba: 'succulent', Aloiampelos: 'succulent', Dudleya: 'succulent', Orostachys: 'succulent', Delosperma: 'succulent',
+  // herbs
+  Rosmarinus: 'herb', Artemisia: 'herb', Levisticum: 'herb', Cymbopogon: 'herb', Laurus: 'herb', Stevia: 'herb', Satureja: 'herb',
+  // outdoor pots
+  Hemerocallis: 'patio', Kniphofia: 'patio', Phormium: 'patio', Mandevilla: 'patio', Nerium: 'patio', Plumeria: 'patio', Trachelospermum: 'patio',
+  Vinca: 'patio', Catharanthus: 'patio', Jasminum: 'patio', Passiflora: 'patio', Ipomoea: 'patio', Clematis: 'patio', Ophiopogon: 'patio', Liriope: 'patio',
+  Impatiens: 'patio', Calibrachoa: 'patio', Capsicum: 'patio', Rosa: 'patio', Hydrangea: 'patio', Chrysanthemum: 'patio', Olea: 'patio', Murraya: 'patio'
+};
+const FAMILY_GROUP = {
+  Araceae: 'aroid', Marantaceae: 'prayer', Arecaceae: 'palm', Cycadaceae: 'palm', Zamiaceae: 'palm', Araucariaceae: 'palm', Moraceae: 'ficus',
+  Araliaceae: 'ficus', Piperaceae: 'peperomia', Bromeliaceae: 'bromeliad', Orchidaceae: 'bromeliad', Begoniaceae: 'begonia', Gesneriaceae: 'flowering',
+  Commelinaceae: 'small', Urticaceae: 'small', Acanthaceae: 'small', Oxalidaceae: 'small', Asparagaceae: 'cane', Pandanaceae: 'cane',
+  Amaryllidaceae: 'flowering', Liliaceae: 'flowering', Primulaceae: 'flowering', Rubiaceae: 'flowering', Melastomataceae: 'flowering', Gentianaceae: 'flowering',
+  Strelitziaceae: 'aroid', Musaceae: 'alocasia', Heliconiaceae: 'alocasia', Zingiberaceae: 'alocasia',
+  Cactaceae: 'cactus', Crassulaceae: 'succulent', Aizoaceae: 'succulent', Asphodelaceae: 'succulent', Didiereaceae: 'succulent', Portulacaceae: 'succulent',
+  Talinaceae: 'succulent', Anacampserotaceae: 'succulent', Lamiaceae: 'herb', Apiaceae: 'herb',
+  Solanaceae: 'patio', Rosaceae: 'patio', Geraniaceae: 'patio', Asteraceae: 'patio', Rutaceae: 'patio', Fabaceae: 'patio', Verbenaceae: 'patio',
+  Onagraceae: 'patio', Nyctaginaceae: 'patio', Malvaceae: 'patio', Oleaceae: 'patio', Hydrangeaceae: 'patio', Ericaceae: 'patio', Plumbaginaceae: 'patio',
+  Brassicaceae: 'patio', Cucurbitaceae: 'patio', Caryophyllaceae: 'patio', Campanulaceae: 'patio', Violaceae: 'patio', Balsaminaceae: 'patio',
+  Tropaeolaceae: 'patio', Iridaceae: 'patio', Convolvulaceae: 'patio', Bignoniaceae: 'patio', Lythraceae: 'patio', Myrtaceae: 'patio',
+  Scrophulariaceae: 'patio', Plantaginaceae: 'patio', Ranunculaceae: 'patio', Papaveraceae: 'patio', Poaceae: 'patio', Cannaceae: 'patio',
+  Amaranthaceae: 'patio', Buxaceae: 'patio', Cupressaceae: 'patio', Pinaceae: 'patio', Polemoniaceae: 'patio', Paeoniaceae: 'patio'
+};
+for (const f of ['Polypodiaceae', 'Pteridaceae', 'Nephrolepidaceae', 'Aspleniaceae', 'Dryopteridaceae', 'Davalliaceae', 'Blechnaceae', 'Athyriaceae',
+  'Thelypteridaceae', 'Lygodiaceae', 'Dennstaedtiaceae', 'Osmundaceae', 'Cyatheaceae', 'Dicksoniaceae', 'Selaginellaceae', 'Lomariopsidaceae', 'Tectariaceae']) FAMILY_GROUP[f] = 'fern';
+/* Genera in the guide itself, by majority group (e.g. most Dracaena are canes; snake plants match by species first). */
+const LIBRARY_GENUS_GROUP = (() => {
+  const votes = {};
+  for (const sp of CARE_LIBRARY) if (!sp.generic && sp.group) for (const b of [sp.botanical, ...(sp.botanicalSynonyms || [])]) {
+    const g = String(b || '').replace(/^×\s*/, '').split(/\s+/)[0];
+    if (/^[A-Z][a-z]+$/.test(g) && g !== 'Various') { const v = votes[g] = votes[g] || {}; v[sp.group] = (v[sp.group] || 0) + 1; }
+  }
+  return Object.fromEntries(Object.entries(votes).map(([g, v]) => [g, Object.keys(v).sort((a, b) => v[b] - v[a])[0]]));
+})();
 
 const CARE_BY_KEY = Object.fromEntries(CARE_LIBRARY.map(s => [s.key, s]));
 
