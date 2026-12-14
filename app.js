@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.10.3';
+const APP_VERSION = '1.10.4';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -706,7 +706,13 @@ function render(moveFocus = true) {
   document.body.classList.toggle('is-scan', r.name === 'scan'); // toast moves to the bottom: never over Back/Edit
   state.renderedDay = todayKey(); state.renderedGreeting = greeting();
   const tab = { plant: 'plants', add: 'plants', edit: 'plants', scan: 'plants', sitter: 'settings' }[r.name] || r.name;
-  document.querySelectorAll('.tabbar a').forEach(a => a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  const bar = $('.tabbar');
+  if (bar.style.getPropertyValue('--tab-index')) bar.classList.add('tabs-ready');
+  bar.querySelectorAll('a').forEach((link, i) => {
+    if (link.dataset.tab !== tab) { link.removeAttribute('aria-current'); return; }
+    link.setAttribute('aria-current', 'page');
+    bar.style.setProperty('--tab-index', i);
+  });
   scroller.scrollTo(0, keepScroll);
   if (moveFocus) { const h1 = main.querySelector('h1'); if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); } }
   if (state.focusField) { const f = document.getElementById(state.focusField); state.focusField = null; if (f) { f.scrollIntoView({ block: 'center' }); f.focus({ preventScroll: true }); } }

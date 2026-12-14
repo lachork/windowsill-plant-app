@@ -330,17 +330,67 @@ input.sr-only:focus-visible + label.btn { outline: 3px solid var(--blue); outlin
 @media (prefers-color-scheme: dark) { .rank { background: #a74b26; } }
 
 /* ---------- Tab bar ---------- */
+/* Two independently eased positions stretch the highlight in either direction.
+   Only its transform changes. The four links keep fixed, equal hit areas. */
+@property --glass-front { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --glass-tail { syntax: "<number>"; inherits: false; initial-value: 0; }
 .tabbar {
-  position: fixed; left: 0; right: 0; bottom: calc(0px - var(--ios-gap, 0px)); z-index: 10; display: flex; justify-content: center;
-  background: var(--bg); box-shadow: 0 -1px var(--line);
+  position: fixed; left: 0; right: 0; bottom: calc(0px - var(--ios-gap, 0px)); z-index: 10;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 150px)); justify-content: center;
+  background: var(--bg); box-shadow: 0 -1px var(--line); isolation: isolate;
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  --glass-fill: linear-gradient(165deg, #ffffffcf, #ffffff12 48%, #8bcba34a), #d9eee1;
+  --glass-rim: inset 0 1px 1px #fff, inset 0 -1px 2px #377b5540, 0 1px 5px #164b3021;
+}
+.tabbar::before {
+  content: ''; grid-area: 1 / 1; pointer-events: none; margin-block: 3px;
+  border-radius: 999px; background: var(--glass-fill); box-shadow: var(--glass-rim);
+  border: 1px solid #65a98152;
+  --glass-front: var(--tab-index, 0);
+  --glass-tail: var(--tab-index, 0);
+  --delta: calc(var(--glass-front) - var(--glass-tail));
+  --stretch: min(.24, max(var(--delta), calc(-1 * var(--delta))));
+  transform: translateX(calc((var(--glass-front) + var(--glass-tail)) * 50%))
+    scaleX(calc(.92 + var(--stretch))) scaleY(calc(1 - var(--stretch) * .3));
 }
 .tabbar a {
-  flex: 1; max-width: 150px; min-height: var(--tabbar-h); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  grid-row: 1; min-width: 0; min-height: var(--tabbar-h); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 2px; z-index: 1;
   color: var(--muted); text-decoration: none; font: 600 .8125rem var(--head); text-align: center; line-height: 1.1;
 }
+.tabbar a:first-child { grid-column: 1; }
 .tabbar a[aria-current="page"] { color: var(--green-ink); }
-.tabbar a[aria-current="page"] .ico { background: var(--green-soft); border-radius: 999px; width: 52px; padding: 0 15px; }
+.tabbar a[aria-current="page"] .ico svg { stroke-width: 2.2; }
+@media (max-width: 374px) { .tabbar a { font-size: .75rem; letter-spacing: -.015em; } }
+.tabbar a:focus-visible { outline-offset: -3px; border-radius: 20px; }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tabbar {
+    background: color-mix(in srgb, var(--bg) 86%, transparent);
+    -webkit-backdrop-filter: saturate(145%) blur(18px);
+    backdrop-filter: saturate(145%) blur(18px);
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .tabbar {
+    --glass-fill: linear-gradient(165deg, #c4ffda21, #06191022 48%, #7cdda624), #193829;
+    --glass-rim: inset 0 1px 1px #cdffdf40, inset 0 -1px 2px #06191099, 0 1px 5px #0004;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tabbar.tabs-ready::before {
+    transition: --glass-front 260ms cubic-bezier(.22,.78,.24,1), --glass-tail 390ms cubic-bezier(.38,.8,.22,1);
+  }
+  .tabbar a { transition: color .18s; }
+  .tabbar a .ico { transition: transform .24s cubic-bezier(.18,.86,.32,1.4); }
+  .tabbar a:active .ico { transform: scale(.86); }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .tabbar { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .tabbar::before { background: var(--green-soft); border-color: var(--green-ink); box-shadow: none; }
+}
+@media (forced-colors: active) {
+  .tabbar a[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -3px; }
+}
 
 /* ---------- Toast + dialog ---------- */
 .toast-region { position: fixed; left: 0; right: 0; bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom) - var(--ios-gap, 0px)); display: flex; justify-content: center; pointer-events: none; z-index: 30; padding: 0 12px; }

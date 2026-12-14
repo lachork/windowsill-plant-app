@@ -98,3 +98,32 @@ test('real touch input scrolls the plant list without moving tabs or the Add but
   expect(Math.max(...samples.map(s => s[3]))).toBeGreaterThan(200);
   expect(samples.every(([root, bottom, gap]) => root === 0 && bottom === 0 && gap === 16)).toBe(true);
 });
+
+test('glass selection follows rapid changes without moving the menu and respects reduced motion @webkit', async ({ page, errors }) => {
+  await installed(page);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.waitForTimeout(300);
+  const position = () => page.evaluate(() => {
+    const bar = document.querySelector('.tabbar');
+    const selected = bar.querySelector('[aria-current="page"]');
+    const transform = new DOMMatrixReadOnly(getComputedStyle(bar, '::before').transform);
+    return Math.round(transform.m41 - (selected.getBoundingClientRect().left - bar.firstElementChild.getBoundingClientRect().left));
+  });
+  await page.click('[data-tab=settings]');
+  await page.waitForSelector('.settings');
+  await page.click('[data-tab=today]');
+  await page.waitForSelector('.today');
+  await page.click('[data-tab=doctor]');
+  await page.waitForSelector('.doctor');
+  await expect.poll(position).toBe(0);
+  expect(await geometry(page)).toEqual([0, 0, 0, true]);
+  expect(await page.locator('.tabbar').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.click('[data-tab=plants]');
+  await page.waitForSelector('.fab');
+  expect(await position()).toBe(0);
+  expect(await page.locator('.tabbar').evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
+  await page.goBack();
+  await expect(page.locator('[data-tab=doctor]')).toHaveAttribute('aria-current', 'page');
+  expect(await position()).toBe(0);
+});
