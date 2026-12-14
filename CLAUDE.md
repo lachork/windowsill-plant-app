@@ -14,6 +14,7 @@ styles.css            all styles; light + dark (prefers-color-scheme); mobile-fi
 app.js                everything else: dates, IndexedDB, routing, views, pot SVG, ics, backup
 care-library.js       CARE_LIBRARY (161 species + 20 general-care entries), CARE_GROUPS, ASPCA_FIXES, GENUS_GROUP/FAMILY_GROUP, CARE_BY_KEY,
                       species traits, and the check-up engine (DOC_SYMPTOMS, DOC_QUESTIONS, CAUSES, diagnose())
+doctor-tools.js       Plant Doctor camera, personal symptom references, drafts, history and recovery photos
 scanner.js            plant scanner: camera, overlay, on-device color check, capture, Pl@ntNet identify (loaded before app.js)
 config.js             PLANTNET_KEY ('YOUR_KEY' = plant ID off; the color check still works)
 manifest.webmanifest  relative paths (start_url/scope "./") so it works under the Pages subpath
@@ -115,7 +116,7 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
 - App badge (`navigator.setAppBadge`) = number of plants due or overdue; updated on open, water, edits.
 - Backup nudge card on Today: plants exist and lastBackup is 30+ days old, or never and firstUse is 14+ days ago.
 
-## Plant check-up (v1.9, the "Plant doctor" tab; replaced the flat symptom list)
+## Plant check-up (v1.10, the "Plant doctor" tab; replaced the flat symptom list)
 - Routes: `#/doctor` (1 which plant: searchable grid in batches of 12 + "Check another plant") → `#/doctor/see` (2 up to 3 of 14
   symptom tiles) → `#/doctor/ask` (3: 2–4 questions, one card at a time) → `#/doctor/result` (4). `#/doctor/plant/<id>`
   starts for a plant (plant detail "Something wrong?", or the color-check link with `state.doctorPreset`) and
@@ -128,8 +129,14 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
   Playwright's WebKit (page closed) even with no named elements, so it is never called (test asserts it).
   Reduced motion: no animations or transitions. The hint "up to 3" floats above the sticky Next (never moves layout);
   the sticky footer subtracts `--ios-gap` like every bottom-pinned rule.
-- Questions (`DOC_QUESTIONS`: soil, under, smell, where, feel, change, light; each + "Not sure"): `doctorQuestions()` picks
-  the 2–4 most relevant to the symptoms (`rel` weights). Watering history is context only for soil. Prefill light from the plant's setting, change = repotted / new / fed from the log; shown with a
+- The camera and file picker use the scanner’s local color analysis. Only confirmed symptoms enter the scoring engine.
+  `#/doctor/history` searches the saved records by plant, symptom or cause. The single unfinished draft in
+  `ws-doctor-draft` holds choices only. Photo previews remain in memory until explicitly saved.
+- Recovery photos share the growth gallery’s 30-photo limit and backup format. Optional `growth[].checkupId` links
+  photos to their check-up. Deleting a photo removes it from both views. The earliest linked photo provides the
+  personal symptom reference. The photo store retries aborted Blob writes with bytes and MIME type on WebKit.
+- Questions (`DOC_QUESTIONS`: soil, under, smell, where, feel, change, light, waterSource, air; each + "Not sure"): `doctorQuestions()` picks
+  2–4 based on symptoms and species traits. Watering history is context only for soil. Prefill light from the plant's setting, change = repotted / new / fed from the log; shown with a
   "From your log" tag; changing the answer drops it. Tapping an answer auto-advances after 260ms; Back steps back.
 - Engine (`diagnose()` in care-library.js, pure, unit-tested in Node): evidence ids `s:<symptom>`, `a:<q>=<value>`,
   `c:<flag>`; each of the 22 CAUSES has weights (negative = contradicting). Score = sum; rank (ties by CAUSES order);

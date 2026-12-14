@@ -812,3 +812,48 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
   .doc-step, .q-card, .sym-tile, .sym-art, .more-cause[open] .more-body { animation: none !important; }
   .sym-tile, .sym-check, .chip, .more-cause summary::after { transition: none !important; }
 }
+
+/* Plant Doctor camera, recovery and history */
+.doc-history-link, .doc-camera summary {
+  display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 10px 14px;
+  font: 600 1rem var(--head); color: var(--green-ink); cursor: pointer; text-decoration: none;
+}
+.doc-history-link { justify-content: space-between; width: 100%; border-bottom: 1px solid var(--line); }
+.doc-camera, .doc-resume, .doc-entry {
+  border-radius: var(--radius); border: 1px solid var(--line); background: var(--card);
+  overflow-wrap: anywhere;
+}
+.doc-camera { margin: 8px 16px; }
+.doc-camera summary::-webkit-details-marker { display: none; }
+.doc-camera summary::after { content: ''; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid; border-bottom: 2px solid; transform: rotate(45deg); }
+.doc-camera[open] summary::after { transform: rotate(225deg); }
+.doc-camera[open] { padding-bottom: 12px; }
+.doc-camera > :not(summary) { margin: 6px 12px; }
+.doc-camera select.doc-search { width: calc(100% - 24px); }
+.doc-photo-actions, .doc-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.doc-photo-actions { margin: 12px 0; }
+.doc-photo-actions .btn { min-height: 46px; padding: 8px; white-space: normal; }
+.doc-analysis:not(:empty) { display: grid; gap: 8px; padding-top: 8px; }
+.doc-analysis img, .doc-compare img { width: 100%; display: block; object-fit: contain; border-radius: 12px; background: var(--bg); }
+.doc-analysis img { height: 160px; }
+.doc-analysis p { margin: 0; }
+.doc-suggestion[aria-pressed="true"] { background: var(--green-soft); border-color: var(--green-ink); }
+.doc-suggestion[aria-pressed="true"]::before { content: '✓'; }
+.doc-compare { margin: 12px 0; }
+.doc-compare figure { min-width: 0; margin: 0; }
+.doc-compare img { aspect-ratio: 1; }
+.doc-compare figcaption { font-size: .875rem; font-weight: 700; margin-top: 6px; overflow-wrap: anywhere; }
+.doc-resume { background: var(--green-soft); padding: 12px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.doc-step > .doc-resume { margin: 8px 16px; }
+.doc-resume .row-text { flex-basis: 100%; }
+.doc-timeline { display: grid; gap: 10px; list-style: none; margin: 12px 0; padding: 0; }
+.doc-entry { display: grid; width: 100%; gap: 5px; text-align: left; color: var(--text); font: inherit; cursor: pointer; padding: 14px; }
+.doc-entry strong { font: 600 1.125rem var(--head); }
+.doc-return { display: inline-flex; min-height: 44px; align-items: center; gap: 4px; font-weight: 700; color: var(--green-ink); text-decoration: none; }
+.doc-timeline + .btn { margin-bottom: 12px; }
+.doc-entry:has(.doc-history-thumb) { grid-template-columns: 62px minmax(0,1fr); column-gap: 12px; }
+.doc-history-thumb { grid-row: 1 / 5; align-self: center; }
+.doc-history-thumb, .doc-preview img { width: 62px; height: 72px; object-fit: cover; border-radius: 10px; }
+.doc-preview { display: flex; gap: 12px; align-items: center; }
+.doc-preview button { flex: 1; white-space: normal; }
+.doc-compare + .doc-search { margin: 6px 0 12px; }

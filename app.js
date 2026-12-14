@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.10.0';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -95,6 +95,24 @@ function iconSVG(name, cls) {
 }
 
 /* ---------------- Storage: IndexedDB ---------------- */
+// Some WebKit environments abort IndexedDB transactions containing Blobs.
+// Retry the entire atomic write once with bytes, keeping image data out of the plant.
+let storePhotoBytes = false;
+async function writePhotos(records, write) {
+  if (!records.length) return write(records);
+  if (!storePhotoBytes) {
+    try { return await write(records); }
+    catch (error) {
+      if (!['AbortError', 'DataCloneError'].includes(error.name)) throw error;
+    }
+  }
+  const binary = [];
+  for (const { blob, ...metadata } of records) {
+    binary.push({ ...metadata, bytes: await blob.arrayBuffer(), mime: blob.type });
+  }
+  await write(binary);
+  storePhotoBytes = true;
+}
 const DB = {
   db: null, mem: null,
   async open() {
@@ -135,11 +153,11 @@ const DB = {
   // Backup import: clear + write everything in ONE transaction, so a failure (phone full) changes nothing.
   replaceAll(plants, recs) {
     if (this.mem) { this.mem.plants.clear(); this.mem.photos.clear(); recs.forEach(x => this.mem.photos.set(x.id, x)); plants.forEach(p => this.mem.plants.set(p.id, p)); return Promise.resolve(); }
-    return new Promise((res, rej) => {
+    return writePhotos(recs, photos => new Promise((res, rej) => {
       const t = this.db.transaction(['plants', 'photos'], 'readwrite'), ps = t.objectStore('plants'), ph = t.objectStore('photos');
-      ps.clear(); ph.clear(); recs.forEach(x => ph.put(x)); plants.forEach(p => ps.put(p));
+      ps.clear(); ph.clear(); photos.forEach(x => ph.put(x)); plants.forEach(p => ps.put(p));
       t.oncomplete = () => { res(); announce(); }; t.onerror = t.onabort = () => rej(t.error || new DOMException('Could not save', 'AbortError'));
-    });
+    }));
   },
   allPlants() { return this.run('plants', 'readonly', (s, m) => s ? s.getAll() : [...m.values()]); },
   putPlant(p) { return this.run('plants', 'readwrite', (s, m) => s ? s.put(p) : m.set(p.id, p)); },
@@ -147,16 +165,20 @@ const DB = {
   clearPlants() { return this.run('plants', 'readwrite', (s, m) => s ? s.clear() : m.clear()); },
   getMeta(k) { return this.run('meta', 'readonly', (s, m) => s ? s.get(k) : m.get(k)); },
   setMeta(k, v) { return this.run('meta', 'readwrite', (s, m) => s ? s.put(v, k) : m.set(k, v)); },
-  getPhoto(id) { return this.run('photos', 'readonly', (s, m) => s ? s.get(id) : m.get(id)); },
+  async getPhoto(id) {
+    const rec = await this.run('photos', 'readonly', (s, m) => s ? s.get(id) : m.get(id));
+    if (rec?.bytes instanceof ArrayBuffer) rec.blob = new Blob([rec.bytes], { type: rec.mime });
+    return rec;
+  },
   clearPhotos() { return this.run('photos', 'readwrite', (s, m) => s ? s.clear() : m.clear()); },
   // One transaction: the plant record plus any photo writes/deletes, so a photo is never half-saved.
   putPlantAndPhotos(p, recs = [], delIds = []) {
     if (this.mem) { recs.forEach(x => this.mem.photos.set(x.id, x)); delIds.forEach(id => this.mem.photos.delete(id)); this.mem.plants.set(p.id, p); return Promise.resolve(); }
-    return new Promise((res, rej) => {
+    return writePhotos(recs, photos => new Promise((res, rej) => {
       const t = this.db.transaction(['plants', 'photos'], 'readwrite'), ph = t.objectStore('photos');
-      recs.forEach(x => ph.put(x)); delIds.forEach(id => ph.delete(id)); t.objectStore('plants').put(p);
+      photos.forEach(x => ph.put(x)); delIds.forEach(id => ph.delete(id)); t.objectStore('plants').put(p);
       t.oncomplete = () => { res(); announce(); }; t.onerror = t.onabort = () => rej(t.error || new DOMException('Could not save', 'AbortError'));
-    });
+    }));
   },
   deletePlantAndPhotos(id) {
     if (this.mem) { for (const [k, v] of this.mem.photos) if (v.plantId === id) this.mem.photos.delete(k); this.mem.plants.delete(id); return Promise.resolve(); }
@@ -171,6 +193,7 @@ const DB = {
 
 /* ---------------- Photo storage ----------------
  * Photos live in the "photos" store as Blobs: { id, plantId, kind: 'main'|'thumb'|'growth', date, blob }.
+ * DB.getPhoto also reconstructs Blobs from the bytes + mime fallback for WebKit.
  * Plants keep only ids (photoId, thumbId, growth[].id). A plant may still carry a legacy data URL in
  * photo/thumb/growth[].photo if converting it ever failed: we never drop a photo, we just show it from there. */
 const isDataURL = v => typeof v === 'string' && v.startsWith('data:');
@@ -1074,8 +1097,11 @@ function viewPlant(r) {
         photoImg(g.photo ? null : g.id, g.photo, { alt: `${p.name} on ${fmt(g.date, { month: 'long', day: 'numeric', year: 'numeric' })}` }),
         h('div', { class: 'gallery-cap' }, h('span', { text: fmt(g.date, { month: 'short', day: 'numeric', year: 'numeric' }) }),
           h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Delete photo from ${fmt(g.date)}`, onclick: async () => {
-            if (!(await ask({ title: 'Delete this photo?', body: 'This cannot be undone.', confirmLabel: 'Delete', danger: true }))) return;
-            p.growth = p.growth.filter(x => x !== g); await DB.putPlantAndPhotos(p, [], g.photo ? [] : [g.id]); forgetPhoto(g.id); render(false); toast('Photo deleted');
+            if (!(await ask({ title: 'Delete this photo?', body: g.checkupId ? 'This also removes it from recovery photos. This cannot be undone.' : 'This cannot be undone.', confirmLabel: 'Delete', danger: true }))) return;
+            const growth = p.growth.filter(x => x !== g);
+            try { await DB.putPlantAndPhotos({ ...p, growth }, [], g.photo ? [] : [g.id]); }
+            catch (err) { saveFailed(err); return; }
+            p.growth = growth; forgetPhoto(g.id); render(false); toast('Photo deleted');
           } }, icon('trash')))))));
   } else growth.append(h('p', { class: 'muted small', text: 'Take a photo every month or so to watch it grow.' }));
   wrap.append(growth);
@@ -1396,7 +1422,8 @@ function normalizePlant(x) {
     photo: img(x.photo), thumb: img(x.thumb), // legacy data URLs: only kept if converting them failed (or in a backup being imported)
     log: (Array.isArray(x.log) ? x.log : []).filter(e => e && own(LOG_LABEL, e.type) && isKey(e.date)).map(e => e.text ? { type: e.type, date: e.date, text: str(e.text, 500) } : { type: e.type, date: e.date }),
     growth: (Array.isArray(x.growth) ? x.growth : []).filter(g => g && isKey(g.date) && (img(g.photo) || pid(g.id))).slice(-MAX_GROWTH_PHOTOS)
-      .map(g => img(g.photo) ? { id: str(g.id, 80) || uid(), date: g.date, photo: g.photo } : { id: g.id, date: g.date }),
+      .map(g => ({ id: str(g.id, 80) || uid(), date: g.date, ...(img(g.photo) ? { photo: g.photo } : {}),
+        ...(pid(g.checkupId) ? { checkupId: g.checkupId } : {}) })),
     sample: !!x.sample,
     health: (Array.isArray(x.health) ? x.health : []).filter(e => e && isKey(e.date)).slice(-24)
       .map(e => ({ date: e.date, green: int(e.green, 0, 100) ?? 0, yellow: int(e.yellow, 0, 100) ?? 0, brown: int(e.brown, 0, 100) ?? 0, pale: int(e.pale, 0, 100) ?? 0 })),
@@ -1489,7 +1516,7 @@ function startCheckup(p, preset = []) {
 function openCheckup(p, c, next = false) { // a saved check-up (plant detail), or the follow-up's "Same / Worse"
   const st = state.doctor = docFresh(p.id);
   Object.assign(st, { symptoms: [...c.symptoms], answers: { ...c.answers }, fromLog: { ...c.fromLog }, flags: { ...c.flags }, checkupId: c.id, done: [...c.checklistDone], viewing: true });
-  st.qs = doctorQuestions(st.symptoms).filter(q => q in st.answers);
+  st.qs = doctorQuestions(st.symptoms, st.flags).filter(q => q in st.answers);
   st.result = { ranked: diagnose(st) };
   if (next) st.highlight = c.ranked.find(k => k !== c.topCause) || null;
   go('#/doctor/result');
@@ -1505,7 +1532,7 @@ function docShell(step, title, sub) {
     h('div', { class: 'doc-top' },
       h('div', { class: 'doc-progress', role: 'progressbar', 'aria-label': 'Check-up progress', 'aria-valuemin': '1', 'aria-valuemax': String(total), 'aria-valuenow': String(current), 'aria-valuetext': label },
         Array.from({ length: total }, (_, i) => h('span', { class: i < current ? 'on' : '' }))),
-      current === 1 && !state.doctor.symptoms.length ? null : h('button', { type: 'button', class: 'link-btn doc-restart', onclick: () => { state.doctor = docFresh(); if (route().id) go('#/doctor'); else render(); } }, 'Start over')),
+      current === 1 && !state.doctor.symptoms.length ? null : h('button', { type: 'button', class: 'link-btn doc-restart', onclick: () => { if (!state.doctor.viewing) clearDoctorDraft(); state.doctor = docFresh(); if (route().id) go('#/doctor'); else render(); } }, 'Start over')),
     step === 3 ? null : h('p', { class: 'doc-step-label', text: label }),
     h('h1', { text: title }),
     sub ? h('p', { class: 'muted', text: sub }) : null);
@@ -1517,6 +1544,7 @@ function docShell(step, title, sub) {
 function viewDoctor(r) {
   ensureDocArt();
   const st = state.doctor, step = r.id || '';
+  if (step === 'history') return doctorHistory();
   if (step === 'plant') { // started from a plant's page: skip step 1
     const p = byId(r.sub);
     if (p) { startCheckup(p, state.doctorPreset || []); state.doctorPreset = null; history.replaceState(null, '', '#/doctor/see'); return docSee(); }
@@ -1582,6 +1610,8 @@ function docPick() {
   }
   search.addEventListener('input', filter);
   body.append(h('div', { class: 'pad doc-tools' },
+    doctorResume(),
+    state.plants.some(p => p.checkups.length) ? h('a', { class: 'doc-history-link', href: '#/doctor/history' }, 'Check-up history', icon('next')) : null,
     h('button', { type: 'button', class: 'btn secondary wide doc-none', onclick: () => pick(null) }, icon('search'), 'Check another plant'),
     search, count), list, h('div', { class: 'pad' }, more));
   filter();
@@ -1595,7 +1625,7 @@ function docSee() {
   const hint = h('p', { class: 'doc-hint', role: 'status', 'aria-live': 'polite' });
   const next = h('button', { type: 'button', class: 'btn primary wide doc-next', onclick: () => {
     if (!st.symptoms.length) return;
-    st.qs = doctorQuestions(st.symptoms);
+    st.qs = doctorQuestions(st.symptoms, st.flags);
     const pre = doctorPrefill(p, st.flags);
     for (const q of st.qs) if (!(q in st.answers) && q in pre) { st.answers[q] = pre[q]; st.fromLog[q] = true; }
     for (const q of Object.keys(st.answers)) if (!st.qs.includes(q)) { delete st.answers[q]; delete st.fromLog[q]; }
@@ -1619,8 +1649,18 @@ function docSee() {
     if (i >= 0) st.symptoms.splice(i, 1);
     else if (st.symptoms.length >= DOC_MAX_SYMPTOMS) { hint.textContent = `You can pick up to ${DOC_MAX_SYMPTOMS}. Tap one again to unpick it.`; return; }
     else { st.symptoms.push(k); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
-    hint.textContent = ''; st.result = null; sync();
+    hint.textContent = ''; st.result = null; st.qs = []; st.resumed = false;
+    body.querySelector('.doc-resume')?.remove();
+    saveDoctorDraft(st);
+    sync();
   };
+  if (!state.plants.length && !st.symptoms.length) {
+    const draft = doctorResume();
+    if (draft) body.append(draft);
+  }
+  body.append(doctorCamera(st, tiles, toggle, sync));
+  const references = doctorReferences();
+  if (references) body.append(references);
   const groups = [
     ['Leaves', ['yellow', 'tips', 'spots', 'droop', 'curl', 'pale', 'drop']],
     ['Stems and growth', ['mushy', 'leggy', 'nogrowth']],
@@ -1649,13 +1689,17 @@ function docAsk() {
   let card = null;
   const draw = dir => {
     st.qi = Math.min(Math.max(0, st.qi), st.qs.length - 1);
+    saveDoctorDraft(st);
     const q = DOC_Q[st.qs[st.qi]], ans = st.answers[q.key];
+    const species = CARE_BY_KEY[docPlant()?.speciesKey];
+    const context = species && ({ waterSource: 'tapWater', air: 'humidity', change: 'moveSensitive', soil: 'rotProne' })[q.key];
     const soilNote = q.key === 'soil' && (st.flags.recent || st.flags.overdue);
     const chips = q.opts.map(([v, label]) => h('button', { type: 'button', role: 'radio', class: 'chip' + (v === 'unsure' ? ' chip-unsure' : ''), 'aria-checked': String(ans === v), 'data-v': v,
       onclick: e => choose(q, v, e.currentTarget) }, label));
     const nc = h('section', { class: 'q-card' + (dir ? ' anim-' + dir : ''), 'aria-labelledby': 'q-title' },
       h('p', { class: 'q-count', text: `Question ${st.qi + 1} of ${st.qs.length}` }),
       h('h2', { id: 'q-title', tabindex: '-1', text: q.q }),
+      context && st.flags[context] ? h('p', { class: 'small muted', text: st.flags[context] + '.' }) : null,
       soilNote ? h('p', { class: 'tag-log soil-log', text: soilNote + '. Check the soil now.' }) : st.fromLog[q.key] ? h('p', { class: 'tag tag-log', text: 'From your log: change it if it’s different' }) : null,
       h('div', { class: 'chips', role: 'radiogroup', 'aria-labelledby': 'q-title' }, chips),
       h('div', { class: 'q-nav' },
@@ -1667,10 +1711,10 @@ function docAsk() {
   };
   let timer = null;
   const forward = () => { clearTimeout(timer); if (st.qi < st.qs.length - 1) { st.qi++; draw('fwd'); } else finishCheckup(); };
-  const back = () => { clearTimeout(timer); if (st.qi > 0) { st.qi--; draw('back'); } else history.back(); };
+  const back = () => { clearTimeout(timer); if (st.qi > 0) { st.qi--; draw('back'); } else if (st.resumed) { st.resumed = false; history.replaceState(null, '', '#/doctor/see'); render(); } else history.back(); };
   const choose = (q, v, btn) => {
     if (st.answers[q.key] !== v) delete st.fromLog[q.key];
-    st.answers[q.key] = v; st.result = null;
+    st.answers[q.key] = v; st.result = null; saveDoctorDraft(st);
     card.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-checked', String(c === btn)));
     const log = card.querySelector('.tag-log'); if (log && !log.classList.contains('soil-log') && !st.fromLog[q.key]) log.style.visibility = 'hidden'; // keep its space: nothing moves
     clearTimeout(timer);
@@ -1694,6 +1738,8 @@ async function finishCheckup() {
     if (fresh) p.checkups = [...p.checkups, c].slice(-MAX_CHECKUPS);
     try { await savePlant(p); st.checkupId = c.id; } catch (e) { p.checkups = prev; saveFailed(e); }
   }
+  if (!p || st.checkupId) clearDoctorDraft();
+  if (!p) st.leaf = null;
   go('#/doctor/result');
 }
 
@@ -1739,12 +1785,14 @@ function docResult() {
         act('today', 'Remind me to re-check', () => docRemind(p, status))),
       status));
   }
+  if (rec) body.append(doctorRecovery(p, rec, st));
   const others = order.slice(1, 4).filter(x => x.score > 0 || order[0].score <= 0);
   if (others.length) body.append(h('section', { class: 'section', 'aria-labelledby': 'h-other' }, h('h2', { id: 'h-other', text: 'Other possibilities' }),
     others.map(o => { const c = CAUSE_BY_KEY[o.key]; return h('details', { class: 'more-cause' },
       h('summary', null, h('span', { class: 'more-title', text: c.title }), h('span', { class: 'pill pill-conf', text: o.conf })),
       h('div', { class: 'more-body' }, h('p', null, h('strong', { text: 'How to tell: ' }), c.tell), h('p', null, h('strong', { text: 'What to do: ' }), c.steps.join(' ')))); })));
   body.append(h('div', { class: 'pad doc-end' },
+    rec ? h('a', { class: 'doc-history-link', href: '#/doctor/history' }, 'Check-up history', icon('next')) : null,
     p ? h('a', { class: 'btn primary wide', href: `#/plant/${encodeURIComponent(p.id)}` }, `Back to ${p.name}`) : h('a', { class: 'btn primary wide', href: '#/today' }, 'Done'),
     h('button', { type: 'button', class: 'link-btn', onclick: () => { state.doctor = docFresh(); go('#/doctor'); } }, 'Start a new check-up')));
   setTimeout(() => announce2(`Suggested cause: ${cause.title}. ${top.conf}. ${URGENCY_LABEL[urg]}.`), 400);
@@ -2017,7 +2065,7 @@ async function exportJSON() {
     out.photo = photoId ? await photoDataURL(photoId) : p.photo;
     out.thumb = thumbId ? await photoDataURL(thumbId) : p.thumb;
     out.growth = [];
-    for (const g of p.growth) { const ph = g.photo || await photoDataURL(g.id); if (ph) out.growth.push({ id: g.id, date: g.date, photo: ph }); }
+    for (const g of p.growth) { const ph = g.photo || await photoDataURL(g.id); if (ph) out.growth.push({ ...g, photo: ph }); }
     parts.push((i ? ',' : '') + JSON.stringify(out));
     await yieldUI();
   }
@@ -2065,7 +2113,7 @@ async function importJSON(e) {
     toast('Couldn’t import the backup, so nothing was changed. Your phone may be out of space.');
     return;
   } finally { state.importing = false; }
-  forgetAllPhotos(); state.plants = plants;
+  forgetAllPhotos(); clearDoctorDraft(); state.doctor = docFresh(); state.plants = plants;
   if (data.settings) {
     const s = data.settings;
     if (['auto', 'on', 'off'].includes(s.winterMode)) state.settings.winterMode = s.winterMode;
@@ -2080,7 +2128,7 @@ async function resetAll() {
   const ok = await ask({ title: 'Reset everything?', body: 'This deletes every plant, photo and setting on this phone. Export a backup first if you might want them back.', confirmLabel: 'Delete everything', danger: true, typeToConfirm: 'RESET' });
   if (!ok) return;
   await DB.clearPlants(); await DB.clearPhotos(); forgetAllPhotos();
-  state.plants = [];
+  clearDoctorDraft(); state.doctor = docFresh(); state.plants = [];
   state.settings = { winterMode: 'auto', hemisphere: guessHemisphere(), reminderTime: '09:00', calendarMode: 'daily' };
   await saveSettings();
   for (const k of ['lastIcsExport', 'lastBackup', 'backupNudgeUntil', 'plantnetConsent', 'noteSeen']) { state.meta[k] = null; await DB.setMeta(k, null); }

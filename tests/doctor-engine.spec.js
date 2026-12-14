@@ -80,3 +80,13 @@ test('copy: inches only, no metric lengths anywhere in the app text', () => {
     expect(src.match(/\d\s?cm\b|centimet/g), f).toBeNull();
   }
 });
+
+test('doctor questions use plant traits without changing a generic check-up', () => {
+  expect(E.doctorQuestions(['tips'])).not.toContain('waterSource');
+  expect(E.doctorQuestions(['tips'], { tapWater: 'Sensitive' })).toContain('waterSource');
+  expect(E.doctorQuestions(['curl'], { humidity: 'Prefers humid air' })).toContain('air');
+  expect(E.doctorQuestions(['drop'], { moveSensitive: 'Sensitive' })).toContain('change');
+  const flags = traitFlags('calathea');
+  const rank = v => run(['tips'], { waterSource: v }, flags).find(r => r.key === 'tapwater').score;
+  expect(rank('tap')).toBeGreaterThan(rank('soft'));
+});

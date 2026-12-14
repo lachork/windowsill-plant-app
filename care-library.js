@@ -613,6 +613,10 @@ const DOC_MAX_SYMPTOMS = 3;
 
 // Each option: [value, chip label, sentence used in "Why we think so"]. 'unsure' is added to every question.
 const DOC_QUESTIONS = [
+  { key: 'waterSource', q: 'What do you usually water it with?', short: 'Water source', rel: {},
+    opts: [['tap', 'Straight tap water', 'You use tap water'], ['soft', 'Rain or distilled water', 'You use low-mineral water'], ['other', 'Other or filtered water', null]] },
+  { key: 'air', q: 'Is it near a heater or a vent blowing dry air?', short: 'Dry air', rel: {},
+    opts: [['yes', 'Yes, close by', 'Dry air blows near the leaves'], ['no', 'No', null]] },
   { key: 'soil', q: 'Push a finger into the soil, 1–2 inches (about to your second knuckle). How does it feel?', short: 'Soil',
     opts: [['dry', 'Dry and dusty', 'The soil is dry an inch or two down'], ['damp', 'Slightly damp', 'The soil is still slightly damp'], ['wet', 'Wet or soggy', 'The soil is wet or soggy']],
     rel: { yellow: 3, droop: 3, mushy: 3, flies: 3, drop: 2, tips: 2, curl: 2, spots: 1, nogrowth: 1 } },
@@ -674,7 +678,7 @@ const CAUSES = [
     summary: 'The air is drier than it likes, so the leaf tips and edges dry out.',
     tell: 'Only the tips and edges are brown and crispy. Worse in winter with the heat on.',
     steps: ['Group it with other plants.', 'Set it on a tray of pebbles and water (pot above the water).', 'Keep it away from heaters and vents.', 'Trim brown tips with clean scissors if they bother you.'],
-    ev: { 's:tips': 4, 's:curl': 2, 'a:feel=crispy': 2, 'a:soil=wet': -1, 'c:winter': 2, 'c:humidity': 3 } },
+    ev: { 's:tips': 4, 's:curl': 2, 'a:feel=crispy': 2, 'a:soil=wet': -1, 'c:winter': 2, 'c:humidity': 3, 'a:air=yes': 4, 'a:air=no': -1 } },
   { key: 'cold', title: 'Cold draft', urgency: 'week',
     summary: 'A chilly window or door is giving it a cold shock.',
     tell: 'It drooped or dropped leaves soon after a cold night, often near a door, an open window or cold glass.',
@@ -749,7 +753,7 @@ const CAUSES = [
     summary: 'Chlorine, fluoride or minerals in tap water build up in the leaf tips.',
     tell: 'Brown tips even though watering and humidity seem fine. Calatheas, spider plants and dracaenas are prone to it.',
     steps: ['Water with filtered, distilled or rain water.', 'Or let tap water sit out overnight before using it.', 'Flush the soil with plenty of water every few months.'],
-    ev: { 's:tips': 4, 's:spots': 1, 's:crust': 2, 'a:feel=crispy': 1, 'c:tapWater': 5 } },
+    ev: { 's:tips': 4, 's:spots': 1, 's:crust': 2, 'a:feel=crispy': 1, 'c:tapWater': 5, 'a:waterSource=tap': 2, 'a:waterSource=soft': -7 } },
   { key: 'dormancy', title: 'Winter rest', urgency: 'watch',
     summary: 'With short days, most houseplants slow down and rest. That’s normal.',
     tell: 'It’s fall or winter and the plant looks fine otherwise.',
@@ -777,10 +781,17 @@ const TRAIT_TIPS = [
 ];
 
 // Which questions to ask: the most informative ones for the picked symptoms (2–4).
-function doctorQuestions(symptoms) {
+function doctorQuestions(symptoms, flags = {}) {
   const scored = DOC_QUESTIONS.map((q, i) => ({ q, i, s: symptoms.reduce((a, k) => a + (q.rel[k] || 0), 0) })).filter(x => x.s > 0)
     .sort((a, b) => b.s - a.s || a.i - b.i).map(x => x.q.key).slice(0, 4);
   for (const k of ['soil', 'light']) if (scored.length < 2 && !scored.includes(k)) scored.push(k);
+  // Keep the strongest symptom question first and the total at four or fewer.
+  let follow;
+  if (flags.tapWater && symptoms.some(k => ['tips', 'crust', 'spots'].includes(k))) follow = 'waterSource';
+  else if (flags.humidity && symptoms.some(k => ['tips', 'curl'].includes(k))) follow = 'air';
+  else if (flags.moveSensitive && symptoms.includes('drop')) follow = 'change';
+  else if (flags.rotProne && symptoms.some(k => ['mushy', 'yellow', 'droop'].includes(k))) follow = 'soil';
+  if (follow && scored[0] !== follow) return [scored[0], follow, ...scored.slice(1).filter(k => k !== follow)].slice(0, 4);
   return scored;
 }
 
