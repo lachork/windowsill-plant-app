@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.12.0';
+const APP_VERSION = '1.13.0';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -723,7 +723,8 @@ function render(moveFocus = true) {
     link.setAttribute('aria-current', 'page');
     bar.style.setProperty('--tab-index', i);
   });
-  scroller.scrollTo(0, keepScroll);
+  const profile = r.name === 'plant' && profileViews.get(r.id);
+  scroller.scrollTo(0, profile && moveFocus ? profile.positions[profile.tab] : keepScroll);
   if (moveFocus) { const h1 = main.querySelector('h1'); if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); } }
   if (state.focusField) { const f = document.getElementById(state.focusField); state.focusField = null; if (f) { f.scrollIntoView({ block: 'center' }); f.focus({ preventScroll: true }); } }
   state.lastHash = location.hash;
@@ -906,8 +907,9 @@ function careRing(done, left) {
 
 function careFeedback() {
   const ring = document.querySelector('.care-ring');
-  if (!ring || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  ring.classList.add('finished');
+  const target = ring || document.querySelector('.profile-stats');
+  if (!target || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  target.classList.add('finished');
   document.querySelector('.today .calm')?.classList.add('finished');
   try { navigator.vibrate?.(12); } catch { /* optional device feedback */ }
 }
@@ -1296,37 +1298,287 @@ function viewPlants() {
 }
 
 /* ---------------- Views: Plant detail ---------------- */
+// Per-plant navigation stays local to this session, outside backups.
+const profileViews = new Map();
+function profileState(id) {
+  if (!profileViews.has(id)) profileViews.set(id, { tab: 0, positions: [0, 0, 0], filter: '', gallery: 0, limit: 6 });
+  return profileViews.get(id);
+}
+function profilePhotos(p) {
+  return [...p.growth].sort((a, b) => a.date.localeCompare(b.date));
+}
+function profileImage(p, g, cls) {
+  const src = g || { id: p.photoId, photo: p.photo };
+  return photoImg(src.photo ? null : src.id, src.photo, {
+    class: cls, alt: g ? p.name + ' on ' + fmtLong(g.date) : 'Photo of ' + p.name, loading: 'lazy'
+  });
+}
+
+async function useProfilePhoto(p, g, dialog, button) {
+  if (button.disabled) return;
+  if (hasPhoto(p) && !await ask({ title: 'Replace profile photo?', body: 'The current profile photo will be replaced. Your growth gallery will stay intact.', confirmLabel: 'Replace' })) return;
+  if (!dialog.isConnected || !p.growth.includes(g)) return;
+  button.disabled = true;
+  try {
+    const blob = g.photo ? dataURLToBlob(g.photo) : (await DB.getPhoto(g.id)).blob;
+    const { thumb } = await processPhoto(blob);
+    if (!dialog.isConnected || !p.growth.includes(g)) return;
+    // Independent records keep the profile intact when a gallery photo is deleted.
+    const photoId = uid(), thumbId = uid(), date = todayKey();
+    const gone = [p.photoId, p.thumbId].filter(Boolean);
+    const fields = { photoId, thumbId, photo: null, thumb: null };
+    await DB.putPlantAndPhotos({ ...p, ...fields }, [
+      { id: photoId, plantId: p.id, kind: 'main', date, blob },
+      { id: thumbId, plantId: p.id, kind: 'thumb', date, blob: thumb }
+    ], gone);
+    Object.assign(p, fields);
+    gone.forEach(forgetPhoto);
+    dialog.close();
+    render(false);
+    toast('Profile photo updated');
+  } catch (e) { button.disabled = false; dialog.close(); saveFailed(e); }
+}
+
+function profileViewer(p, g) {
+  const dialog = h('dialog', { class: 'profile-viewer', 'aria-label': 'View photo of ' + p.name },
+    h('button', { class: 'icon-btn on-dark', type: 'button', 'aria-label': 'Close photo', onclick: () => dialog.close() }, icon('close')),
+    profileImage(p, g, 'viewer-image'),
+    h('strong', { text: g ? fmt(g.date, { month: 'long', day: 'numeric', year: 'numeric' }) : p.name }),
+    g ? h('button', { class: 'btn secondary', type: 'button', onclick: e => useProfilePhoto(p, g, dialog, e.currentTarget) }, 'Use as profile photo') : null);
+  dialog.onclose = () => dialog.remove();
+  document.querySelector('.detail').append(dialog);
+  dialog.showModal();
+}
+function photoButton(p, g, cls) {
+  return h('button', { class: 'open-photo', type: 'button', onclick: () => profileViewer(p, g) }, profileImage(p, g, cls));
+}
+function photoComparison(p, photos) {
+  const stage = h('div', { class: 'photo-stage' });
+  const selectors = ['Before', 'After'].map((label, i) => h('select', { class: 'input', 'aria-label': label + ' photo' },
+    photos.map((g, j) => h('option', { value: j, selected: j === (i ? photos.length - 1 : 0),
+      text: (j + 1) + ' · ' + fmt(g.date, { month: 'short', day: 'numeric', year: 'numeric' }) }))));
+  const range = h('input', { type: 'range', min: 0, max: 100, value: 50, 'aria-label': 'Reveal before photo',
+    oninput: () => stage.style.setProperty('--split', range.value + '%') });
+  function draw() {
+    stage.querySelectorAll('img').forEach(img => photoIO?.unobserve(img));
+    stage.replaceChildren(profileImage(p, photos[+selectors[1].value], 'after-image'),
+      profileImage(p, photos[+selectors[0].value], 'before-image'), range);
+  }
+  selectors.forEach((select, i) => {
+    select.onchange = () => {
+      const other = selectors[1 - i];
+      if (other.value === select.value) other.value = String((+select.value + 1) % photos.length);
+      draw();
+    };
+  });
+  draw();
+  return h('div', { class: 'photo-compare' }, selectors.map((s, i) => h('label', null, i ? 'After' : 'Before', s)), stage);
+}
+
+function profileStats(p) {
+  const start = lastOf(p, 'water') || p.acquiredDate;
+  const length = Math.max(1, diffDays(start, dueDate(p)));
+  const d = daysUntil(p), feed = feedDays(p);
+  const when = n => n < 0 ? dueText(n) : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : 'In ' + plural(n, 'day');
+  const tile = (glyph, label, value, sub, extra) => h('div', { class: 'stat stat-' + glyph },
+    h('span', null, icon(glyph), label), h('strong', { text: value }), h('small', { text: sub }), extra);
+  return h('div', { class: 'profile-stats pad' },
+    tile('water', isSnoozed(p) ? 'Recheck' : 'Water', when(d), isSnoozed(p) ? 'Still damp' : 'Every ' + plural(intervalOn(p, start), 'day'),
+      h('progress', { max: length, value: Math.max(0, Math.min(length, length - d)), 'aria-label': 'Watering cycle elapsed' })),
+    tile('feed', 'Feed', feed == null ? 'Off' : growingSeason() ? when(feed) : 'Paused',
+      feed == null ? 'No schedule' : growingSeason() ? 'Every ' + plural(p.feedEveryDays, 'day') : 'Out of season'),
+    tile('today', 'Light', LIGHT_LABEL[p.light] || 'Not set', p.room || 'No room set'));
+}
+
+function profileDoctor(p) {
+  const sec = h('section', { class: 'section profile-doctor' },
+    h('div', { class: 'profile-line' }, h('h2', { text: 'Plant Doctor' }),
+      h('a', { class: 'btn secondary small', href: '#/doctor/plant/' + encodeURIComponent(p.id) }, icon('doctor'), 'Check-up')));
+  const active = p.checkups.filter(c => !c.outcome && c.followUp).sort((a, b) => a.followUp.localeCompare(b.followUp));
+  const last = p.checkups.at(-1);
+  if (last && !last.outcome && !last.followUp) active.push(last);
+  if (!active.length) sec.append(h('p', { class: 'muted small', text: last ? 'See past check-ups in History.' : 'Check symptoms or take a closer look at a leaf.' }));
+  for (const c of active) {
+    const cause = CAUSE_BY_KEY[c.topCause];
+    const todo = cause.steps.filter((_, i) => !c.checklistDone.includes(c.topCause + ':' + i));
+    const photos = profilePhotos(p).filter(g => g.checkupId === c.id);
+    const due = !c.followUp ? 'Saved plan' : c.followUp <= todayKey() ? 'Follow-up due' : 'Follow-up ' + fmtLong(c.followUp);
+    const card = h('article', { class: 'plan-card' },
+      h('button', { class: 'plan-link', type: 'button', onclick: () => openCheckup(p, c) },
+        h('span', null, h('strong', { text: cause.title }), h('small', { text: due })), icon('next')),
+      todo.length ? h('details', null, h('summary', { text: plural(todo.length, 'step') + ' remaining' }),
+        h('ul', { class: 'bullets' }, todo.map(text => h('li', { text })))) : h('p', { text: 'All steps complete' }));
+    if (c.followUp && c.followUp <= todayKey()) card.append(h('button', { class: 'link-btn', type: 'button', onclick: () => chooseOutcome(p, c) }, 'Log an update'));
+    if (photos.length) card.append(h('div', { class: 'plan-photos' },
+      (photos.length > 1 ? [photos[0], photos.at(-1)] : photos).map((g, i) =>
+        h('div', null, photoButton(p, g, 'plan-image'), h('small', { text: (i ? 'Latest' : 'First') + ' · ' + fmt(g.date) })))));
+    sec.append(card);
+  }
+  return sec;
+}
+
+async function changeLog(p, entry, remove) {
+  let edited;
+  if (remove) {
+    if (!await ask({ title: 'Delete this entry?', body: LOG_LABEL[entry.type] + ' on ' + fmtLong(entry.date), confirmLabel: 'Delete', danger: true })) return;
+  } else {
+    const date = h('input', { class: 'input', type: 'date', value: entry.date, max: todayKey() });
+    const type = h('select', { class: 'input' }, Object.entries(LOG_LABEL).map(([key, label]) =>
+      h('option', { selected: key === entry.type, value: key, text: label })));
+    const note = h('textarea', { class: 'input', value: entry.text || '' });
+    edited = await ask({ title: 'Edit care entry', confirmLabel: 'Save changes',
+      content: [h('label', null, 'Activity', type), h('label', null, 'Date', date), h('label', null, 'Note', note)],
+      collect: () => {
+        if (!isKey(date.value) || date.value > todayKey()) return { error: 'Choose today or an earlier date.', el: date };
+        const text = note.value.trim();
+        if (type.value === 'note' && !text) return { error: 'Write a note first.', el: note };
+        return { type: type.value, date: date.value, ...(text ? { text } : {}) };
+      } });
+    if (!edited) return;
+  }
+  if (!p.log.includes(entry)) return;
+  const log = remove ? p.log.filter(e => e !== entry) : p.log.map(e => e === entry ? edited : e);
+  const update = { log };
+  if (edited?.date === todayKey() && ['water', 'feed'].includes(edited.type) && (entry.date !== edited.date || entry.type !== edited.type))
+    update[edited.type === 'water' ? 'snoozeUntil' : 'feedSnoozeUntil'] = null;
+  try { await savePlant({ ...p, ...update }); } catch (err) { saveFailed(err); return; }
+  Object.assign(p, update);
+  render(false); updateBadge(); toast(remove ? 'Entry deleted' : 'Entry updated');
+}
+
+function profileLog(p, prefs, recent) {
+  const section = h('section', { class: 'section profile-log' }, h('h2', { text: recent ? 'Recent activity' : 'Care history' }));
+  const entries = [...p.log].reverse().sort((a, b) => b.date.localeCompare(a.date));
+  const dates = [...new Set(entries.filter(e => e.type === 'water').map(e => e.date))];
+  if (!recent && dates.length) {
+    const gap = dates.length > 1 ? Math.round(diffDays(dates.at(-1), dates[0]) / (dates.length - 1)) : 0;
+    section.append(h('p', { class: 'muted small', text: plural(dates.length, 'watering day') + (gap ? ' · ' + plural(gap, 'day') + ' apart on average' : '') }));
+  }
+  const items = h('div');
+  const draw = () => {
+    items.replaceChildren();
+    const list = recent ? entries.slice(0, 3) : entries.filter(e => !prefs.filter || e.type === prefs.filter);
+    if (!list.length) items.append(h('p', { class: 'muted', text: entries.length ? 'No matching entries.' : 'Nothing logged yet.' }));
+    let date, group;
+    for (const e of list.slice(0, prefs.limit)) {
+      if (e.date !== date) {
+        date = e.date;
+        group = h('ol', { class: 'timeline' });
+        items.append(h('h3', { class: 'journal-day', text: date === todayKey() ? 'Today' : date === addDays(todayKey(), -1) ? 'Yesterday' : fmt(date, { month: 'short', day: 'numeric', year: 'numeric' }) }), group);
+      }
+      const action = (remove, glyph) => h('button', { class: 'icon-btn small', type: 'button',
+        'aria-label': (remove ? 'Delete ' : 'Edit ') + LOG_LABEL[e.type] + ' on ' + fmt(e.date), onclick: () => changeLog(p, e, remove) }, icon(glyph));
+      group.append(h('li', { class: 'tl-item tl-' + e.type }, h('span', { class: 'tl-dot' }, icon(e.type)),
+        h('div', { class: 'tl-body' }, h('strong', { text: LOG_LABEL[e.type] }), e.text ? h('p', { class: 'tl-text', text: e.text }) : null),
+        recent ? null : [action(false, 'edit'), action(true, 'trash')]));
+    }
+    if (list.length > prefs.limit) items.append(h('button', { type: 'button', class: 'link-btn',
+      onclick: () => { prefs.limit += 20; draw(); } }, 'Show older entries (' + (list.length - prefs.limit) + ')'));
+  };
+  if (!recent) section.append(h('select', { class: 'input', 'aria-label': 'Filter history', onchange: e => { prefs.filter = e.target.value; prefs.limit = 6; draw(); } },
+    Object.entries({ '': 'All activities', ...LOG_LABEL }).map(([value, text]) => h('option', { value, text, selected: value === prefs.filter }))));
+  draw();
+  section.append(items);
+  return section;
+}
+
 function viewPlant(r) {
   const p = byId(r.id);
   if (!p) return notFound();
-  const sp = CARE_BY_KEY[p.speciesKey];
-  const d = daysUntil(p), next = nextWater(p);
-  const wrap = h('div', { class: 'view detail' });
-  const top = h('div', { class: 'detail-top' + (hasPhoto(p) ? ' has-photo' : '') },
+  const sp = CARE_BY_KEY[p.speciesKey], prefs = profileState(p.id);
+  const wrap = h('div', { class: 'view detail', 'data-plant': p.id });
+  const head = h('div', { class: 'detail-head pad' }, h('h1', { text: p.name }),
+    h('p', { class: 'species', text: [sp && !sp.generic ? sp.name : p.sci || sp?.groupLabel || 'Custom plant', p.room].filter(Boolean).join(' · ') }),
+    p.sample ? h('span', { class: 'tag', text: 'Example plant' }) : withYou(p));
+  wrap.append(h('div', { class: 'detail-top' + (hasPhoto(p) ? ' has-photo' : '') },
     h('div', { class: 'detail-bar' },
       h('a', { class: 'icon-btn on-dark', href: '#/plants', 'aria-label': 'Back to plants' }, icon('back')),
-      h('a', { class: 'icon-btn on-dark', href: `#/edit/${encodeURIComponent(p.id)}`, 'aria-label': `Edit ${p.name}` }, icon('edit'))),
-    hasPhoto(p) ? photoImg(p.photoId, p.photoId ? null : p.photo, { class: 'detail-photo', alt: `Photo of ${p.name}` }) : h('div', { class: 'detail-pot' }, potEl(p, { badge: d <= 0 })));
-  wrap.append(top);
+      h('button', { type: 'button', class: 'icon-btn on-dark', 'aria-label': 'Favorite', 'aria-pressed': String(!!p.favorite), onclick: () => toggleFavorite(p) }, icon('heart')),
+      h('a', { class: 'icon-btn on-dark', href: '#/edit/' + encodeURIComponent(p.id), 'aria-label': 'Edit ' + p.name }, icon('edit'))),
+    hasPhoto(p) ? photoButton(p, null, 'detail-photo') : h('div', { class: 'detail-pot' }, potEl(p))), head);
 
-  const head = h('div', { class: 'detail-head pad' },
-    h('h1', { text: p.name }),
-    h('p', { class: 'species' }, sp && !sp.generic ? [sp.name, ' · ', h('i', { text: sp.botanical })] : p.sci ? [h('i', { text: p.sci }), sp ? ` · ${sp.groupLabel.toLowerCase()} care` : ''] : sp ? `${sp.groupLabel} care` : 'Custom plant', p.room ? ` · ${p.room}` : ''),
-    p.sample ? h('span', { class: 'tag', text: 'Example plant' }) : withYou(p),
-    h('div', { class: 'next' + (d < 0 ? ' late' : d === 0 ? ' due' : '') },
-      icon('water'),
-      h('div', null, h('strong', { text: isSnoozed(p) ? `Checking again ${fmtLong(p.snoozeUntil)}` : d < 0 ? dueText(d) : d === 0 ? 'Water today' : `Next water: ${fmtLong(next)}` }),
-        h('span', { class: 'muted', text: `${isSnoozed(p) ? 'You said the soil was still damp. ' : ''}Every ${plural(interval(p), 'day')}${winterActive() ? ' (winter pace)' : ''}` }))));
-  wrap.append(head);
+  const tabs = h('div', { class: 'profile-tabs', role: 'tablist', 'aria-label': 'Plant profile' });
+  const panel = h('div', { id: 'profile-panel', role: 'tabpanel', tabindex: '0' });
+  wrap.append(tabs, panel);
+  const scroller = appScroller();
+  const position = () => scroller === window ? window.scrollY : scroller.scrollTop;
+  function leavePanel() {
+    prefs.positions[prefs.tab] = position();
+    const gallery = panel.querySelector('.gallery');
+    if (gallery) prefs.gallery = gallery.scrollLeft;
+    panel.querySelectorAll('img[data-photo-id]').forEach(img => photoIO?.unobserve(img));
+  }
+  state.leave = () => {
+    leavePanel();
+    wrap.querySelectorAll('img[data-photo-id]').forEach(img => photoIO?.unobserve(img));
+  };
+  function show(index, initial = false) {
+    if (!initial) leavePanel();
+    prefs.tab = index;
+    tabs.style.setProperty('--section-index', index);
+    [...tabs.children].forEach((b, i) => {
+      b.tabIndex = i === index ? 0 : -1;
+      b.setAttribute('aria-selected', String(i === index));
+    });
+    panel.setAttribute('aria-labelledby', 'profile-tab-' + index);
+    panel.replaceChildren();
+    if (index === 0) {
+      panel.append(profileStats(p), profileActions(p), profileDoctor(p));
+      const latest = profilePhotos(p).at(-1);
+      if (latest) panel.append(h('section', { class: 'section latest-photo' },
+        h('h2', { text: 'Latest growth photo' }), photoButton(p, latest, 'latest-img'), h('small', { text: fmtLong(latest.date) })));
+      panel.append(profileLog(p, prefs, true));
+    } else if (index === 1) panel.append(profileCare(p, sp));
+    else {
+      const links = h('div', { class: 'journal-links pad' });
+      for (const [label, id] of [['Photos', 'h-growth'], ['Check-ups', 'h-checkups'], ['Leaf color', 'h-health'], ['Calendar', 'h-cal']]) {
+        links.append(h('button', { type: 'button', class: 'link-btn', text: label, onclick: () => {
+          const heading = document.getElementById(id);
+          heading.tabIndex = -1;
+          heading.focus({ preventScroll: true });
+          heading.scrollIntoView({ block: 'start' });
+        } }));
+      }
+      panel.append(links, profileLog(p, prefs, false), growthGallery(p), checkupSection(p), healthSection(p), calendarSection(p));
+    }
+    if (index === 2) requestAnimationFrame(() => {
+      const gallery = panel.querySelector('.gallery');
+      if (gallery) gallery.scrollLeft = prefs.gallery;
+    });
+    if (!initial) {
+      scroller.scrollTo(0, prefs.positions[index]);
+      if (!reduceMotion()) panel.animate?.([{ transform: 'translateY(5px)' }, { transform: 'translateY(0)' }], { duration: 180, easing: 'ease-out' });
+    }
+  }
+  ['Overview', 'Care', 'History'].forEach((text, i) => tabs.append(h('button', {
+    id: 'profile-tab-' + i, role: 'tab', type: 'button', 'aria-controls': 'profile-panel', text,
+    onclick: () => { if (prefs.tab !== i) show(i); },
+    onkeydown: e => {
+      const next = { ArrowLeft: (i + 2) % 3, ArrowRight: (i + 1) % 3, Home: 0, End: 2 }[e.key];
+      if (!Number.isInteger(next)) return;
+      e.preventDefault();
+      tabs.children[next].focus({ preventScroll: true });
+      show(next);
+    }
+  })));
+  show(prefs.tab, true);
+  return wrap;
+}
 
-  const act = (type, label, ic, cls = '') => h('button', { type: 'button', class: 'action ' + cls, onclick: () => type === 'note' ? addNote(p) : logAction(p, type) }, icon(ic), h('span', { text: label }));
-  wrap.append(h('div', { class: 'actions pad', role: 'group', 'aria-label': 'Log care' },
-    act('water', 'Water', 'water', 'primary-action'),
-    h('div', { class: 'action-links' },
-      d <= 0 ? h('button', { type: 'button', class: 'btn secondary small', onclick: () => snooze(p) }, 'Still damp') : null,
-      h('button', { type: 'button', class: 'link-btn', onclick: () => backdate(p) }, 'Different day?')),
-    act('feed', 'Feed', 'feed'), act('mist', 'Mist', 'mist'), act('repot', 'Repot', 'repot'), act('note', 'Add note', 'note')));
+function profileActions(p) {
+  const act = (type, label) => h('button', { type: 'button', class: 'action', onclick: () => type === 'note' ? addNote(p) : logAction(p, type) }, icon(type), label);
+  const more = h('details', { class: 'profile-more' },
+    h('summary', { class: 'action' }, icon('more'), 'More'),
+    h('div', null, act('repot', 'Repot'), h('button', { type: 'button', class: 'action', onclick: () => backdate(p) }, icon('calendar'), 'Different day?')));
+  const water = h('button', { type: 'button', class: 'btn water primary-action', onclick: () => logAction(p, 'water') }, icon('water'), 'Water');
+  return h('div', { class: 'profile-actions pad', role: 'group', 'aria-label': 'Log care' },
+    h('div', { class: 'profile-line' }, water, daysUntil(p) <= 0 ? h('button', { type: 'button', class: 'btn secondary', onclick: () => snooze(p) }, 'Still damp') : null),
+    h('div', { class: 'profile-tools' }, act('feed', 'Feed'), act('mist', 'Mist'), growthInput(p),
+      h('label', { class: 'action', for: 'growth-input' }, icon('camera'), 'Photo'), act('note', 'Note'), more));
+}
 
+function profileCare(p, sp) {
+  const wrap = h('div');
   const sug = scheduleSuggestion(p);
   if (sug) wrap.append(h('div', { class: 'pad' }, h('aside', { class: 'suggest', 'aria-label': 'Schedule suggestion' },
     h('p', { text: winterActive()
@@ -1344,6 +1596,7 @@ function viewPlant(r) {
   const care = h('section', { class: 'section', 'aria-labelledby': 'h-care' }, h('h2', { id: 'h-care', text: 'Care guide' }));
   const dl = h('dl', { class: 'care' });
   const row = (k, v) => dl.append(h('div', { class: 'care-row' }, h('dt', { text: k }), h('dd', null, v)));
+  if (sp?.botanical || p.sci) row('Botanical name', sp?.botanical || p.sci);
   row('Your schedule', `Water every ${plural(Number(p.waterEveryDays), 'day')}${winterActive() ? ` (${interval(p)} in winter)` : ''}${p.feedEveryDays ? `, feed every ${p.feedEveryDays} days in spring and summer` : ''}`);
   if (p.feedEveryDays) row('Next feed', growingSeason() ? (feedDays(p) <= 0 ? 'Due now' : fmtLong(nextFeed(p))) : 'Paused until the growing season');
   row('Light here', LIGHT_LABEL[p.light] || 'Not set');
@@ -1360,10 +1613,10 @@ function viewPlant(r) {
   if (p.notes) care.append(h('div', { class: 'notes' }, h('h3', { text: 'Notes' }), h('p', { text: p.notes })));
   wrap.append(care);
 
-  wrap.append(checkupSection(p), healthSection(p), calendarSection(p));
+  return wrap;
+}
 
-  // Growth photos
-  const growth = h('section', { class: 'section', 'aria-labelledby': 'h-growth' }, h('h2', { id: 'h-growth', text: 'Growth photos' }));
+function growthInput(p) {
   const gInput = h('input', { type: 'file', accept: 'image/*', class: 'sr-only', id: 'growth-input', onchange: async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     if (p.growth.length >= MAX_GROWTH_PHOTOS) { toast(`You have ${MAX_GROWTH_PHOTOS} photos for this plant. Delete an old one first.`); return; }
@@ -1375,20 +1628,23 @@ function viewPlant(r) {
     }
     catch (x) { toast('Sorry, that photo could not be read.'); }
   } });
-  growth.append(gInput, h('label', { for: 'growth-input', class: 'btn secondary' }, icon('camera'), 'Add growth photo'));
-  if (p.growth.length >= 2) { // first and latest side by side
-    const asc = [...p.growth].sort((a, b) => a.date.localeCompare(b.date)), first = asc[0], last = asc[asc.length - 1];
-    const months = Math.round(diffDays(first.date, last.date) / 30.4);
-    const fig = (g, label) => h('figure', { class: 'cmp-fig' }, photoImg(g.photo ? null : g.id, g.photo, { alt: `${p.name}, ${label.toLowerCase()} photo, ${fmt(g.date, { month: 'long', year: 'numeric' })}` }),
-      h('figcaption', null, h('strong', { text: label }), ` ${fmt(g.date, { month: 'short', year: 'numeric' })}`));
-    growth.append(h('div', { class: 'compare' }, fig(first, 'First'), h('span', { class: 'cmp-arrow', 'aria-hidden': 'true' }, icon('next')), fig(last, 'Latest')),
-      h('p', { class: 'muted small cmp-cap', text: months >= 1 ? `${plural(months, 'month')} of growth` : `${plural(Math.max(1, diffDays(first.date, last.date)), 'day')} apart` }));
+  return gInput;
+}
+
+function growthGallery(p) {
+  const growth = h('section', { class: 'section growth-gallery', 'aria-labelledby': 'h-growth' }, h('h2', { id: 'h-growth', text: 'Growth photos' }),
+    growthInput(p), h('label', { for: 'growth-input', class: 'btn secondary' }, icon('camera'), 'Add growth photo'));
+  if (p.growth.length >= 2) {
+    const photos = profilePhotos(p);
+    const days = diffDays(photos[0].date, photos.at(-1).date);
+    growth.append(h('p', { class: 'growth-span muted', text: days ? plural(days, 'day') + ' from first photo to latest' : 'Photos from the same day' }),
+      photoComparison(p, photos));
   }
   if (p.growth.length) {
     const gs = [...p.growth].sort((a, b) => b.date.localeCompare(a.date));
     growth.append(h('p', { class: 'muted small', text: `${p.growth.length} of ${MAX_GROWTH_PHOTOS} photos. Scroll back to see how it has grown.` }),
       h('ul', { class: 'gallery' }, gs.map(g => h('li', { class: 'gallery-item' },
-        photoImg(g.photo ? null : g.id, g.photo, { alt: `${p.name} on ${fmt(g.date, { month: 'long', day: 'numeric', year: 'numeric' })}` }),
+        photoButton(p, g, 'journal-photo'),
         h('div', { class: 'gallery-cap' }, h('span', { text: fmt(g.date, { month: 'short', day: 'numeric', year: 'numeric' }) }),
           h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Delete photo from ${fmt(g.date)}`, onclick: async () => {
             if (!(await ask({ title: 'Delete this photo?', body: g.checkupId ? 'This also removes it from recovery photos. This cannot be undone.' : 'This cannot be undone.', confirmLabel: 'Delete', danger: true }))) return;
@@ -1398,21 +1654,7 @@ function viewPlant(r) {
             p.growth = growth; forgetPhoto(g.id); render(false); toast('Photo deleted');
           } }, icon('trash')))))));
   } else growth.append(h('p', { class: 'muted small', text: 'Take a photo every month or so to watch it grow.' }));
-  wrap.append(growth);
-
-  // History
-  const hist = h('section', { class: 'section', 'aria-labelledby': 'h-hist' }, h('h2', { id: 'h-hist', text: 'Care history' }));
-  const entries = p.log.map((e, i) => ({ e, i })).sort((a, b) => b.e.date.localeCompare(a.e.date) || b.i - a.i);
-  if (!entries.length) hist.append(h('p', { class: 'muted', text: 'Nothing logged yet.' }));
-  else hist.append(h('ol', { class: 'timeline' }, entries.map(({ e }) => h('li', { class: 'tl-item tl-' + e.type },
-    h('span', { class: 'tl-dot' }, icon({ water: 'water', feed: 'feed', mist: 'mist', repot: 'repot', note: 'note' }[e.type])),
-    h('div', { class: 'tl-body' }, h('span', { class: 'tl-type', text: LOG_LABEL[e.type] }), h('span', { class: 'tl-date', text: fmtLong(e.date) }), e.text ? h('p', { class: 'tl-text', text: e.text }) : null),
-    h('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Delete "${LOG_LABEL[e.type]}" on ${fmt(e.date)}`, onclick: async () => {
-      if (!(await ask({ title: 'Delete this entry?', body: `${LOG_LABEL[e.type]} on ${fmtLong(e.date)}`, confirmLabel: 'Delete', danger: true }))) return;
-      const i = p.log.indexOf(e); if (i >= 0) p.log.splice(i, 1); await savePlant(p); render(false); updateBadge(); toast('Entry deleted');
-    } }, icon('trash'))))));
-  wrap.append(hist);
-  return wrap;
+  return growth;
 }
 /* ---------------- Plant detail: leaf color checks (from the scanner) ---------------- */
 function healthSection(p) {
@@ -1469,7 +1711,10 @@ function withYou(p) {
   if (!isKey(p.acquiredDate) || p.acquiredDate >= todayKey()) return null;
   const y = yearsTogether(p);
   if (isAnniversary(p)) return h('p', { class: 'with-you anniv' }, icon('heart'), `${plural(y, 'year')} together today`);
-  return h('p', { class: 'with-you', text: `With you since ${fmt(p.acquiredDate, { month: 'long', year: 'numeric' })}${y ? ` · ${plural(y, 'year')}` : ''}` });
+  const start = parseKey(p.acquiredDate), now = parseKey(todayKey());
+  const months = (now.getFullYear() - start.getFullYear()) * 12 + now.getMonth() - start.getMonth() - Number(now.getDate() < start.getDate());
+  const age = months > 0 ? plural(months, 'month') : plural(diffDays(p.acquiredDate, todayKey()), 'day');
+  return h('p', { class: 'with-you', text: 'Growing together for ' + age });
 }
 function careSummary(fs, d) {
   const sp = CARE_BY_KEY[d.speciesKey];
@@ -2471,7 +2716,7 @@ async function resetAll() {
   await DB.clearPlants(); await DB.clearPhotos(); forgetAllPhotos();
   clearDoctorDraft(); state.doctor = docFresh(); state.plants = [];
   try { localStorage.removeItem('ws-collection'); } catch {}
-  state.filter = collectionPrefs();
+  state.filter = collectionPrefs(); profileViews.clear();
   state.settings = { winterMode: 'auto', hemisphere: guessHemisphere(), reminderTime: '09:00', calendarMode: 'daily' };
   await saveSettings();
   for (const k of ['lastIcsExport', 'lastBackup', 'backupNudgeUntil', 'plantnetConsent', 'noteSeen']) { state.meta[k] = null; await DB.setMeta(k, null); }

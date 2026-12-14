@@ -81,6 +81,7 @@ test('offline leaf suggestions, explicit save, comparison, searchable history an
   await page.locator('.doc-references select').selectOption('yellow');
   await expect(page.locator('.doc-references figure')).toContainText('Fern');
   await page.evaluate(() => { location.hash = '#/plant/' + state.plants[0].id; });
+  await page.getByRole('tab', { name: 'History' }).click();
   await page.getByRole('button', { name: /Delete photo from/ }).first().click();
   await page.click('dialog[open] .btn.danger');
   await expect(page.locator('.gallery-item')).toHaveCount(2);

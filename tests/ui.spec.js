@@ -77,6 +77,7 @@ test('keyboard: skip link focuses content without changing the screen; dialogs r
   expect(await page.evaluate(() => ({ hash: location.hash, focus: document.activeElement.id }))).toEqual({ hash: '#/settings', focus: 'main' });
   // a dialog opened from a button gives focus back to it when closed
   await page.evaluate(id => { location.hash = '#/plant/' + id; }, ids[0]); await page.waitForSelector('.detail-head');
+  await page.locator('.profile-more summary').click();
   const opener = page.locator('button', { hasText: 'Different day?' }).first();
   await opener.focus(); await page.keyboard.press('Enter');
   await page.waitForSelector('dialog[open]');
