@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.7.1';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -368,7 +368,7 @@ async function savePlant(p) { await DB.putPlant(p); }
 /* ---------- Personal touches: the app is made for one person ---------- */
 const OWNER = 'Bri';
 const BIRTHDAY = { month: 8, day: 31 };            // August 31
-const PERSONAL_NOTE = { text: '', from: '' };      // a note shown once on Today, then kept in Settings; empty text = off
+const PERSONAL_NOTE = { text: 'Made this for you so you and your plants stay happy!', from: 'Logan :)' };      // a note shown once on Today, then kept in Settings; empty text = off
 const isBirthday = (d = new Date()) => d.getMonth() + 1 === BIRTHDAY.month && d.getDate() === BIRTHDAY.day;
 function greeting(d = new Date()) { // shown instead of "Today" at the top of the Today screen
   if (isBirthday(d)) return `Happy birthday, ${OWNER}!`;
