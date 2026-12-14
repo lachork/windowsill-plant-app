@@ -15,7 +15,7 @@ SHAPES = {
     'trail': dict(a=[-34, 0, 34], l=[26, 32, 26], w=9, trail=True),
 }
 LEAF_A, LEAF_B, STEM = '#3f9a5c', '#2c7a47', '#2c7a47'
-K = 1.4  # timeline scale; keep in step with styles.css (.intro) and INTRO_MORPH_AT in app.js
+K = 1.7  # timeline scale; keep in step with styles.css (.intro) and INTRO_MORPH_AT in app.js
 
 
 def leaves(shape, start_ms):
@@ -77,12 +77,8 @@ def block():
   <script>(function () {{
     var i = document.getElementById('intro');
     try {{ if (Date.now() - Number(sessionStorage.getItem('ws-reloaded') || 0) < 10000) {{ i.remove(); return; }} }} catch (e) {{}} // reload after "Refresh": no intro
-    // Full version on the first launch of each local day, quick version after that.
-    try {{
-      var d = new Date(), k = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
-      if (localStorage.getItem('introLastFull') === k) i.classList.add('quick'); else localStorage.setItem('introLastFull', k);
-    }} catch (e) {{}}
-    setTimeout(function () {{ var x = document.getElementById('intro'); if (x) x.remove(); }}, 5000); // safety net
+    try {{ localStorage.removeItem('introLastFull'); }} catch (e) {{}} // v1.6.0–1.6.1 once-a-day flag, no longer used
+    setTimeout(function () {{ var x = document.getElementById('intro'); if (x) x.remove(); }}, 6000); // safety net
   }})();</script>
   <!-- intro:end -->'''
 

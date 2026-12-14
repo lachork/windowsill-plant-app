@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.6.1';
+const APP_VERSION = '1.6.2';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -1448,12 +1448,11 @@ function guessHemisphere() {
     return south.some(z => tz.startsWith(z)) ? 'south' : 'north';
   } catch (e) { return 'north'; }
 }
-/* Launch intro ("Morning on the windowsill"). The CSS keyframes on the static #intro markup (index.html, made by
- * tools/make_intro.py) run from first paint; the inline script there picks full (first launch of the local day)
- * or quick. This only drives the end: the overlay morphs into the real Today band (full 2660–3310ms, quick
- * 450–950ms), or fades out on other routes / with no plants. Transform + opacity only. Never blocks: the app
- * renders underneath straight away; tap/any key skips; removed from the DOM when done. */
-const INTRO_MORPH_AT = { full: 2660, quick: 450 }, INTRO_D = 500, INTRO_EASE = 'cubic-bezier(.65, 0, .35, 1)';
+/* Launch intro ("Morning on the windowsill"), the same on every cold launch. The CSS keyframes on the static #intro
+ * markup (index.html, made by tools/make_intro.py) run from first paint. This only drives the end: the overlay
+ * morphs into the real Today band (3230–3930ms), or fades out on other routes / with no plants. Transform +
+ * opacity only. Never blocks: the app renders underneath straight away; tap/any key skips; removed when done. */
+const INTRO_MORPH_AT = 3230, INTRO_D = 700, INTRO_EASE = 'cubic-bezier(.65, 0, .35, 1)';
 function introTargets(band) { // up to 3 on-screen shelf pots, non-overdue first, returned left to right
   const all = [...band.querySelectorAll('.shelf-pot')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.left >= -0.5 && r.right <= innerWidth + 0.5; });
   const pick = [...all.filter(el => !el.classList.contains('late')), ...all.filter(el => el.classList.contains('late'))].slice(0, 3);
@@ -1462,7 +1461,6 @@ function introTargets(band) { // up to 3 on-screen shelf pots, non-overdue first
 function runIntro() {
   const ov = document.getElementById('intro');
   if (!ov) return;
-  const quick = ov.classList.contains('quick');
   const anims = [];
   let done = false, timer = null, fontTimer = null;
   const finish = () => {
@@ -1474,12 +1472,12 @@ function runIntro() {
   };
   ov.addEventListener('click', finish);            // click (not pointerdown) so the tap can't fall through to a button
   document.addEventListener('keydown', finish, true);
-  if (!ov.animate) { timer = setTimeout(finish, quick ? 500 : 1200); return; }
+  if (!ov.animate) { timer = setTimeout(finish, 1800); return; }
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const a = ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, easing: 'ease-out', fill: 'forwards' });
     anims.push(a); a.onfinish = finish; return;
   }
-  const D = quick ? INTRO_D : 650; // the full version eases into the app a little slower
+  const D = INTRO_D;
   const opt = { duration: D, easing: INTRO_EASE, fill: 'forwards' };
   const fadeOut = () => { const a = ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: D, easing: 'ease-out', fill: 'forwards' }); anims.push(a); a.onfinish = finish; };
   let t0 = null;
@@ -1488,7 +1486,7 @@ function runIntro() {
     if (done) return;
     const onToday = route().name === 'today';
     const band = onToday ? document.querySelector('.sill') : null;
-    if (onToday && !state.renderedDay && elapsed() < 3600) { timer = setTimeout(morph, 50); return; } // app still loading
+    if (onToday && !state.renderedDay && elapsed() < 4500) { timer = setTimeout(morph, 50); return; } // app still loading
     const realLedge = band && band.querySelector('.ledge');
     const targets = band && realLedge ? introTargets(band) : [];
     if (!targets.length) { fadeOut(); return; }
@@ -1521,12 +1519,12 @@ function runIntro() {
   const sunAnim = ov.querySelector('.intro-sun').getAnimations ? ov.querySelector('.intro-sun').getAnimations()[0] : null;
   const schedule = () => {
     t0 = sunAnim && sunAnim.startTime != null ? sunAnim.startTime : document.timeline.currentTime;
-    timer = setTimeout(morph, Math.max(0, (quick ? INTRO_MORPH_AT.quick : INTRO_MORPH_AT.full) - elapsed()));
+    timer = setTimeout(morph, Math.max(0, INTRO_MORPH_AT - elapsed()));
     // The wordmark is skipped rather than flashing a fallback font.
-    if (!quick) fontTimer = setTimeout(() => {
+    fontTimer = setTimeout(() => {
       const w = ov.querySelector('.intro-word');
       if (w && document.fonts && !document.fonts.check("700 34px 'Outfit'")) w.remove();
-    }, Math.max(0, 2030 - elapsed()));
+    }, Math.max(0, 2465 - elapsed()));
   };
   if (sunAnim) sunAnim.ready.then(schedule, schedule); else schedule();
 }
