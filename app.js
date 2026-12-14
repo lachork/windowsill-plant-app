@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.10.4';
+const APP_VERSION = '1.11.0';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -320,7 +320,8 @@ function nextFeed(p) {
   if (!p.feedEveryDays) return null;
   const n = addDays(lastOf(p, 'feed') || p.acquiredDate || todayKey(), p.feedEveryDays);
   const s = seasonStart(); // don't count lateness from before this season started
-  return growingSeason() && n < s ? s : n;
+  const due = growingSeason() && n < s ? s : n;
+  return p.feedSnoozeUntil > due ? p.feedSnoozeUntil : due;
 }
 function feedDays(p) { const n = nextFeed(p); return n ? diffDays(todayKey(), n) : null; }
 function moisture(p) {
@@ -569,23 +570,25 @@ async function logAction(p, type, text, date) {
   const key = p.id + ':' + type; if (inFlight.has(key)) return;
   inFlight.add(key);
   try {
-    const before = moisture(p), prevSnooze = p.snoozeUntil, prevLast = lastOf(p, 'water');
+    const field = type === 'feed' ? 'feedSnoozeUntil' : 'snoozeUntil';
+    const before = moisture(p), prevSnooze = p[field], prevLast = lastOf(p, type);
     const entry = { type, date: date || todayKey() };
     if (text) entry.text = text;
     p.log.push(entry);
-    if (type === 'water' && (!prevLast || entry.date >= prevLast)) p.snoozeUntil = null; // an older, backdated watering keeps "Still damp"
+    if ((type === 'water' || type === 'feed') && (!prevLast || entry.date >= prevLast)) p[field] = null; // an older, backdated watering keeps "Still damp"
     try { await savePlant(p); }
-    catch (e) { const i = p.log.indexOf(entry); if (i >= 0) p.log.splice(i, 1); p.snoozeUntil = prevSnooze; render(false); saveFailed(e); return; }
+    catch (e) { const i = p.log.indexOf(entry); if (i >= 0) p.log.splice(i, 1); p[field] = prevSnooze; render(false); saveFailed(e); return; }
     if (type === 'water') state.animate = new Map([[p.id, before]]);
     render(false);
     updateBadge();
+    if (entry.date === todayKey() && (type === 'water' || type === 'feed')) careFeedback();
     const when = entry.date === todayKey() ? '' : ` on ${fmt(entry.date)}`;
     const msg = type === 'note' ? `Note added to ${p.name}${when}` : `${LOG_LABEL[type]} ${p.name}${when}`;
     toast(msg, { label: 'Undo', fn: async () => {
       const i = p.log.indexOf(entry); if (i < 0) return;
-      const nowSnooze = p.snoozeUntil;
-      p.log.splice(i, 1); if (type === 'water') p.snoozeUntil = prevSnooze;
-      try { await savePlant(p); } catch (e) { p.log.push(entry); p.snoozeUntil = nowSnooze; render(false); saveFailed(e); return; }
+      const nowSnooze = p[field];
+      p.log.splice(i, 1); if (type === 'water' || type === 'feed') p[field] = prevSnooze;
+      try { await savePlant(p); } catch (e) { p.log.push(entry); p[field] = nowSnooze; render(false); saveFailed(e); return; }
       render(false); updateBadge(); toast('Undone');
     } });
   } finally { inFlight.delete(key); }
@@ -603,7 +606,7 @@ async function waterAll(plants) {
     }
     const revert = () => { for (const u of undo) { const i = u.p.log.indexOf(u.entry); if (i >= 0) u.p.log.splice(i, 1); u.p.snoozeUntil = u.snooze; } };
     try { await DB.putPlants(plants); } catch (e) { revert(); render(false); saveFailed(e); return; } // one transaction: all or none
-    state.animate = anim; render(false); updateBadge();
+    state.animate = anim; render(false); updateBadge(); careFeedback();
     toast(`Watered ${plural(plants.length, 'plant')}`, { label: 'Undo', fn: async () => {
       revert();
       try { await DB.putPlants(plants); } catch (e) { for (const u of undo) { u.p.log.push(u.entry); u.p.snoozeUntil = null; } render(false); saveFailed(e); return; }
@@ -611,20 +614,21 @@ async function waterAll(plants) {
     } });
   } finally { inFlight.delete('water-all'); }
 }
-async function snooze(p) {
+async function snooze(p, type = 'water', c) {
   const group = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Check again in' },
     [1, 2, 3].map(n => h('label', { class: 'seg-opt' }, h('input', { type: 'radio', name: 'snooze', value: n, checked: n === 2 }), h('span', { text: n === 1 ? '1 day' : `${n} days` }))));
-  const n = await ask({ title: 'Still damp?', body: 'Good call to wait. When should Windowsill check again?', content: [group],
+  const n = await ask({ title: c ? 'Postpone check-up?' : type === 'feed' ? 'Postpone feeding?' : 'Still damp?', body: type !== 'water' ? 'When should we remind you?' : 'Good call to wait. When should Windowsill check again?', content: [group],
     collect: () => Number(group.querySelector('input:checked').value), confirmLabel: 'Check again later' });
   if (!n) return;
-  const prev = p.snoozeUntil;
-  const until = addDays(todayKey(), n); // kept: a watering during the save clears p.snoozeUntil
-  p.snoozeUntil = until;
-  try { await savePlant(p); } catch (e) { p.snoozeUntil = prev; render(false); saveFailed(e); return; }
+  const target = c || p, field = c ? 'followUp' : type === 'feed' ? 'feedSnoozeUntil' : 'snoozeUntil';
+  const prev = target[field];
+  const until = addDays(todayKey(), n);
+  target[field] = until;
+  try { await savePlant(p); } catch (e) { target[field] = prev; render(false); saveFailed(e); return; }
   render(false); updateBadge();
   toast(`Checking ${p.name} again ${fmt(until, { weekday: 'long' })}`, { label: 'Undo', fn: async () => {
-    const cur = p.snoozeUntil; p.snoozeUntil = prev;
-    try { await savePlant(p); } catch (e) { p.snoozeUntil = cur; saveFailed(e); return; }
+    const cur = target[field]; target[field] = prev;
+    try { await savePlant(p); } catch (e) { target[field] = cur; saveFailed(e); return; }
     render(false); updateBadge(); toast('Undone');
   } });
 }
@@ -863,6 +867,107 @@ function backupNudge() {
 }
 
 /* ---------------- Views: Today ---------------- */
+function dailyCare(items, t) {
+  const tasks = items.map(x => ({ ...x, type: 'water' }));
+  let done = 0;
+  const season = growingSeason();
+  for (const { p } of items) {
+    // Count each kind of care once per plant, even if logged twice.
+    for (const type of ['water', 'feed']) if (lastOf(p, type) === t) done++;
+    if (season && p.feedEveryDays) tasks.push({ p, type: 'feed', d: feedDays(p) });
+    for (const c of p.checkups) {
+      if (c.outcome && c.outcomeDate === t) done++;
+      if (!c.outcome && c.followUp) tasks.push({ p, c, type: 'check', d: diffDays(t, c.followUp) });
+    }
+  }
+  tasks.sort((a, b) => a.d - b.d || a.p.name.localeCompare(b.p.name));
+  return { done, pending: tasks.filter(x => x.d <= 0), tasks };
+}
+
+function careRing(done, left) {
+  const total = done + left;
+  const ring = h('div', { class: 'care-ring', role: 'img',
+    'aria-label': total ? done + ' of ' + total + ' care tasks complete' : 'No tasks due' },
+    h('span', null, total ? done + '/' + total : '✓'));
+  ring.style.setProperty('--fill', (total ? done / total : 1) * 100 + '%');
+  return ring;
+}
+
+function careFeedback() {
+  const ring = document.querySelector('.care-ring');
+  if (!ring || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  ring.classList.add('finished');
+  document.querySelector('.today .calm')?.classList.add('finished');
+  try { navigator.vibrate?.(12); } catch { /* optional device feedback */ }
+}
+
+function swipeTask(row, label, complete, later) {
+  const item = h('li', { class: 'care-swipe' },
+    h('div', { class: 'care-cues', 'aria-hidden': 'true' }, h('span', { text: label }), h('span', { text: 'Later' })), row);
+  let start, dx;
+  function reset() {
+    start = null;
+    dx = 0;
+    row.style.transform = '';
+    item.classList.remove('dragging', 'postpone');
+  }
+  item.addEventListener('touchstart', e => {
+    reset();
+    const touch = e.touches[0];
+    if (e.touches.length === 1 && touch.clientX > 24 && touch.clientX < innerWidth - 24) start = touch;
+  }, { passive: true });
+  item.addEventListener('touchmove', e => {
+    if (!start) return;
+    const x = e.touches[0].clientX - start.clientX;
+    const y = e.touches[0].clientY - start.clientY;
+    if (!dx && Math.max(Math.abs(x), Math.abs(y)) < 10) return;
+    if (e.touches.length !== 1 || Math.abs(y) > Math.abs(x)) return reset();
+    dx = x;
+    item.classList.add('dragging');
+    item.classList.toggle('postpone', dx < 0);
+    row.style.transform = 'translateX(' + Math.max(-100, Math.min(100, dx)) + 'px)';
+  }, { passive: true });
+  item.addEventListener('touchcancel', reset);
+  item.addEventListener('touchend', e => {
+    if (dx && e.cancelable) e.preventDefault();
+    // Verify the final position too, in case a fast reversal skipped a move event.
+    const end = e.changedTouches[0];
+    const distance = dx && start && end && Math.abs(end.clientY - start.clientY) < Math.abs(dx)
+      ? end.clientX - start.clientX : 0;
+    reset();
+    if (distance >= 76) complete();
+    if (distance <= -76) later();
+  }, { passive: false });
+  return item;
+}
+
+async function chooseOutcome(p, c) {
+  const choice = h('select', { class: 'input', 'aria-label': 'Plant condition' },
+    h('option', { value: '', text: 'Choose an update' }),
+    ['Better', 'Same', 'Worse'].map(text => h('option', { value: text.toLowerCase(), text })));
+  const result = await ask({ title: 'How’s ' + p.name + ' doing?', content: [choice],
+    collect: () => choice.value || { error: 'Choose an update.', el: choice }, confirmLabel: 'Save update' });
+  if (result) setOutcome(p, c, result);
+}
+
+function careTask({ p, c, type, d }) {
+  const water = type === 'water';
+  const label = c ? 'Check in' : water ? 'Water' : 'Feed';
+  const later = () => snooze(p, type, c);
+  const complete = () => c ? chooseOutcome(p, c) : logAction(p, type);
+  const delay = h('button', { class: 'link-btn', type: 'button', onclick: later,
+    'aria-label': water ? p.name + ': soil still damp, check again later' : 'Postpone ' + label.toLowerCase() + ' for ' + p.name },
+    water ? 'Still damp' : 'Later');
+  const row = c ? followUpCard(p, c, delay) : h('div', { class: 'row' },
+    h('a', { class: 'row-link', href: '#/plant/' + encodeURIComponent(p.id) }, thumbEl(p),
+      h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }),
+        h('span', { class: 'row-sub' }, p.room ? h('span', { class: 'row-room', text: p.room }) : null,
+          h('span', { class: d < 0 ? 'late-text' : 'due-text', text: d < 0 ? dueText(d) : 'Due today' })))),
+    h('button', { class: 'btn ' + type, type: 'button', 'aria-label': label + ' ' + p.name, onclick: complete }, icon(type), label),
+    h('div', { class: 'row-extra' }, delay));
+  return swipeTask(row, label, complete, later);
+}
+
 function viewToday() {
   const wrap = h('div', { class: 'view today' });
   if (!state.plants.length) {
@@ -874,15 +979,18 @@ function viewToday() {
   }
   const t = todayKey();
   const items = state.plants.map(p => ({ p, d: daysUntil(p) }));
-  const due = items.filter(x => x.d <= 0).sort((a, b) => a.d - b.d || a.p.name.localeCompare(b.p.name));
-  const shelfOrder = [...items].sort((a, b) => a.d - b.d || a.p.name.localeCompare(b.p.name));
-
-  const band = h('section', { class: 'sill', 'aria-label': 'Your windowsill' },
+  const { done, pending, tasks } = dailyCare(items, t);
+  const shelfOrder = tasks.filter(x => x.type === 'water');
+  const due = shelfOrder.filter(x => x.d <= 0);
+  const hour = new Date().getHours();
+  const sky = hour < 5 || hour >= 20 ? 'night' : hour >= 17 ? 'dusk' : 'daylight';
+  const band = h('section', { class: 'sill ' + sky, 'aria-label': 'Your windowsill' },
     h('div', { class: 'sill-head' },
-      h('h1', { class: 'greet', text: greeting() }),
-      h('p', { class: 'sill-date', text: fmt(t, { weekday: 'long', month: 'long', day: 'numeric' }) }),
-      h('p', { class: 'sill-sum', text: due.length ? `${plural(due.length, 'plant')} ${due.length === 1 ? 'needs' : 'need'} water` : `All caught up. Nice work, ${OWNER}.` }),
-      h('p', { class: 'sill-note', text: dailyLine(t) })),
+      h('div', null,
+        h('p', { class: 'sill-date', text: fmt(t, { weekday: 'long', month: 'long', day: 'numeric' }) }),
+        h('h1', { class: 'greet', text: greeting() }),
+        h('p', { class: 'sill-note', text: dailyLine(t) })),
+      careRing(done, pending.length)),
     h('div', { class: 'shelf' }, h('div', { class: 'shelf-track' },
       shelfOrder.map(({ p, d }) => h('a', { class: 'shelf-pot' + (d < 0 ? ' late' : ''), href: `#/plant/${encodeURIComponent(p.id)}`,
         'aria-label': `${p.name}. ${dueText(d, p)}. Soil moisture estimated ${Math.round(moisture(p) * 100)} percent.` },
@@ -892,27 +1000,18 @@ function viewToday() {
   const note = noteCard(); if (note) wrap.append(h('div', { class: 'pad' }, note));
   const banner = safariMode() ? safariNotice() : (installBanner() || backupNudge());
   if (banner) wrap.append(h('div', { class: 'pad' }, banner));
-  const fus = followUpCards(); if (fus.length) wrap.append(h('div', { class: 'pad' }, fus));
-
   const needs = h('section', { class: 'section', 'aria-labelledby': 'h-needs' },
-    h('div', { class: 'section-head' }, h('h2', { id: 'h-needs', text: 'Needs water' }),
+    h('div', { class: 'section-head' }, h('h2', { id: 'h-needs', text: 'Today’s care' }),
       due.length >= 2 ? h('button', { class: 'btn water small', type: 'button', onclick: () => waterAll(due.map(x => x.p)) }, `Water all (${due.length})`) : null));
-  if (!due.length) needs.append(h('p', { class: 'muted calm', text: 'All caught up. Nothing needs water today.' }));
-  else needs.append(h('ul', { class: 'rows' }, due.map(({ p, d }) => h('li', { class: 'row' },
-    h('a', { class: 'row-link', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p),
-      h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }),
-        h('span', { class: 'row-sub' }, p.room ? h('span', { class: 'row-room', text: p.room }) : null, h('span', { class: d < 0 ? 'late-text' : 'due-text', text: d < 0 ? dueText(d) : 'Due today' })))),
-    h('button', { class: 'btn water', type: 'button', 'aria-label': `Water ${p.name}`, onclick: () => logAction(p, 'water') }, icon('water'), 'Water'),
-    h('div', { class: 'row-extra' }, h('button', { class: 'link-btn', type: 'button', 'aria-label': `${p.name}: soil still damp, check again later`, onclick: () => snooze(p) }, 'Still damp'))))));
+  if (pending.length) {
+    needs.append(h('p', { class: 'swipe-tip muted', text: 'Swipe right to log care or left to postpone.' }),
+      h('ul', { class: 'rows care-list' }, pending.map(careTask)));
+  } else {
+    needs.append(h('div', { class: 'calm' }, icon('check'),
+      h('div', null, h('strong', { text: 'All caught up!' }),
+        h('p', { text: done ? 'You completed ' + plural(done, 'task') + ' today.' : 'Nothing needs your attention today.' }))));
+  }
   wrap.append(needs);
-
-  const feeds = growingSeason() ? state.plants.map(p => ({ p, d: feedDays(p) })).filter(x => x.d !== null && x.d <= 0).sort((a, b) => a.d - b.d || a.p.name.localeCompare(b.p.name)) : [];
-  if (feeds.length) wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-feed' }, h('h2', { id: 'h-feed', text: 'Feed' }),
-    h('ul', { class: 'rows' }, feeds.map(({ p, d }) => h('li', { class: 'row' },
-      h('a', { class: 'row-link', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p),
-        h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }),
-          h('span', { class: 'row-sub' }, p.room ? h('span', { class: 'row-room', text: p.room }) : null, h('span', { class: d < 0 ? 'late-text' : 'feed-text', text: d < 0 ? (d === -1 ? '1 day late' : `${-d} days late`) : 'Due today' })))),
-      h('button', { class: 'btn feed', type: 'button', 'aria-label': `Feed ${p.name}`, onclick: () => logAction(p, 'feed') }, icon('feed'), 'Feed'))))));
 
   const repots = repotSeason() ? state.plants.filter(p => diffDays(lastOf(p, 'repot') || p.acquiredDate, t) >= 365) : [];
   if (repots.length) wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-repot' }, h('h2', { id: 'h-repot', text: 'Spring repotting check' }),
@@ -922,13 +1021,13 @@ function viewToday() {
   const coming = h('section', { class: 'section', 'aria-labelledby': 'h-coming' }, h('h2', { id: 'h-coming', text: 'Coming up' }));
   let any = false;
   for (let i = 1; i <= 7; i++) {
-    const day = items.filter(x => x.d === i);
+    const day = tasks.filter(x => x.d === i);
     if (!day.length) continue;
     any = true;
     const key = addDays(t, i);
     coming.append(h('div', { class: 'day' }, h('h3', { class: 'day-label', text: i === 1 ? 'Tomorrow' : fmtLong(key) }),
-      h('ul', { class: 'rows compact' }, day.map(({ p }) => h('li', null, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm'),
-        h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), p.room ? h('span', { class: 'row-sub row-room', text: p.room }) : null)))))));
+      h('ul', { class: 'rows compact' }, day.map(({ p, type }) => h('li', null, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm'),
+        h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), h('span', { class: 'row-sub', text: ({ water: 'Water', feed: 'Feed', check: 'Check-up' })[type] + (p.room ? ' · ' + p.room : '') }))))))));
   }
   if (!any) coming.append(h('p', { class: 'muted', text: 'Nothing else in the next 7 days.' }));
   wrap.append(coming);
@@ -1438,6 +1537,7 @@ function normalizePlant(x) {
     sample: !!x.sample,
     health: (Array.isArray(x.health) ? x.health : []).filter(e => e && isKey(e.date)).slice(-24)
       .map(e => ({ date: e.date, green: int(e.green, 0, 100) ?? 0, yellow: int(e.yellow, 0, 100) ?? 0, brown: int(e.brown, 0, 100) ?? 0, pale: int(e.pale, 0, 100) ?? 0 })),
+    ...(isKey(x.feedSnoozeUntil) ? { feedSnoozeUntil: x.feedSnoozeUntil } : {}),
     snoozeUntil: isKey(x.snoozeUntil) ? x.snoozeUntil : null,
     suggestDismissedUntil: isKey(x.suggestDismissedUntil) ? x.suggestDismissedUntil : null,
     checkups: (Array.isArray(x.checkups) ? x.checkups : []).map(normalizeCheckup).filter(Boolean).slice(-MAX_CHECKUPS)
@@ -1859,25 +1959,24 @@ async function docRemind(p, status) {
   const n = await ask({ title: 'Remind me to re-check', body: `Today will ask how ${p.name} is doing.`, content: [group],
     collect: () => Number(group.querySelector('input:checked').value), confirmLabel: 'Set reminder' });
   if (!n) return;
-  const prev = [c.followUp, c.outcome]; c.followUp = addDays(todayKey(), n); c.outcome = null;
-  try { await savePlant(p); } catch (e) { [c.followUp, c.outcome] = prev; saveFailed(e); return; }
+  const prev = [c.followUp, c.outcome, c.outcomeDate]; c.followUp = addDays(todayKey(), n); c.outcome = null; delete c.outcomeDate;
+  try { await savePlant(p); } catch (e) { [c.followUp, c.outcome, c.outcomeDate] = prev; saveFailed(e); return; }
   status.textContent = `We’ll ask about ${p.name} on ${fmtLong(c.followUp)}.`;
 }
 
 /* Today: "How's <name> doing?" on the follow-up date. */
-function followUpCards() {
-  const t = todayKey(), out = [];
-  for (const p of state.plants) for (const c of p.checkups) if (c.followUp && c.followUp <= t && !c.outcome) out.push({ p, c });
-  return out.slice(0, 3).map(({ p, c }) => h('aside', { class: 'followup', 'aria-labelledby': `fu-${c.id}` },
+function followUpCard(p, c, delay) {
+  return h('aside', { class: 'followup', 'aria-labelledby': `fu-${c.id}` },
     h('h2', { id: `fu-${c.id}`, text: `How’s ${p.name} doing?` }),
     h('p', { class: 'muted', text: `Check-up on ${fmt(c.date)}: ${CAUSE_BY_KEY[c.topCause].title.toLowerCase()}.` }),
-    h('div', { class: 'btn-row' }, ['better', 'same', 'worse'].map(o => h('button', { type: 'button', class: 'btn small ' + (o === 'better' ? 'primary' : 'secondary'), onclick: () => setOutcome(p, c, o) }, o[0].toUpperCase() + o.slice(1))))));
+    h('div', { class: 'btn-row' }, ['better', 'same', 'worse'].map(o => h('button', { type: 'button', class: 'btn small ' + (o === 'better' ? 'primary' : 'secondary'), onclick: () => setOutcome(p, c, o) }, o[0].toUpperCase() + o.slice(1)))), delay);
 }
 async function setOutcome(p, c, o) {
-  const prev = [c.outcome, c.followUp];
-  c.outcome = o; c.followUp = null;
-  try { await savePlant(p); } catch (e) { [c.outcome, c.followUp] = prev; saveFailed(e); return; }
-  if (o === 'better') { render(false); toast(`So glad ${p.name} is doing better.`); }
+  const prev = [c.outcome, c.followUp, c.outcomeDate];
+  if (c.outcome) return;
+  c.outcome = o; c.outcomeDate = todayKey(); c.followUp = null;
+  try { await savePlant(p); } catch (e) { [c.outcome, c.followUp, c.outcomeDate] = prev; saveFailed(e); return; }
+  if (o === 'better') { render(false); careFeedback(); toast(`So glad ${p.name} is doing better.`); }
   else openCheckup(p, c, true);
 }
 
@@ -1908,6 +2007,7 @@ function normalizeCheckup(c) {
   if (!ranked.includes(topCause)) ranked.unshift(topCause);
   return { id: str(c.id, 80) || uid(), date: c.date, symptoms, answers, fromLog, flags, topCause, ranked: ranked.slice(0, 3),
     checklistDone: [...new Set((Array.isArray(c.checklistDone) ? c.checklistDone : []).filter(k => typeof k === 'string' && /^[a-z]+:\d{1,2}$/.test(k) && own(CAUSE_BY_KEY, k.split(':')[0])))].slice(0, 40),
+    ...(isKey(c.outcomeDate) ? { outcomeDate: c.outcomeDate } : {}),
     followUp: isKey(c.followUp) ? c.followUp : null, outcome: ['better', 'same', 'worse'].includes(c.outcome) ? c.outcome : null };
 }
 state.doctor = docFresh();
