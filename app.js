@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.7.1';
+const APP_VERSION = '1.7.2';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -604,13 +604,17 @@ function render(moveFocus = true) {
   drawUpdateBanner();
 }
 
-/* ---------------- App updates: waiting service worker -> "New version ready" ---------------- */
-const upd = { reg: null, waiting: null, requested: false, reloading: false, lastCheck: 0 };
+/* ---------------- App updates (v1.7.2: automatic) ----------------
+ * iPhone Home Screen apps check for a new sw.js unreliably and a banner is easy to miss, so updates now apply
+ * themselves: the new worker takes over as soon as it has downloaded (skipWaiting in sw.js), the next cold launch
+ * runs the new version, and an app left open reloads quietly when she comes back to it (not mid-task). The
+ * "New version ready · Refresh" banner still shows while the old page is on screen, as a shortcut. */
+const upd = { reg: null, ready: false, waiting: null, reloading: false, lastCheck: 0, hiddenAt: 0 };
 const isBusy = () => ['add', 'edit', 'scan'].includes(route().name) || !!document.querySelector('dialog[open]');
 function drawUpdateBanner() {
   queueMicrotask(() => document.body.classList.toggle('has-update', !!document.getElementById('update-banner')));
   let el = document.getElementById('update-banner');
-  const show = !!upd.waiting && !isBusy() && !document.getElementById('intro');
+  const show = upd.ready && !isBusy() && !document.getElementById('intro');
   if (!show) { if (el) el.remove(); return; }
   if (el) return;
   el = h('div', { id: 'update-banner', class: 'update-banner', role: 'status' },
@@ -618,33 +622,45 @@ function drawUpdateBanner() {
     h('button', { type: 'button', class: 'btn primary small', onclick: applyUpdate }, 'Refresh'));
   document.body.append(el);
 }
-function applyUpdate() {
-  if (!upd.waiting || isBusy()) return;
-  upd.requested = true;
-  upd.waiting.postMessage({ type: 'SKIP_WAITING' });
+function reloadForUpdate() {
+  if (upd.reloading) return;
+  const last = Number(sessionStorage.getItem('ws-reloaded') || 0);
+  if (Date.now() - last < 10000) return; // loop guard
+  upd.reloading = true; sessionStorage.setItem('ws-reloaded', String(Date.now()));
+  location.reload();
 }
-function setWaiting(w) { upd.waiting = w; drawUpdateBanner(); }
+function applyUpdate() {
+  if (!upd.ready || isBusy()) return;
+  if (upd.waiting) { upd.waiting.postMessage({ type: 'SKIP_WAITING' }); setTimeout(reloadForUpdate, 1500); } // old worker without auto-takeover
+  else reloadForUpdate();
+}
+function updateReady(w) { upd.ready = true; if (w) upd.waiting = w; drawUpdateBanner(); }
 function registerSW() {
   if (!('serviceWorker' in navigator)) return;
+  const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!upd.requested || upd.reloading) return; // only reload when the user tapped Refresh, and only once
-    const last = Number(sessionStorage.getItem('ws-reloaded') || 0);
-    if (Date.now() - last < 10000) return;      // loop guard
-    upd.reloading = true; sessionStorage.setItem('ws-reloaded', String(Date.now()));
-    location.reload();
+    if (!hadController) return; // first install: nothing to update
+    upd.waiting = null;
+    updateReady();
   });
-  navigator.serviceWorker.register('./sw.js').then(reg => {
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
     upd.reg = reg; upd.lastCheck = Date.now();
-    if (reg.waiting && navigator.serviceWorker.controller) setWaiting(reg.waiting);
+    if (reg.waiting && hadController) { reg.waiting.postMessage({ type: 'SKIP_WAITING' }); updateReady(reg.waiting); }
     reg.addEventListener('updatefound', () => {
       const w = reg.installing; if (!w) return;
-      w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) setWaiting(w); });
+      w.addEventListener('statechange', () => { if (w.state === 'installed' && hadController) { w.postMessage({ type: 'SKIP_WAITING' }); updateReady(w); } });
     });
+    reg.update().catch(() => {}); // check straight away on every launch
   }).catch(() => {});
 }
-function checkForUpdate() { // on return to the app, at most once an hour
-  if (!upd.reg || Date.now() - upd.lastCheck < 3600e3) return;
+function checkForUpdate() { // on return to the app, at most once a minute
+  if (!upd.reg || Date.now() - upd.lastCheck < 60e3) return;
   upd.lastCheck = Date.now(); upd.reg.update().catch(() => {});
+}
+function onAppHidden() { upd.hiddenAt = Date.now(); }
+function onAppVisible() { // an app left open picks up a downloaded update when she comes back (after 30s away, not mid-task)
+  if (upd.ready && upd.hiddenAt && Date.now() - upd.hiddenAt > 30e3 && !isBusy()) { reloadForUpdate(); return true; }
+  return false;
 }
 
 /* ---------------- Install banner ---------------- */
@@ -1637,7 +1653,7 @@ async function init() {
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); state.installPrompt = e; if (['today', 'settings'].includes(route().name)) render(false); });
   window.addEventListener('appinstalled', () => { state.installPrompt = null; render(false); });
   // Coming back to the app: keep the view (and focus / keyboard) unless the day changed.
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { updateBadge(); checkForUpdate(); refreshIfNewDay(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { onAppHidden(); return; } if (onAppVisible()) return; updateBadge(); checkForUpdate(); refreshIfNewDay(); });
   scheduleMidnight();
   if (DB.mem) setTimeout(() => toast('This browser is not saving data. Plants will disappear when you close it.'), 600);
   render();
