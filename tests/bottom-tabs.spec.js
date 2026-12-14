@@ -128,3 +128,68 @@ test('glass selection follows rapid changes without moving the menu and respects
   await expect(page.locator('[data-tab=doctor]')).toHaveAttribute('aria-current', 'page');
   expect(await position()).toBe(0);
 });
+
+test('profile returns to the same position on Today and keeps the stat rows aligned @webkit', async ({ page }) => {
+  await installed(page);
+  await page.click('[data-tab=today]');
+  await page.waitForSelector('.shelf');
+  const position = () => page.evaluate(() => [document.querySelector('main').scrollTop, document.querySelector('.shelf').scrollLeft]);
+  await page.evaluate(() => {
+    const shelf = document.querySelector('.shelf');
+    shelf.scrollLeft = shelf.scrollWidth;
+    document.querySelector('main').scrollTop = 80;
+  });
+  const before = await position();
+  expect(before[0]).toBe(80);
+  expect(before[1]).toBeGreaterThan(100);
+  await page.locator('.shelf-pot').last().click();
+  await page.waitForSelector('.profile-stats');
+  const rows = await page.locator('.stat small').evaluateAll(els => els.map(el => el.getBoundingClientRect().top));
+  expect(new Set(rows).size).toBe(1);
+  await page.click('[aria-label="Back to Today"]');
+  await page.waitForSelector('.shelf');
+  expect(await position()).toEqual(before);
+  await page.click('[data-tab=plants]');
+  await page.locator('.card').first().click();
+  await expect(page.locator('.detail-bar a').first()).toHaveAttribute('href', '#/plants');
+});
+
+test('control highlights and Doctor progress remain centered at phone widths @webkit', async ({ page }) => {
+  await installed(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const centered = async selector => {
+    const error = await page.locator(selector).evaluate(group => {
+      const active = group.querySelector('[aria-pressed=true], [aria-current=step], [aria-selected=true]');
+      const rect = active.getBoundingClientRect(), css = getComputedStyle(group, '::before');
+      const start = group.getBoundingClientRect().left + group.clientLeft + parseFloat(css.left);
+      const dx = css.transform === 'none' ? 0 : new DOMMatrixReadOnly(css.transform).m41;
+      return Math.abs(start + dx + parseFloat(css.width) / 2 - rect.left - rect.width / 2);
+    });
+    expect(error).toBeLessThan(1);
+  };
+  for (const width of [360, 375, 390, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.click('[data-tab=plants]');
+    for (const b of await page.locator('.layout-toggle button').all()) {
+      await b.click();
+      await centered('.layout-toggle');
+    }
+    await page.locator('.card').first().click();
+    for (const b of await page.locator('.profile-tabs button').all()) {
+      await b.click();
+      await centered('.profile-tabs');
+    }
+    await page.click('[data-tab=doctor]');
+    const bar = await page.locator('.doc-progress').boundingBox();
+    expect(Math.abs(bar.x * 2 + bar.width - width)).toBeLessThan(1);
+    await page.evaluate(() => { location.hash = '#/add'; });
+    await page.waitForSelector('.add-progress');
+    for (const b of await page.locator('.add-step').all()) {
+      await b.click();
+      await centered('.add-progress');
+    }
+    await page.evaluate(() => { location.hash = '#/plants'; });
+    await page.waitForSelector('.collection');
+    expect(await page.locator('.collection').evaluate(el => el.getAnimations().length)).toBe(0);
+  }
+});

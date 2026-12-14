@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.14.2';
+const APP_VERSION = '1.14.3';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -280,6 +280,7 @@ const state = {
   settings: { winterMode: 'auto', hemisphere: 'north', reminderTime: '09:00', calendarMode: 'daily' },
   meta: { lastBackup: null, firstUse: null, backupNudgeUntil: null, lastIcsExport: null, plantnetConsent: null, noteSeen: null },
   filter: collectionPrefs(),
+  todayReturn: null,
   doctor: null,           // the check-up in progress (docFresh(), set below the check-up code)
   doctorPreset: null,     // symptoms to preselect when a check-up starts from a plant
   focusField: null,       // id to focus after the next render ("Change watering schedule")
@@ -775,13 +776,35 @@ const docStepOf = hash => { const m = /^#\/?doctor(?:\/([a-z]*))?/.exec(hash || 
 /* Check-up steps slide in with a CSS animation (transform/opacity). Not the View Transitions API: in testing,
  * document.startViewTransition() crashed the WebKit engine (the one iPhones use), so it is never called. */
 let pickedThumb;
+// Animate the incoming content only. Never transform a scroll container or
+// keep the outgoing view (and its focusable controls) alive during navigation.
+const arrivals = new WeakMap();
+function revealContent(el, from = {}, duration = 240) {
+  if (!el?.animate) return;
+  arrivals.get(el)?.cancel();
+  if (reduceMotion()) return;
+  const to = { opacity: 1 };
+  if (from.transform) to.transform = 'none';
+  arrivals.set(el, el.animate([{ opacity: .68, ...from }, to],
+    { duration, easing: 'cubic-bezier(.22,.78,.24,1)' }));
+}
 function onHashChange() {
+  const changed = state.lastHash !== location.hash;
   const a = docStepOf(state.lastHash), b = docStepOf(location.hash);
   // Choosing or changing a plant updates the current Doctor view in place.
   const choosingPlant = (a === 1 && b === 2) || (a === 2 && b === 1);
   state.docDir = a && b && a !== b && !choosingPlant && !reduceMotion()
     ? (b > a ? 'fwd' : 'back') : null;
   render();
+  if (changed && !(a && b) && !document.getElementById('intro')) {
+    const view = document.querySelector('#main > .view');
+    revealContent(view);
+    if (view?.matches('.detail:not(.plant-welcome)')) {
+      revealContent(view.querySelector('.detail-pot, .detail-photo'), { transform: 'scale(.94)' }, 320);
+    } else if (view?.matches('.sheet')) {
+      revealContent(view.querySelector('.sheet-body'), { transform: 'translateY(9px)' });
+    }
+  }
   const origin = pickedThumb;
   pickedThumb = null;
   if (!choosingPlant || reduceMotion()) return;
@@ -812,8 +835,19 @@ function render(moveFocus = true) {
   const scroller = appScroller();
   const currentTop = scroller === window ? window.scrollY : main.scrollTop;
   if (main.querySelector('.collection')) state.filter.top = currentTop;
-  const keepScroll = r.name === 'plants' ? state.filter.top : moveFocus ? 0 : currentTop;
+  const fromToday = main.querySelector('.today');
+  if (fromToday && r.name === 'plant') {
+    state.todayReturn = { id: r.id, top: currentTop, left: fromToday.querySelector('.shelf')?.scrollLeft || 0 };
+  }
+  const returning = r.name === 'today' && state.todayReturn;
+  const shelfLeft = returning ? returning.left : fromToday?.querySelector('.shelf')?.scrollLeft;
+  if (!['plant', 'edit'].includes(r.name) || state.todayReturn?.id !== r.id) state.todayReturn = null;
+  const keepScroll = r.name === 'plants' ? state.filter.top : returning ? returning.top : moveFocus ? 0 : currentTop;
   main.replaceChildren(view(r));
+  if (r.name === 'today' && shelfLeft) {
+    const shelf = main.querySelector('.shelf');
+    if (shelf) shelf.scrollLeft = shelfLeft;
+  }
   const sheet = r.name === 'add' || r.name === 'edit';
   document.body.classList.toggle('is-sheet', sheet);
   document.body.classList.toggle('is-detail', r.name === 'plant');
@@ -1392,7 +1426,7 @@ function viewPlants() {
       clear.hidden = false;
       clear.textContent = 'Clear filters';
     }
-    if (!initial && !reduceMotion()) grid.animate?.([{ opacity: .6 }, { opacity: 1 }], { duration: 160 });
+    if (!initial && document.activeElement !== input) revealContent(grid, { opacity: .8 }, 200);
   }
   refresh(true);
   requestAnimationFrame(() => {
@@ -1598,7 +1632,8 @@ function viewPlant(r) {
     p.sample ? h('span', { class: 'tag', text: 'Example plant' }) : withYou(p));
   wrap.append(h('div', { class: 'detail-top' + (hasPhoto(p) ? ' has-photo' : '') },
     h('div', { class: 'detail-bar' },
-      h('a', { class: 'icon-btn on-dark', href: '#/plants', 'aria-label': 'Back to plants' }, icon('back')),
+      h('a', { class: 'icon-btn on-dark', href: state.todayReturn ? '#/today' : '#/plants',
+        'aria-label': state.todayReturn ? 'Back to Today' : 'Back to plants' }, icon('back')),
       h('button', { type: 'button', class: 'icon-btn on-dark', 'aria-label': 'Favorite', 'aria-pressed': String(!!p.favorite), onclick: () => toggleFavorite(p) }, icon('heart')),
       h('a', { class: 'icon-btn on-dark', href: '#/edit/' + encodeURIComponent(p.id), 'aria-label': 'Edit ' + p.name }, icon('edit'))),
     hasPhoto(p) ? photoButton(p, null, 'detail-photo') : h('div', { class: 'detail-pot' }, potEl(p))), head);
@@ -1653,7 +1688,7 @@ function viewPlant(r) {
     });
     if (!initial) {
       scroller.scrollTo(0, prefs.positions[index]);
-      if (!reduceMotion()) panel.animate?.([{ transform: 'translateY(5px)' }, { transform: 'translateY(0)' }], { duration: 180, easing: 'ease-out' });
+      revealContent(panel, { transform: 'translateY(4px)' });
     }
   }
   ['Overview', 'Care', 'History'].forEach((text, i) => tabs.append(h('button', {
@@ -2104,7 +2139,7 @@ function viewEdit(r) {
     type: 'button', class: 'add-step', onclick: () => showStage(index)
   }, label));
   function showStage(index, focus = true) {
-    if (!stages[index]) return;
+    if (!stages[index] || (focus && controls[index].hasAttribute('aria-current'))) return;
     stages.forEach((section, i) => { section.hidden = i !== index; });
     controls.forEach((button, i) => {
       if (i === index) button.setAttribute('aria-current', 'step');
@@ -2115,7 +2150,7 @@ function viewEdit(r) {
     if (focus) {
       appScroller().scrollTo(0, 0);
       stages[index].querySelector('h2').focus({ preventScroll: true });
-      if (!reduceMotion()) stages[index].animate?.([{ transform: 'translateY(6px)' }, { transform: 'translateY(0)' }], { duration: 180 });
+      revealContent(stages[index], { transform: 'translateY(5px)' });
     }
   }
   const form = h('form', { class: 'sheet-form', novalidate: true,
@@ -2279,9 +2314,9 @@ function docShell(step, title, sub) {
     h('div', { class: 'doc-top' },
       h('div', { class: 'doc-progress', role: 'progressbar', 'aria-label': 'Check-up progress', 'aria-valuemin': '1', 'aria-valuemax': String(total), 'aria-valuenow': String(current), 'aria-valuetext': label },
         Array.from({ length: total }, (_, i) => h('span', { class: i < current ? 'on' : '' }))),
+      step === 3 ? null : h('p', { class: 'doc-step-label', text: label }),
       h('button', { type: 'button', class: 'link-btn doc-restart' + (current === 1 && !state.doctor.symptoms.length ? ' reserved' : ''),
         onclick: () => { if (!state.doctor.viewing) clearDoctorDraft(); state.doctor = docFresh(); if (route().id) go('#/doctor'); else render(); } }, 'Start over')),
-    step === 3 ? null : h('p', { class: 'doc-step-label', text: label }),
     h('h1', { text: title }),
     sub ? h('p', { class: 'muted', text: sub }) : null);
   const body = h('div', { class: 'doc-step' + (state.docDir ? ' anim-' + state.docDir : '') });

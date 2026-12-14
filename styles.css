@@ -174,8 +174,8 @@ body.is-sheet .tabbar { display: none; }
 .due-text { color: var(--blue-ink); font-weight: 700; }
 .thumb { width: 56px; height: 56px; border-radius: 14px; object-fit: cover; flex: none; background: var(--green-soft); }
 .thumb.sm { width: 44px; height: 44px; border-radius: 12px; }
-.thumb-pot { display: inline-flex; align-items: flex-end; justify-content: center; overflow: hidden; }
-.thumb-pot .potwrap { width: 86%; height: 92%; display: block; }
+.thumb-pot { display: inline-flex; align-items: center; justify-content: center; overflow: hidden; }
+.thumb-pot .potwrap { width: 86%; height: 92%; display: block; transform: translateY(-7%); }
 .thumb-pot .pot { width: 100%; height: 100%; display: block; }
 .calm { background: var(--surface); padding: 14px; border-radius: var(--radius); }
 .day { margin-bottom: 14px; }
@@ -737,11 +737,11 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .intro, .scan-backdrop { bottom: calc(0px - var(--ios-gap, 0px)); }
 
 /* ---------- v1.8 Plant check-up (#/doctor/…) ---------- */
-.doc-top { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
-.doc-progress { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
+.doc-top { display: grid; grid-template-columns: 1fr auto; align-items: center; row-gap: 4px; }
+.doc-progress { grid-column: 1 / -1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
 .doc-progress span { height: 5px; border-radius: 999px; background: var(--line); }
 .doc-progress span.on { background: var(--green-ink); }
-.doc-restart { flex: none; font-size: .9375rem; }
+.doc-restart { grid-column: 2; padding-inline-end: 0; font-size: .9375rem; }
 .doc-restart.reserved { visibility: hidden; } /* Keep the progress bar and title in place between steps. */
 .doc-step-label { margin: 0; font-size: .8125rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .doc-head h1 { margin-top: 2px; }
@@ -1040,7 +1040,7 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .collection .card-pot { background: radial-gradient(ellipse at 50% 98%, #23553830, transparent 44%), linear-gradient(150deg,#e7f2e6,#bbd7be); align-items: center; }
 .plant-item:nth-child(3n+2) .card-pot { background: linear-gradient(140deg,#f7efdd,#e6cbb3); }
 .plant-item:nth-child(3n) .card-pot { background: linear-gradient(140deg,#dfefef,#b2d2d2); }
-.collection .potwrap { filter: drop-shadow(0 5px 4px #122d201c); }
+.collection .potwrap { transform: translateY(-7%); filter: drop-shadow(0 5px 4px #122d201c); }
 .collection .card-body { flex: 1; position: relative; }
 .collection .grid:not(.compact-list) .card-body { min-height: 108px; }
 .collection .grid:not(.compact-list) .card-due { margin-top: auto; }
@@ -1100,7 +1100,7 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .detail-top::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(#0b281519,transparent 45%,#0b281509); }
 .detail-top.has-photo::after { background: linear-gradient(#0a21184f,transparent 36%,transparent 72%,#0a21184f); }
 .detail-pot { padding: calc(14px + env(safe-area-inset-top)) 0 12px; }
-.detail-pot .potwrap { width: 114px; height: 139px; filter: drop-shadow(0 8px 6px #0e26152b); }
+.detail-pot .potwrap { position: relative; top: -12px; margin-bottom: 0; width: 114px; height: 139px; filter: drop-shadow(0 8px 6px #0e26152b); }
 .detail-bar { gap: 8px; }
 .detail-bar > :first-child { margin-right: auto; }
 .detail-bar .icon-btn, .profile-viewer .icon-btn { background: #092318a6; color: #fff; border: 1px solid #ffffff50; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
@@ -1135,6 +1135,10 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .stat strong { font: 600 1.02rem/1.16 var(--head); }
 .stat small { line-height: 1.25; }
 .stat progress { width: 100%; height: 6px; border: 0; margin-top: auto; accent-color: #2874cb; }
+@supports (grid-template-rows: subgrid) {
+  .profile-stats { row-gap: 4px; }
+  .profile-stats .stat { display: grid; grid-row: span 4; grid-template-rows: subgrid; grid-template-columns: minmax(0,1fr); }
+}
 .profile-actions { margin-top: 12px; }
 .profile-line { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .profile-line .primary-action { flex: 1; min-width: 0; background: #1965c5; }
@@ -1215,6 +1219,7 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .add-flow .species-opt { display: grid; grid-template-columns: 42px minmax(0,1fr) 20px; gap: 8px; align-items: center; }
 .add-flow .species-opt .potwrap, .add-flow .species-opt .pot { display: block; width: 36px; }
 .add-preview { display: grid; place-items: center; height: 175px; border-radius: 22px; overflow: hidden; background: radial-gradient(ellipse at 50% 100%,#b1d5b9,var(--green-soft)); margin-bottom: 16px; }
+.add-preview .potwrap { transform: translateY(-7%); }
 .add-preview .potwrap, .add-preview .pot { display: block; width: 121px; }
 .add-select { display: block; margin-block: 10px; font-weight: 700; }
 .add-rooms { display: flex; gap: 7px; overflow-x: auto; margin: -6px 0 14px; }
@@ -1269,4 +1274,29 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
   .show-choices .sym-tile:nth-child(n+7) { animation-delay: .105s; }
   @keyframes choice-in { from { opacity: 0; transform: translateY(9px) scale(.985); } }
   @keyframes picked { from { transform: scale(.65); } 70% { transform: scale(1.08); } }
+}
+
+/* The indicator shares the button grid, including its gap and padding. */
+@supports selector(:has(*)) {
+  .layout-toggle, .add-progress { position: relative; isolation: isolate; }
+  .layout-toggle::before, .add-progress::before {
+    content: ''; position: absolute; pointer-events: none; z-index: -1;
+    border-radius: inherit; background: var(--card); box-shadow: 0 2px 6px #14351d22;
+  }
+  .layout-toggle::before { inset: 0 auto 0 0; width: 50%; }
+  .add-progress::before { inset: 4px auto 4px 4px; width: calc((100% - 16px) / 3); }
+  .layout-toggle:has(:last-child[aria-pressed=true])::before { transform: translateX(100%); }
+  .add-progress:has(:nth-child(2)[aria-current])::before { transform: translateX(calc(100% + 4px)); }
+  .add-progress:has(:nth-child(3)[aria-current])::before { transform: translateX(calc(200% + 8px)); }
+  .layout-toggle [aria-pressed=true], .add-step[aria-current=step] { background: transparent; box-shadow: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .layout-toggle::before, .add-progress::before { transition: transform .32s cubic-bezier(.22,.86,.25,1.04); }
+  .pref-arrow { transition: transform .24s ease; }
+  .pref-list details[open] > .pref-body { animation: preference-in .24s ease-out; }
+  @keyframes preference-in { from { opacity: .5; transform: translateY(-4px); } }
+  .shelf-pot .potwrap, .profile-tools .action, .detail-top .icon-btn, .room-strip .chip {
+    transition: transform .2s cubic-bezier(.2,.8,.25,1);
+  }
+  .shelf-pot:active .potwrap, .detail-top .icon-btn:active, .room-strip .chip:active { transform: scale(.95); }
 }
