@@ -3,7 +3,7 @@ const { defineConfig, devices } = require('@playwright/test');
 const iphone = { ...devices['iPhone 13'] };
 module.exports = defineConfig({
   testDir: 'tests',
-  testIgnore: ['perf/**'],
+  testIgnore: ['**/perf/**', '**/.out/**'],
   timeout: 60_000,
   workers: 4,
   reporter: [['list']],

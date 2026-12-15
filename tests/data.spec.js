@@ -37,7 +37,7 @@ test('backup round trip is exact: export -> reset -> import (with photos, growth
   }, PNG);
   const text = await page.evaluate(async () => { let out = null; window.saveFile = async (n, t, data) => { out = typeof data === 'string' ? data : await data.text(); return 'downloaded'; }; await exportJSON(); return out; });
   const snapshot = () => page.evaluate(async () => {
-    const strip = p => { const { id, photoId, thumbId, photo, thumb, growth, ...rest } = p; return { ...rest, hasPhoto: !!photoId, growth: growth.map(g => g.date) }; };
+    const strip = p => { const { id, _rev, photoId, thumbId, photo, thumb, growth, ...rest } = p; return { ...rest, hasPhoto: !!photoId, growth: growth.map(g => g.date) }; };
     const photos = await DB.run('photos', 'readonly', (s, m) => s ? s.getAll() : [...m.values()]);
     return { plants: state.plants.map(strip).sort((a, b) => a.name.localeCompare(b.name)), photos: photos.length, kinds: photos.map(p => p.kind).sort().join(',') };
   });

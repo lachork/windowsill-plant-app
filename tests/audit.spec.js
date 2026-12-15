@@ -203,7 +203,7 @@ test('A20 Add form left open past midnight still accepts the new today', async (
   await boot(page, { time: '2027-06-10T23:58', hash: '#/add' });
   await page.getByRole('button', { name: 'Customize', exact: true }).click(); await page.fill('#f-name', 'Midnight');
   await setTime(page, '2027-06-11T00:03');
-  await page.getByRole('button', { name: 'Care', exact: true }).click(); await page.fill('#f-last', '2027-06-11');
+  await page.getByRole('button', { name: 'Care', exact: true }).click(); await page.selectOption('#f-water-choice', 'date'); await page.fill('#f-last', '2027-06-11');
   await page.click('.sheet-head button[type="submit"]');
   await page.waitForSelector('.detail-head');
   expect(await page.evaluate(() => lastOf(state.plants[0], 'water'))).toBe('2027-06-11');

@@ -2,7 +2,7 @@
  * BUMP CACHE_VERSION ON EVERY DEPLOY so phones pick up the new files.
  * Update flow (v1.7.2): a new worker takes over as soon as it has installed (skipWaiting); the next launch runs
  * the new files. Pages from before 1.7.2 also post {type:'SKIP_WAITING'} from their "Refresh" banner. */
-const CACHE_VERSION = 'windowsill-v36';
+const CACHE_VERSION = 'windowsill-v37';
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './care-library.js', './config.js', './scanner.js', './doctor-tools.js', './manifest.webmanifest',
   './fonts/Outfit-latin.woff2', './fonts/NunitoSans-latin.woff2',
@@ -23,7 +23,7 @@ self.addEventListener('message', event => {
 });
 
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE_VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => /^windowsill-v\d+$/.test(k) && k !== CACHE_VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', event => {

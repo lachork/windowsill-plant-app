@@ -66,11 +66,12 @@ test.describe('with the service worker', () => {
     await context.setOffline(false);
   });
 
-  test('real update 1.7.2 -> this version: next launch runs it with data intact; no reload while busy', async ({ browser }) => {
+  for (const [version, sha, port] of [['1.7.2', '84960d4', 8799], ['1.15.2', '8c2052a', 8798]])
+  test(`real update ${version} -> this version: next launch runs it with data intact; no reload while busy`, async ({ browser }) => {
     test.setTimeout(120_000);
-    const port = 8799, url = `http://localhost:${port}/`;
+    const url = `http://localhost:${port}/`;
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
-    let stop = await serve(port, oldVersion('84960d4'));
+    let stop = await serve(port, oldVersion(sha));
     let page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(e.message));
     await page.goto(url); await page.waitForSelector('#intro', { state: 'detached', timeout: 10000 });
     await page.evaluate(async () => { const p = normalizePlant({ name: 'Through the update' }); state.plants.push(p); await savePlant(p); await navigator.serviceWorker.ready; });
@@ -79,7 +80,12 @@ test.describe('with the service worker', () => {
     stop = await serve(port, ROOT);
     // open on the old version, with the Add form open: the update installs but must not reload or show the banner
     page = await ctx.newPage(); page.on('pageerror', e => errs.push(e.message));
-    await page.goto(url + '#/add'); await page.fill('#f-name', 'Half typed');
+    await page.goto(url + '#/add');
+    if (version === '1.15.2') {
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Customize', exact: true }).click();
+    }
+    await page.fill('#f-name', 'Half typed');
     await page.waitForFunction(() => upd.ready === true, null, { timeout: 30000 });
     await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
     await page.waitForTimeout(500);
@@ -88,7 +94,9 @@ test.describe('with the service worker', () => {
     await page.close();
     page = await ctx.newPage(); page.on('pageerror', e => errs.push(e.message));
     await page.goto(url); await page.waitForSelector('main .view');
-    expect(await page.evaluate(() => APP_VERSION)).not.toBe('1.7.2');
+    expect(await page.evaluate(() => APP_VERSION)).not.toBe(version);
+    await page.evaluate(() => savePlant(state.plants[0]));
+    expect(await page.evaluate(async () => !!(await DB.allPlants())[0]._rev)).toBe(true);
     expect(await page.evaluate(() => state.plants.map(p => p.name))).toEqual(['Through the update']);
     expect(errs).toEqual([]);
     await ctx.close(); await stop();

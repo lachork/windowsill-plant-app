@@ -1,4 +1,4 @@
-// UI and accessibility: every route, 4 widths, light + dark; primary actions never hidden; keyboard; axe-core.
+// UI and accessibility: every route, 8 widths, light + dark; primary actions never hidden; keyboard; axe-core.
 const fs = require('fs'), path = require('path');
 const { test, expect, boot, seed, noHScroll } = require('./helpers');
 test.use({ timezoneId: 'America/New_York' });
@@ -22,11 +22,11 @@ const covered = (page, sel) => page.evaluate(sel => [...document.querySelectorAl
 }).filter(x => !x.ok || !x.inside), sel);
 
 for (const scheme of ['light', 'dark']) {
-  test(`${scheme}: every route at 360/375/390/430: no sideways scroll; primary buttons reachable, also with the update banner @webkit`, async ({ page, errors }) => {
+  test(`${scheme}: every route at 320–440: no sideways scroll; primary buttons reachable, also with the update banner @webkit`, async ({ page, errors }) => {
     await page.emulateMedia({ colorScheme: scheme });
     const ids = await setup(page);
     const bad = [];
-    for (const w of [360, 375, 390, 430]) {
+    for (const w of [320, 360, 375, 390, 393, 402, 430, 440]) {
       await page.setViewportSize({ width: w, height: 740 });
       for (const banner of [false, true]) {
         await page.evaluate(b => { upd.ready = b; drawUpdateBanner(); }, banner);

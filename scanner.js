@@ -377,10 +377,14 @@ async function saveHealth(c) {
   if (save?.disabled) return;
   if (save) save.disabled = true;
   try {
-    const saved = await savePlant(p, current => ({
-      ...current, health: (current.health || []).filter(x => x.date !== entry.date).concat(entry).slice(-24)
-    }));
-    p.health = saved.health;
+    const reading = plant => (plant.health || []).find(x => x.date === entry.date);
+    const expected = JSON.stringify(reading(p));
+    const saved = await savePlant(p, current => {
+      if (JSON.stringify(reading(current)) !== expected) throw new DOMException('Color check changed', 'InvalidStateError');
+      return { ...current, health: (current.health || []).filter(x => x.date !== entry.date).concat(entry).slice(-24) };
+    });
+    const index = state.plants.indexOf(p);
+    if (index >= 0) state.plants[index] = normalizePlant(saved);
   } catch (error) {
     if (token === scan.revision) {
       if (save) save.disabled = false;
@@ -669,7 +673,7 @@ async function addFromScan(m) {
   try { if (scan.shot) photo = await processPhoto(scan.shot); } catch (e) { /* add without photo */ }
   if (token !== scan.revision) return;
   const d = state.draft && state.draft.for === 'new' ? state.draft
-    : { for: 'new', name: '', speciesKey: null, room: '', light: 'medium', waterEveryDays: 7, feedEveryDays: 30, potSize: '', acquiredDate: t, notes: '', photo: null, thumb: null, photoId: null, thumbId: null, lastWatered: t, speciesChosen: false };
+    : { for: 'new', name: '', speciesKey: null, room: '', light: 'medium', waterEveryDays: 7, feedEveryDays: 30, potSize: '', acquiredDate: t, notes: '', photo: null, thumb: null, photoId: null, thumbId: null, lastWatered: '', waterChoice: 'unknown', speciesChosen: false };
   const previous = d.fromScan;
   if (previous && d.name === (previous.suggestedName || previous.name)) d.name = '';
   if (!sp) {

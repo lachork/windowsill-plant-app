@@ -47,7 +47,7 @@ const noHScroll = page => page.evaluate(() => document.documentElement.scrollWid
 module.exports = { test, expect, zoned, boot, seed, setTime, noHScroll };
 
 // Serve a folder on a port in a child process (for migration / update tests that swap app versions on one origin).
-const { spawn, execSync } = require('child_process'); const path = require('path'); const fs = require('fs');
+const { spawn, execFileSync } = require('child_process'); const path = require('path'); const fs = require('fs');
 async function serve(port, root) {
   const p = spawn(process.execPath, [path.join(__dirname, 'server.js'), String(port), root], { stdio: ['ignore', 'pipe', 'ignore'] });
   await new Promise((res, rej) => { p.stdout.once('data', res); p.once('exit', rej); });
@@ -56,7 +56,11 @@ async function serve(port, root) {
 // Extract an old commit of the app into tests/.out/<sha> (cached).
 function oldVersion(sha) {
   const dir = path.join(__dirname, '.out', 'v-' + sha);
-  if (!fs.existsSync(path.join(dir, 'index.html'))) { fs.mkdirSync(dir, { recursive: true }); execSync(`git archive ${sha} | tar -x -C "${dir.replace(/\\/g, '/')}"`, { cwd: path.join(__dirname, '..'), shell: 'bash' }); }
+  if (!fs.existsSync(path.join(dir, 'index.html'))) {
+    fs.mkdirSync(dir, { recursive: true });
+    const archive = execFileSync('git', ['archive', sha], { cwd: path.join(__dirname, '..'), maxBuffer: 64 * 1024 * 1024 });
+    execFileSync('tar', ['-x', '-f', '-'], { cwd: dir, input: archive });
+  }
   return dir;
 }
 module.exports.serve = serve; module.exports.oldVersion = oldVersion; module.exports.ROOT = path.join(__dirname, '..');
