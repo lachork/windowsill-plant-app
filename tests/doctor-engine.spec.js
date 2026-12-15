@@ -117,3 +117,12 @@ test('the soil answer wins: every 1-2 symptom check-up, every answer, with and w
   expect(n).toBeGreaterThan(50000);
   expect(wrong.slice(0, 5)).toEqual([]);
 });
+
+test('winter reasons explain the cause they sit under', () => {
+  const generic = 'Winter pace is on, and plants drink and grow less in winter';
+  const uses = E.CAUSES.filter(c => c.ev['c:winter'] > 0).map(c => c.key), same = [];
+  const r = run(['nogrowth'], {}, { winter: generic });
+  for (const k of uses) if (r.find(x => x.key === k).why.find(w => w.id === 'c:winter').text === generic) same.push(k);
+  expect(same.sort()).toEqual(['dormancy', 'overwater', 'rootrot']);   // only the watering and rest causes
+  expect(r.find(x => x.key === 'cold').why[0].text).toBe('Winter drafts from windows and doors are common');
+});

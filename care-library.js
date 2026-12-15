@@ -797,6 +797,14 @@ function doctorQuestions(symptoms, flags = {}) {
 
 /* diagnose({ symptoms: [keys], answers: { q: value }, flags: { flag: sentence } }) -> ranked causes:
  * [{ key, score, conf: 'Likely'|'Possible'|'Less likely', why: [{ id, w, text }] }], best first, never empty. */
+// Why winter points to this cause. Causes not listed use the log's own sentence (plants drink and grow less).
+const WINTER_WHY = {
+  cold: 'Winter drafts from windows and doors are common',
+  humidity: 'Heating dries out the air in winter',
+  heat: 'Heaters and vents run a lot in winter',
+  lowlight: 'Winter days are short, so there’s less light',
+  mites: 'Spider mites like dry indoor air in winter'
+};
 function diagnose({ symptoms = [], answers = {}, flags = {}, fromLog = {} }) {
   const present = new Map(); // evidence id -> sentence
   for (const s of symptoms) if (DOC_SYMPTOM[s]) present.set('s:' + s, `You noticed ${DOC_SYMPTOM[s].label.toLowerCase()}`);
@@ -807,7 +815,7 @@ function diagnose({ symptoms = [], answers = {}, flags = {}, fromLog = {} }) {
   for (const [f, text] of Object.entries(flags)) if (DOC_FLAGS.includes(f) && text) present.set('c:' + f, text);
   const ranked = CAUSES.map((c, order) => {
     let score = 0; const why = [];
-    for (const [id, w] of Object.entries(c.ev)) if (present.has(id)) { score += w; if (w > 0) why.push({ id, w, text: present.get(id) }); }
+    for (const [id, w] of Object.entries(c.ev)) if (present.has(id)) { score += w; if (w > 0) why.push({ id, w, text: (id === 'c:winter' && WINTER_WHY[c.key]) || present.get(id) }); }
     // What she felt in the soil beats every other clue: damp or wet rules out thirst, dry rules out too much water.
     if ((c.key === 'underwater' && ['damp', 'wet'].includes(answers.soil)) || (c.key === 'overwater' && answers.soil === 'dry')) score = Math.min(score, -1);
     why.sort((a, b) => b.w - a.w || (a.id < b.id ? -1 : 1));
