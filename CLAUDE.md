@@ -152,6 +152,10 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
 - Too wet (v1.15.4, `wetHold(p)`): while the newest check-up says overwater or rootrot, isn't marked Better, and no
   watering is logged on a later day, Today, the profile and the sitter sheet say "Check soil" instead of "late", and
   Water all leaves the plant out (`checkSoilFirst`, shared with an unknown last watering).
+- The soil answer wins (v1.15.5): damp or wet rules out Too thirsty, dry rules out Too much water (both in `diagnose`).
+  Too thirsty without a "dry" answer is never Likely, says "Check the soil first", and offers "I checked the soil"
+  (`docCheckSoil`, re-scores the same check-up) instead of Water now. Wet soil with any other cause adds a line about
+  letting it dry and also counts as a `wetHold`.
 - Buttons match the result: too wet leads with Pause watering (root rot suggests 7 days); too thirsty offers Water now
   (hidden once watered) and no pause. Checklist ticks save one after another (`tickSave`), because overlapping saves
   of one plant look like an edit from another window.

@@ -99,3 +99,21 @@ test('winter alone never outranks a symptom: winter rest wins only for no new gr
     else { expect(r[0].key, key).not.toBe('dormancy'); expect(r.find(x => x.key === 'dormancy').conf, key).toBe('Less likely'); }
   }
 });
+
+test('the soil answer wins: every 1-2 symptom check-up, every answer, with and without log facts', () => {
+  const keys = E.DOC_SYMPTOMS.map(s => s.key), sets = [];
+  keys.forEach((a, i) => { sets.push([a]); for (const b of keys.slice(i + 1)) sets.push([a, b]); });
+  const wrong = []; let n = 0;
+  for (const flags of [{ winter: 'w', overdue: 'l' }, { winter: 'w', recent: 'r' }, { growing: 'g', overdue: 'l' }, { growing: 'g' }]) for (const sy of sets) {
+    const qs = E.doctorQuestions(sy, flags).map(k => E.DOC_QUESTIONS.find(q => q.key === k));
+    const walk = (i, a) => {
+      if (i < qs.length) { for (const [v] of qs[i].opts) walk(i + 1, { ...a, [qs[i].key]: v }); return; }
+      n++; const r = run(sy, a, flags), top = r[0], shown = r.slice(0, 4).filter(x => x.score > 0).map(x => x.key);
+      if (top.score <= 0 || (['damp', 'wet'].includes(a.soil) && shown.includes('underwater')) || (a.soil === 'dry' && shown.includes('overwater')) ||
+        (top.key === 'underwater' && a.soil !== 'dry' && top.conf === 'Likely')) wrong.push([sy, a, top.key]);
+    };
+    walk(0, {});
+  }
+  expect(n).toBeGreaterThan(50000);
+  expect(wrong.slice(0, 5)).toEqual([]);
+});

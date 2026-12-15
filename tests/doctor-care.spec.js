@@ -26,7 +26,7 @@ test('too wet at its check-up: Today asks for a soil check and Water all leaves 
 test('the hold ends with Better, a later watering or a newer check-up', async ({ page, errors }) => {
   await boot(page, { time: DAY + 'T09:00' });
   await seed(page, [late('Better', { checkups: [check('overwater', { outcome: 'better' })] }),
-    late('Newer', { checkups: [check('overwater'), check('lowlight', { id: 'c2' })] }),
+    late('Newer', { checkups: [check('overwater'), check('lowlight', { id: 'c2', answers: { soil: 'dry' } })] }),
     late('Watered', { checkups: [check('overwater', { date: '2026-12-01' })] }),
     late('Held', { checkups: [check('overwater')] })]);
   expect(await page.evaluate(() => state.plants.filter(wetHold).map(p => p.name))).toEqual(['Held']);
@@ -94,4 +94,60 @@ test('a check-up saved by an older version reopens with the cause it was saved w
   await expect(page.locator('#res-title')).toHaveText('Winter rest');
   await expect(page.locator('.res-top .pill-conf')).toHaveText('Possible');
   await expect(page.locator('.more-title').first()).toHaveText('Too much water');
+});
+
+const pickSoil = async (page, label) => {
+  await actions(page).filter({ hasText: 'I checked the soil' }).click();
+  await page.locator('dialog[open] label', { hasText: label }).click();
+  await page.locator('dialog[open] .btn.primary').click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+};
+
+test('thirsty without a soil answer: check first, then the answer decides @webkit', async ({ page, errors }) => {
+  const id = await openResult(page, 'underwater', { symptoms: ['droop'], answers: { soil: 'unsure' }, flags: { overdue: 'Monty is 4 days past its watering day' } });
+  await expect(page.locator('.res-first')).toHaveText('Check the soil first.');
+  await expect(page.locator('.res-top')).not.toContainText('dried out completely');
+  await expect(page.locator('.res-top .pill-conf')).toHaveText('Possible');
+  await expect(actions(page).filter({ hasText: 'Water now' })).toHaveCount(0);
+  await actions(page).filter({ hasText: 'I checked the soil' }).click();
+  await page.locator('dialog[open] .btn.primary').click();                      // nothing chosen yet
+  await expect(page.locator('dialog[open]')).toContainText('Choose how it feels.');
+  await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+  await pickSoil(page, 'Dry and dusty');
+  await expect(page.locator('#res-title')).toHaveText('Too thirsty');
+  await expect(page.locator('.res-first')).toHaveCount(0);
+  await expect(actions(page).first()).toHaveText('Water now');
+  const saved = await page.evaluate(async id => (await DB.allPlants()).find(p => p.id === id).checkups.map(c => [c.topCause, c.answers.soil]), id);
+  expect(saved).toEqual([['underwater', 'dry']]);                               // same check-up, updated
+});
+
+test('thirsty, then she finds damp soil: another cause, and no Water now', async ({ page, errors }) => {
+  await openResult(page, 'underwater', { symptoms: ['yellow'], answers: {}, flags: { overdue: 'Monty is 4 days past its watering day' } });
+  await pickSoil(page, 'Slightly damp');
+  await expect(page.locator('#res-title')).not.toHaveText('Too thirsty');
+  await expect(actions(page).filter({ hasText: /Water now|I checked the soil/ })).toHaveCount(0);
+});
+
+test('a failed save keeps the old result and answer', async ({ page }) => {
+  await openResult(page, 'underwater', { symptoms: ['droop'], answers: { soil: 'unsure' }, flags: { overdue: 'late' } });
+  await page.evaluate(() => { DB.putPlant = () => Promise.reject(new DOMException('full', 'QuotaExceededError')); });
+  await pickSoil(page, 'Wet or soggy');
+  await expect(page.locator('#toast')).toContainText('Couldn’t save');
+  await expect(page.locator('#res-title')).toHaveText('Too thirsty');
+  expect(await page.evaluate(() => state.doctor.answers.soil)).toBe('unsure');
+});
+
+test('wet soil with another cause: says so, and Today and the calendar ask for a soil check', async ({ page, errors }) => {
+  const id = await openResult(page, 'humidity', { symptoms: ['curl', 'tips'], answers: { soil: 'wet', feel: 'crispy' }, flags: { winter: 'Winter pace is on' } });
+  await expect(page.locator('#res-title')).toHaveText('Dry air');
+  await expect(page.locator('.res-soil')).toContainText('The soil is wet too');
+  expect(await page.evaluate(id => reminderFor(byId(id), todayKey()).title, id)).toBe('Check soil for Monty');
+  await today(page);
+  await expect(card(page, 'Monty')).toContainText('Check soil first');
+});
+
+test('sitter sheet: notes and the pet warning are separate sentences', async ({ page, errors }) => {
+  await boot(page, { time: DAY + 'T09:00' });
+  await seed(page, [late('Ann', { notes: 'Turn weekly' }), late('Bob', { notes: 'Mist it!' }), late('Cy')]);
+  expect(await page.evaluate(() => sitterRows().map(r => r.notes))).toEqual(['Turn weekly. Toxic to pets: keep out of reach.', 'Mist it! Toxic to pets: keep out of reach.', 'Toxic to pets: keep out of reach.']);
 });

@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.15.4';
+const APP_VERSION = '1.15.5';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -402,12 +402,12 @@ function intervalOn(p, key) { const n = baseInterval(p); return isWinterOn(key) 
 function interval(p) { return intervalOn(p, todayKey()); }
 function lastOf(p, type) { let best = null; for (const e of p.log) if (e.type === type && (!best || e.date > best)) best = e.date; return best; }
 const needsSoilCheck = p => p.waterUnknown && !lastOf(p, 'water');
-/* The latest check-up said the soil is too wet: until she says it's better or waters on a later day, the app
+/* The latest check-up found wet soil, or a cause that comes from it: until she says it's better or waters on a later day, the app
  * asks for a soil check instead of calling the plant late, and "Water all" leaves it out. */
 const WET_CAUSES = ['overwater', 'rootrot'];
 function wetHold(p) {
   const c = p.checkups.at(-1);
-  return !!c && WET_CAUSES.includes(c.topCause) && c.outcome !== 'better' && !((lastOf(p, 'water') || '') > c.date);
+  return !!c && (WET_CAUSES.includes(c.topCause) || c.answers.soil === 'wet') && c.outcome !== 'better' && !((lastOf(p, 'water') || '') > c.date);
 }
 const checkSoilFirst = p => needsSoilCheck(p) || wetHold(p);
 function nextWater(p) {
@@ -2103,7 +2103,7 @@ function waterAmount(p) { const sp = CARE_BY_KEY[p.speciesKey]; return sp && sp.
 function sitterRows() {
   return [...state.plants].sort((a, b) => dueDate(a).localeCompare(dueDate(b)) || a.name.localeCompare(b.name)).map(p => {
     const sp = CARE_BY_KEY[p.speciesKey], d = daysUntil(p), next = dueDate(p);
-    const notes = [p.notes.trim()];
+    const notes = [p.notes.trim().replace(/([^.!?…])$/, '$1.')];
     if (sp && (sp.cats !== 'safe' || sp.dogs !== 'safe')) notes.push(sp.cats === 'unknown' ? 'Keep away from pets (safety unknown).' : 'Toxic to pets: keep out of reach.');
     return { p, next: needsSoilCheck(p) || (d <= 0 && wetHold(p)) ? 'Check soil ' + (d <= 0 ? 'today' : fmtLong(next)) : d <= 0 ? 'Today' : fmtLong(next), every: `then about every ${plural(interval(p), 'day')}`, amount: waterAmount(p), notes: notes.filter(Boolean).join(' ') };
   });
@@ -2863,7 +2863,7 @@ async function saveCheckup(st) {
     let c = previous && { ...previous };
     const fresh = !c;
     if (!c) c = { id: uid(), date: t, checklistDone: [], followUp: null, outcome: null };
-    Object.assign(c, { symptoms: [...st.symptoms], answers: { ...st.answers }, fromLog: { ...st.fromLog }, flags: { ...st.flags }, topCause: ranked[0].key, ranked: ranked.slice(0, 3).map(x => x.key) });
+    Object.assign(c, { symptoms: [...st.symptoms], answers: { ...st.answers }, fromLog: { ...st.fromLog }, flags: { ...st.flags }, topCause: ranked[0].key, ranked: ranked.slice(0, 3).filter((x, i) => !i || x.score > 0).map(x => x.key) });
     const prev = p.checkups;
     const checkups = fresh ? [...prev, c].slice(-MAX_CHECKUPS) : prev.map(item => item === previous ? c : item);
     try {
@@ -2896,13 +2896,17 @@ function docResult() {
   const { wrap, body } = docShell(4, p ? `${p.name}’s check-up` : 'Your check-up', rec && st.viewing ? `From ${fmtLong(rec.date)}` : null);
   if (st.highlight) body.append(h('p', { class: 'context pad-in', text: `Sorry ${p ? p.name : 'it'} isn’t better yet. Here’s the next most likely cause to look at.` }));
   const urg = cause.urgency;
+  const checkFirst = cause.key === 'underwater' && st.answers.soil !== 'dry'; // thirsty is a guess until the soil was checked
+  const alsoWet = st.answers.soil === 'wet' && !WET_CAUSES.includes(cause.key);
   body.append(h('section', { class: 'res-top urg-' + urg, 'aria-labelledby': 'res-title' },
     h('p', { class: 'res-kicker', text: st.highlight ? 'Next most likely' : 'Suggested cause' }),
     h('h2', { id: 'res-title', text: cause.title }),
     h('div', { class: 'res-pills' }, h('span', { class: 'pill pill-conf', text: top.conf }), h('span', { class: 'pill pill-urg', text: URGENCY_LABEL[urg] })),
     cause.pests ? h('p', { class: 'res-first', text: 'Move it away from other plants first.' }) : null,
-    h('p', { text: cause.summary }),
-    top.why.length ? h('p', { class: 'res-because', text: becauseText(top.why[0]) }) : null));
+    checkFirst ? h('p', { class: 'res-first', text: 'Check the soil first.' }) : null,
+    h('p', { text: checkFirst ? 'It may be short of water. Push a finger 1–2 inches into the soil, and water only if it’s dry there.' : cause.summary }),
+    top.why.length ? h('p', { class: 'res-because', text: becauseText(top.why[0]) }) : null,
+    alsoWet ? h('p', { class: 'res-soil', text: 'The soil is wet too. Let the top 2 inches dry before you water again.' }) : null));
   const steps = h('ul', { class: 'checklist' }, cause.steps.map((s, i) => {
     const key = `${cause.key}:${i}`;
     return h('li', null, h('label', { class: 'check' },
@@ -2928,7 +2932,7 @@ function docResult() {
     const pause = cls => act('water', 'Pause watering', () => docPause(p, status, cause.key === 'rootrot' ? 7 : 5), cls);
     body.append(h('section', { class: 'section', 'aria-labelledby': 'h-act' }, h('h2', { id: 'h-act', text: 'Keep track' }),
       h('div', { class: 'btn-col' },
-        wet ? pause('primary') : thirsty ? act('water', 'Water now', () => logAction(p, 'water'), 'water') : null,
+        wet ? pause('primary') : thirsty ? (checkFirst ? act('water', 'I checked the soil', () => docCheckSoil(p), 'primary') : act('water', 'Water now', () => logAction(p, 'water'), 'water')) : null,
         act('note', 'Log what I did', () => docLogNote(p, cause, status)),
         wet || dry ? null : pause(),
         act('edit', 'Change watering schedule', () => { state.focusField = 'f-water'; go(`#/edit/${encodeURIComponent(p.id)}`); }),
@@ -2936,7 +2940,7 @@ function docResult() {
       status));
   }
   if (rec) body.append(doctorRecovery(p, rec, st));
-  const others = order.slice(1, 4).filter(x => x.score > 0 || order[0].score <= 0);
+  const others = order.slice(1, 4).filter(x => x.score > 0);
   if (others.length) body.append(h('section', { class: 'section', 'aria-labelledby': 'h-other' }, h('h2', { id: 'h-other', text: 'Other possibilities' }),
     others.map(o => { const c = CAUSE_BY_KEY[o.key]; return h('details', { class: 'more-cause' },
       h('summary', null, h('span', { class: 'more-title', text: c.title }), h('span', { class: 'pill pill-conf', text: o.conf })),
@@ -2973,6 +2977,22 @@ function announce2(text) { // polite screen-reader line for a new result (the to
 }
 const docDays = (name, opts, def) => h('div', { class: 'seg', role: 'radiogroup', 'aria-label': name },
   opts.map(n => h('label', { class: 'seg-opt' }, h('input', { type: 'radio', name: 'docdays', value: n, checked: n === def }), h('span', { text: `${n} days` }))));
+// "Too thirsty" without a soil answer: ask for it here, then score the same check-up again.
+async function docCheckSoil(p) {
+  const st = state.doctor, q = DOC_Q.soil, before = st.answers.soil;
+  const group = h('div', { class: 'seg soil-seg', role: 'radiogroup', 'aria-label': q.short }, q.opts.filter(([v]) => v !== 'unsure').map(([v, label]) =>
+    h('label', { class: 'seg-opt' }, h('input', { type: 'radio', name: 'docsoil', value: v }), h('span', { text: label }))));
+  const v = await ask({ title: 'How does the soil feel?', body: 'Push a finger in 1–2 inches, about to your second knuckle.', content: [group],
+    collect: () => group.querySelector('input:checked')?.value || { error: 'Choose how it feels.' }, confirmLabel: 'Update result' });
+  if (!v || state.doctor !== st) return;
+  const shown = st.result;
+  st.answers.soil = v; delete st.fromLog.soil;
+  if (!st.qs.includes('soil')) st.qs = [...st.qs, 'soil'];
+  await finishCheckup();
+  if (state.doctor !== st) return;
+  if (st.result === shown) { if (before === undefined) delete st.answers.soil; else st.answers.soil = before; return; } // not saved
+  render();
+}
 async function docLogNote(p, cause, status) {
   const ticked = cause.steps.filter((s, i) => state.doctor.done.includes(`${cause.key}:${i}`));
   const text = await ask({ title: 'Log what you did', body: `This adds a note to ${p.name}’s log.`, confirmLabel: 'Add to log',
@@ -3167,8 +3187,8 @@ function viewSettings() {
   const consent = state.meta.plantnetConsent === true;
   const privacy = panel('privacy', 'scan', 'Plant ID', !plantnetReady() ? 'Unavailable' : consent ? 'Photo sharing allowed' : 'Ask before sharing',
     help(!plantnetReady() ? 'Plant ID is unavailable. You can still check leaf colors offline.' :
-      consent ? 'When you identify a plant, Windowsill sends that photo to Pl@ntNet. Leaf color checks stay on this device.' :
-      'The scanner asks before sending a photo to Pl@ntNet for identification. Leaf color checks stay on this device.'),
+      consent ? 'When you identify a plant, Windowsill sends the photos you picked (up to five) to Pl@ntNet. Leaf color checks stay on this device.' :
+      'The scanner asks before sending your photos to Pl@ntNet for identification. Leaf color checks stay on this device.'),
     plantnetReady() && consent ? h('button', { type: 'button', class: 'btn secondary', onclick: async () => { state.meta.plantnetConsent = null; await DB.setMeta('plantnetConsent', null); render(false); toast('Plant ID turned off'); } }, 'Turn off plant ID') : null);
   wrap.append(group('Data & privacy', backup, privacy, examples));
   const about = panel('about', 'heart', 'About Windowsill', 'Version ' + APP_VERSION,
@@ -3194,7 +3214,7 @@ function icsFold(line) {
 function reminderFor(p, today) {
   const due = dueDate(p);
   const start = due < today ? today : due;
-  const title = (needsSoilCheck(p) ? 'Check soil for ' : 'Water ') + p.name;
+  const title = (checkSoilFirst(p) ? 'Check soil for ' : 'Water ') + p.name;
   return { start, title, iv: intervalOn(p, start) };
 }
 function icsSignature() {

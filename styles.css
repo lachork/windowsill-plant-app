@@ -306,6 +306,9 @@ input.sr-only:focus-visible + label.btn { outline: 3px solid var(--blue); outlin
 .seg-opt span { display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 10px; font-weight: 700; color: var(--muted); }
 .seg-opt input:checked + span { background: var(--card); color: var(--green-ink); box-shadow: var(--shadow); }
 .seg-opt input:focus-visible + span { outline: 3px solid var(--blue); }
+.soil-seg { flex-direction: column; background: none; padding: 0; gap: 8px; }
+.soil-seg span { border: 2px solid var(--line); color: var(--text); }
+.soil-seg input:checked + span { border-color: var(--green-ink); background: var(--surface); box-shadow: none; }
 .small-h { font-size: 1rem; margin: 12px 0 4px; }
 
 /* ---------- Doctor ---------- */
@@ -814,7 +817,7 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .res-top p { margin: 8px 0 0; }
 .res-kicker { margin: 0 !important; font-size: .875rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
 .res-first { font-weight: 700; }
-.res-because { font-weight: 600; }
+.res-because, .res-soil { font-weight: 600; }
 .res-pills { display: flex; gap: 6px; flex-wrap: wrap; }
 .pill { display: inline-flex; align-items: center; min-height: 28px; padding: 2px 10px; border-radius: 999px; font-size: .875rem; font-weight: 700; background: var(--card); color: var(--text); border: 1px solid var(--line); }
 .urg-today { background: #fbe6dc; border-color: #e7a88a; color: #5c2410; }
