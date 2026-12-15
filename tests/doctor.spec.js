@@ -67,8 +67,8 @@ for (const scheme of ['light', 'dark']) {
     await expect(page.locator('.res-top .pill-urg')).toHaveText('This week');
     await page.locator('.doc-why summary').click();
     await expect(page.locator('.doc-saved')).toContainText('Monty');
-    await expect(page.locator('.why li').first()).toContainText('wet or soggy');
-    await expect(page.locator('.why li')).toHaveText([/soil is wet or soggy/, /yellow leaves/, /watered 2 days ago|soft or limp/]);
+    await expect(page.locator('.res-because')).toHaveText('Because the soil is wet or soggy.');
+    await expect(page.locator('.why li')).toHaveText([/yellow leaves/, /watered 2 days ago|soft or limp/]);
     await expect(page.locator('.more-cause')).not.toHaveCount(0);
     const more = page.locator('.more-cause').first();
     await tapInPlace(page, more.locator('summary'));
@@ -148,7 +148,7 @@ test('"Something wrong?" on a plant skips step 1; back returns to the plant; spe
   await stepReady(page, '#/doctor/result');
   await expect(page.locator('.res-top h2')).toHaveText(/Tap water sensitivity|Dry air/);
   await expect(page.locator('.species-tip')).toContainText('Calathea');
-  await expect(page.locator('.why')).toContainText('Calathea');
+  await expect(page.locator('.res-because')).toContainText('Calathea');
   for (let i = 0; i < 3; i++) await page.goBack(); // result -> questions -> symptoms -> the plant
   await expect.poll(() => hash(page)).toBe('#/plant/' + id);
 });

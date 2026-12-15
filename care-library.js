@@ -758,7 +758,7 @@ const CAUSES = [
     summary: 'With short days, most houseplants slow down and rest. That’s normal.',
     tell: 'It’s fall or winter and the plant looks fine otherwise.',
     steps: ['Water less: let more of the soil dry between waterings.', 'Skip feeding until spring.', 'Keep it in its brightest spot.'],
-    ev: { 's:nogrowth': 4, 's:yellow': 1, 's:drop': 1, 'c:winter': 4, 'c:growing': -3 } }
+    ev: { 's:nogrowth': 4, 's:yellow': 1, 's:drop': 1, 'c:winter': 1, 'c:growing': -3 } }
 ];
 const CAUSE_BY_KEY = Object.fromEntries(CAUSES.map(c => [c.key, c]));
 const URGENCY_LABEL = { today: 'Act today', week: 'This week', watch: 'Just keep an eye on it' };

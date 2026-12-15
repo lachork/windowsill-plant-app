@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.15.3';
+const APP_VERSION = '1.15.4';
 const MAX_GROWTH_PHOTOS = 30;
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
@@ -402,6 +402,14 @@ function intervalOn(p, key) { const n = baseInterval(p); return isWinterOn(key) 
 function interval(p) { return intervalOn(p, todayKey()); }
 function lastOf(p, type) { let best = null; for (const e of p.log) if (e.type === type && (!best || e.date > best)) best = e.date; return best; }
 const needsSoilCheck = p => p.waterUnknown && !lastOf(p, 'water');
+/* The latest check-up said the soil is too wet: until she says it's better or waters on a later day, the app
+ * asks for a soil check instead of calling the plant late, and "Water all" leaves it out. */
+const WET_CAUSES = ['overwater', 'rootrot'];
+function wetHold(p) {
+  const c = p.checkups.at(-1);
+  return !!c && WET_CAUSES.includes(c.topCause) && c.outcome !== 'better' && !((lastOf(p, 'water') || '') > c.date);
+}
+const checkSoilFirst = p => needsSoilCheck(p) || wetHold(p);
 function nextWater(p) {
   if (needsSoilCheck(p)) return todayKey();
   const base = lastOf(p, 'water') || p.acquiredDate || todayKey();
@@ -449,7 +457,7 @@ function scheduleSuggestion(p) {
 }
 function dueText(d, p) {
   if (p && isSnoozed(p)) return `Checking again ${fmt(p.snoozeUntil, { weekday: 'short' })}`;
-  if (p && needsSoilCheck(p)) return 'Check soil';
+  if (p && (needsSoilCheck(p) || (d <= 0 && wetHold(p)))) return 'Check soil';
   if (d < -1) return `${-d} days late`;
   if (d === -1) return '1 day late';
   if (d === 0) return 'Water today';
@@ -1237,7 +1245,7 @@ function careTask({ p, c, type, d }, draw) {
     h('a', { class: 'row-link', href: '#/plant/' + encodeURIComponent(p.id) }, thumbEl(p, 'thumb', draw),
       h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }),
         h('span', { class: 'row-sub' }, p.room ? h('span', { class: 'row-room', text: p.room }) : null,
-          h('span', { class: d < 0 ? 'late-text' : 'due-text', text: water && needsSoilCheck(p) ? 'Check soil first' : d < 0 ? dueText(d) : 'Due today' })))),
+          h('span', { class: d < 0 && !(water && checkSoilFirst(p)) ? 'late-text' : 'due-text', text: water && checkSoilFirst(p) ? 'Check soil first' : d < 0 ? dueText(d) : 'Due today' })))),
     h('button', { class: 'btn ' + type, type: 'button', 'aria-label': label + ' ' + p.name, onclick: complete }, icon(type), label),
     h('div', { class: 'row-extra' }, delay));
   return swipeTask(row, label, complete, later);
@@ -1292,7 +1300,7 @@ function viewToday(previous) {
   const items = state.plants.map(p => ({ p, d: daysUntil(p) }));
   const { done, pending, tasks } = dailyCare(items, t);
   const shelfOrder = tasks.filter(x => x.type === 'water');
-  const due = shelfOrder.filter(x => x.d <= 0 && !needsSoilCheck(x.p));
+  const due = shelfOrder.filter(x => x.d <= 0 && !checkSoilFirst(x.p));
   const hour = new Date().getHours();
   const sky = hour < 5 || hour >= 20 ? 'night' : hour >= 17 ? 'dusk' : 'daylight';
   const band = h('section', { class: 'sill ' + sky, 'aria-label': 'Your windowsill' },
@@ -1305,7 +1313,7 @@ function viewToday(previous) {
     h('div', { class: 'shelf' }, h('div', { class: 'shelf-track' },
       shelfOrder.map(({ p, d }, i) => row(p, 'shelf', () => h('a', { class: 'shelf-pot' + (d < 0 ? ' late' : ''), href: `#/plant/${encodeURIComponent(p.id)}`,
         'aria-label': `${p.name}. ${dueText(d, p)}. ${needsSoilCheck(p) ? 'Last watering unknown.' : 'Soil moisture estimated ' + Math.round(moisture(p) * 100) + ' percent.'}` },
-        (i < 6 ? potEl : draw)(p, { badge: d <= 0 && !needsSoilCheck(p) }), h('span', { class: 'shelf-name', text: p.sample ? p.name.replace(/^Example:\s*/, '') : p.name })))))),
+        (i < 6 ? potEl : draw)(p, { badge: d <= 0 && !checkSoilFirst(p) }), h('span', { class: 'shelf-name', text: p.sample ? p.name.replace(/^Example:\s*/, '') : p.name })))))),
     h('div', { class: 'ledge', 'aria-hidden': 'true' }), birthdayLeaves());
   wrap.append(band);
   const note = noteCard(); if (note) wrap.append(h('div', { class: 'pad' }, note));
@@ -1743,6 +1751,7 @@ function profileStats(p) {
     h('span', null, icon(glyph), label), h('strong', { text: value }), h('small', { text: sub }), extra);
   return h('div', { class: 'profile-stats pad' },
     needsSoilCheck(p) ? tile('water', 'Check soil', isSnoozed(p) ? when(d) : 'Today', 'Last watering unknown') :
+    d <= 0 && wetHold(p) ? tile('water', 'Check soil', 'Today', 'Too wet at its check-up') :
     tile('water', isSnoozed(p) ? 'Recheck' : 'Water', when(d), isSnoozed(p) ? 'Still damp' : 'Every ' + plural(intervalOn(p, start), 'day'),
       h('progress', { max: length, value: Math.max(0, Math.min(length, length - d)), 'aria-label': 'Watering cycle elapsed' })),
     tile('feed', 'Feed', feed == null ? 'Off' : growingSeason() ? when(feed) : 'Paused',
@@ -2096,7 +2105,7 @@ function sitterRows() {
     const sp = CARE_BY_KEY[p.speciesKey], d = daysUntil(p), next = dueDate(p);
     const notes = [p.notes.trim()];
     if (sp && (sp.cats !== 'safe' || sp.dogs !== 'safe')) notes.push(sp.cats === 'unknown' ? 'Keep away from pets (safety unknown).' : 'Toxic to pets: keep out of reach.');
-    return { p, next: needsSoilCheck(p) ? 'Check soil ' + (d <= 0 ? 'today' : fmtLong(next)) : d <= 0 ? 'Today' : fmtLong(next), every: `then about every ${plural(interval(p), 'day')}`, amount: waterAmount(p), notes: notes.filter(Boolean).join(' ') };
+    return { p, next: needsSoilCheck(p) || (d <= 0 && wetHold(p)) ? 'Check soil ' + (d <= 0 ? 'today' : fmtLong(next)) : d <= 0 ? 'Today' : fmtLong(next), every: `then about every ${plural(interval(p), 'day')}`, amount: waterAmount(p), notes: notes.filter(Boolean).join(' ') };
   });
 }
 function viewSitter() {
@@ -2576,11 +2585,19 @@ function startCheckup(p, preset = []) {
   const st = state.doctor = docFresh(p ? p.id : null);
   st.none = !p; st.symptoms = preset.filter(k => own(DOC_SYMPTOM, k)).slice(0, DOC_MAX_SYMPTOMS); st.flags = doctorFlags(p);
 }
+// Scoring can change between versions. A saved check-up keeps the causes it was saved with, in that order.
+function savedOrder(ranked, c) {
+  if (ranked[0].key === c.topCause) return ranked;
+  const keys = [...new Set([c.topCause, ...c.ranked])];
+  const rest = ranked.filter(r => !keys.includes(r.key));
+  return [...keys.map(k => ranked.find(r => r.key === k)).filter(Boolean), ...rest]
+    .map((r, i) => i === 0 || r.conf === 'Likely' ? { ...r, conf: 'Possible' } : r);
+}
 function openCheckup(p, c, next = false) { // a saved check-up (plant detail), or the follow-up's "Same / Worse"
   const st = state.doctor = docFresh(p.id);
   Object.assign(st, { symptoms: [...c.symptoms], answers: { ...c.answers }, fromLog: { ...c.fromLog }, flags: { ...c.flags }, checkupId: c.id, done: [...c.checklistDone], viewing: true });
   st.qs = doctorQuestions(st.symptoms, st.flags).filter(q => q in st.answers);
-  st.result = { ranked: diagnose(st) };
+  st.result = { ranked: savedOrder(diagnose(st), c) };
   if (next) st.highlight = c.ranked.find(k => k !== c.topCause) || null;
   go('#/doctor/result');
 }
@@ -2875,6 +2892,7 @@ function docResult() {
   let order = st.result.ranked;
   if (st.highlight) order = [order.find(x => x.key === st.highlight), ...order.filter(x => x.key !== st.highlight)].filter(Boolean);
   const top = order[0], cause = CAUSE_BY_KEY[top.key];
+  let savedTicks = rec ? [...rec.checklistDone] : [];
   const { wrap, body } = docShell(4, p ? `${p.name}’s check-up` : 'Your check-up', rec && st.viewing ? `From ${fmtLong(rec.date)}` : null);
   if (st.highlight) body.append(h('p', { class: 'context pad-in', text: `Sorry ${p ? p.name : 'it'} isn’t better yet. Here’s the next most likely cause to look at.` }));
   const urg = cause.urgency;
@@ -2883,7 +2901,8 @@ function docResult() {
     h('h2', { id: 'res-title', text: cause.title }),
     h('div', { class: 'res-pills' }, h('span', { class: 'pill pill-conf', text: top.conf }), h('span', { class: 'pill pill-urg', text: URGENCY_LABEL[urg] })),
     cause.pests ? h('p', { class: 'res-first', text: 'Move it away from other plants first.' }) : null,
-    h('p', { text: cause.summary })));
+    h('p', { text: cause.summary }),
+    top.why.length ? h('p', { class: 'res-because', text: becauseText(top.why[0]) }) : null));
   const steps = h('ul', { class: 'checklist' }, cause.steps.map((s, i) => {
     const key = `${cause.key}:${i}`;
     return h('li', null, h('label', { class: 'check' },
@@ -2896,17 +2915,22 @@ function docResult() {
   if (tip) todo.append(h('p', { class: 'hint species-tip', text: tip.text(speciesShort(sp)) }));
   body.append(todo);
   if (rec) body.append(h('p', { class: 'pad doc-saved', text: 'Saved to ' + p.name + '’s history' }));
-  if (top.why.length) body.append(h('details', { class: 'section doc-why' },
-    h('summary', { text: 'Why we think this' }),
-    h('ul', { class: 'why' }, top.why.map(w => h('li', { text: w.text + '.' })))));
+  if (top.why.length > 1) body.append(h('details', { class: 'section doc-why' },
+    h('summary', { text: 'More reasons' }),
+    h('ul', { class: 'why' }, top.why.slice(1).map(w => h('li', { text: w.text + '.' })))));
 
   const status = h('p', { class: 'doc-status', role: 'status', 'aria-live': 'polite' });
   if (p) {
-    const act = (ic, label, fn) => h('button', { type: 'button', class: 'btn secondary wide', onclick: fn }, icon(ic), label);
+    const act = (ic, label, fn, cls = 'secondary') => h('button', { type: 'button', class: `btn ${cls} wide`, onclick: fn }, icon(ic), label);
+    const wet = WET_CAUSES.includes(cause.key), dry = cause.key === 'underwater';
+    // An old thirsty result must not suggest watering a plant that has had water since.
+    const thirsty = dry && lastOf(p, 'water') !== todayKey() && (!rec || rec.date === todayKey() || daysUntil(p) <= 0);
+    const pause = cls => act('water', 'Pause watering', () => docPause(p, status, cause.key === 'rootrot' ? 7 : 5), cls);
     body.append(h('section', { class: 'section', 'aria-labelledby': 'h-act' }, h('h2', { id: 'h-act', text: 'Keep track' }),
       h('div', { class: 'btn-col' },
+        wet ? pause('primary') : thirsty ? act('water', 'Water now', () => logAction(p, 'water'), 'water') : null,
         act('note', 'Log what I did', () => docLogNote(p, cause, status)),
-        act('water', 'Pause watering', () => docPause(p, status)),
+        wet || dry ? null : pause(),
         act('edit', 'Change watering schedule', () => { state.focusField = 'f-water'; go(`#/edit/${encodeURIComponent(p.id)}`); }),
         act('today', 'Remind me to re-check', () => docRemind(p, status))),
       status));
@@ -2927,14 +2951,21 @@ function docResult() {
   function tick(key, on) {
     st.done = on ? [...new Set([...st.done, key])] : st.done.filter(k => k !== key);
     const c = docRecord(); if (!c) return;
-    const prev = c.checklistDone; c.checklistDone = [...st.done];
-    savePlant(p).catch(e => {
-      c.checklistDone = prev; st.done = [...prev];
+    c.checklistDone = [...st.done];
+    // Wait for the tick before: two overlapping saves of one plant look like an edit from another window.
+    tickSave = tickSave.then(async () => {
+      const ticks = [...c.checklistDone];
+      await savePlant(p); savedTicks = ticks;
+    }).catch(e => {
+      c.checklistDone = [...savedTicks]; st.done = [...savedTicks];
       if (state.doctor === st && route().id === 'result') render(false);
       saveFailed(e);
     });
   }
 }
+let tickSave = Promise.resolve();
+// "Because the soil is wet or soggy." Log facts start with the plant's name, so those keep their capital.
+const becauseText = w => `Because ${/^([sa]:|c:(winter|growing)$)/.test(w.id) ? w.text[0].toLowerCase() + w.text.slice(1) : w.text}.`;
 function announce2(text) { // polite screen-reader line for a new result (the toast region is for toasts)
   let el = document.getElementById('doc-live');
   if (!el) { el = h('div', { id: 'doc-live', class: 'sr-only', role: 'status', 'aria-live': 'polite' }); document.body.append(el); }
@@ -2957,8 +2988,8 @@ async function docLogNote(p, cause, status) {
     status.textContent = ''; toast('Undone');
   } });
 }
-async function docPause(p, status) {
-  const group = docDays('Pause watering for', [3, 5, 7], 5);
+async function docPause(p, status, days = 5) {
+  const group = docDays('Pause watering for', [3, 5, 7], days);
   const n = await ask({ title: 'Pause watering?', body: `${p.name} won’t show as due until then. Check the soil before you water again.`, content: [group],
     collect: () => Number(group.querySelector('input:checked').value), confirmLabel: 'Pause watering' });
   if (!n) return;

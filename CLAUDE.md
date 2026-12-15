@@ -141,12 +141,20 @@ import. Backup JSON = `{ app: "windowsill", version, exportedAt, settings, plant
 - Engine (`diagnose()` in care-library.js, pure, unit-tested in Node): evidence ids `s:<symptom>`, `a:<q>=<value>`,
   `c:<flag>`; each of the 22 CAUSES has weights (negative = contradicting). Score = sum; rank (ties by CAUSES order);
   top = Likely if score ≥ 6 and 3+ ahead, else Possible; others Possible if ≥ max(3, 60% of top), else Less likely.
-  "Why we think this" = the top 3 positive evidence sentences. Flags come from `doctorFlags(p)`: overdue, recent, winter /
+  The result shows the strongest reason under the cause ("Because the soil is wet or soggy."); the other two sit in "More
+  reasons". Winter adds only 1 to Winter rest (v1.15.4; 4 made it the most common winter answer), so a symptom decides.
+  Reopened check-ups keep their saved cause and order (`savedOrder`), even if the scoring has changed since. Flags come from `doctorFlags(p)`: overdue, recent, winter /
   growing, repotted (≤45 days), longPot (≥18 months), newPlant (≤30 days), fedRecently (≤14 d), notFed (90+ days in
   season), scanYellow/scanBrown (color check ≤30 days, ≥15%), and species traits (`sp.traits`: tapWater, humidity,
   moveSensitive, rotProne from TRAIT_GROUPS/TRAIT_KEYS). Urgency: today (terracotta: root rot, spreading pests, thirst;
   pests start with "Move it away from other plants first"), week, watch. `treat` causes add a pets line;
   `TRAIT_TIPS` add a species note when the trait matches the top cause.
+- Too wet (v1.15.4, `wetHold(p)`): while the newest check-up says overwater or rootrot, isn't marked Better, and no
+  watering is logged on a later day, Today, the profile and the sitter sheet say "Check soil" instead of "late", and
+  Water all leaves the plant out (`checkSoilFirst`, shared with an unknown last watering).
+- Buttons match the result: too wet leads with Pause watering (root rot suggests 7 days); too thirsty offers Water now
+  (hidden once watered) and no pause. Checklist ticks save one after another (`tickSave`), because overlapping saves
+  of one plant look like an edit from another window.
 - Result actions (plant only): Log what I did (note, prefilled with the ticked steps), Pause watering (snooze 3/5/7),
   Change watering schedule (`state.focusField = 'f-water'` then #/edit), Remind me to re-check (follow-up 3/7/14,
   default 7). Check-ups save on reaching the result (one record per session; going back and changing answers updates

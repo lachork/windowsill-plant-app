@@ -814,6 +814,7 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .res-top p { margin: 8px 0 0; }
 .res-kicker { margin: 0 !important; font-size: .875rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
 .res-first { font-weight: 700; }
+.res-because { font-weight: 600; }
 .res-pills { display: flex; gap: 6px; flex-wrap: wrap; }
 .pill { display: inline-flex; align-items: center; min-height: 28px; padding: 2px 10px; border-radius: 999px; font-size: .875rem; font-weight: 700; background: var(--card); color: var(--text); border: 1px solid var(--line); }
 .urg-today { background: #fbe6dc; border-color: #e7a88a; color: #5c2410; }

@@ -90,3 +90,12 @@ test('doctor questions use plant traits without changing a generic check-up', ()
   const rank = v => run(['tips'], { waterSource: v }, flags).find(r => r.key === 'tapwater').score;
   expect(rank('tap')).toBeGreaterThan(rank('soft'));
 });
+
+test('winter alone never outranks a symptom: winter rest wins only for no new growth', () => {
+  const winter = { winter: 'Winter pace is on' };
+  for (const { key } of E.DOC_SYMPTOMS) {
+    const r = run([key], {}, winter);
+    if (key === 'nogrowth') expect(r[0].key).toBe('dormancy');
+    else { expect(r[0].key, key).not.toBe('dormancy'); expect(r.find(x => x.key === 'dormancy').conf, key).toBe('Less likely'); }
+  }
+});
