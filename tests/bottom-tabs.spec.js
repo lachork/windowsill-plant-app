@@ -53,8 +53,8 @@ test('installed iPhone handles rotation, safe area, keyboard-sized resizes and r
       document.querySelector('.grid').getBoundingClientRect().top)).toBe(true);
     expect(await geometry(page)).toEqual([0, 0, 0, true]);
   }
-  // 1.18.1: the tab row sits inside the home-indicator band like native tabs, keeping 18px clear.
-  expect(await page.locator('.tabbar').evaluate(el => getComputedStyle(el).paddingBottom)).toBe('16px');
+  // 1.18.1: the tab row sits inside the home-indicator band like native tabs, keeping 22px clear.
+  expect(await page.locator('.tabbar').evaluate(el => getComputedStyle(el).paddingBottom)).toBe('12px');
   await page.click('.collection-add');
   await page.getByText('Add manually', { exact: true }).click();
   await expect(page.locator('.tabbar')).toBeHidden();
