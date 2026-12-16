@@ -361,7 +361,7 @@ input.sr-only:focus-visible + label.btn { outline: 3px solid var(--blue); outlin
   /* 1.18.1: tabs grouped in the middle, 16px+ from the sides, so the bar sits between the screen's rounded
      corners. 1.18.7: each tab is as wide as its own icon and label plus even padding, so the bubble hugs
      the selected tab (Logan: a fixed width reached almost to "Plant doctor"). */
-  display: grid; grid-template-columns: repeat(4, auto); justify-content: center;
+  display: grid; grid-template-columns: repeat(3, auto); justify-content: center; column-gap: 10px; /* 1.20: Home, Plant doctor, Settings */
   background: var(--bg); isolation: isolate; /* no divider line: the tabs float (1.18.1) */
   padding: 0 max(12px, env(safe-area-inset-right)) var(--tab-foot) max(12px, env(safe-area-inset-left));
   --tab-pad: 16px;
@@ -1739,3 +1739,12 @@ button.detail-pot:focus-visible { outline: 3px solid var(--blue); outline-offset
 /* Care tab: "Not right? Identify again" */
 .care .identify-again { display: inline-flex; align-items: center; gap: 6px; padding-inline: 0; min-height: 44px; }
 .care .identify-again .ico { width: 18px; height: 18px; }
+
+/* ---------- 1.20 Home (Today + Plants) ---------- */
+.home-plants { margin-top: 8px; }
+.home-plants .page-head { padding-top: 12px; }
+.home-plants .page-head h2 { font: 600 1.625rem/1.2 var(--display); margin: 0; }
+.today .calm-slim { padding: 12px 16px; margin-top: 4px; }
+.today .calm-slim strong { font-size: 1.0625rem; }
+.today .calm-slim p { font-size: .9375rem; }
+.today .calm-slim .ico { width: 34px; height: 34px; padding: 7px; }

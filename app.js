@@ -1060,7 +1060,7 @@ const goReplace = hash => { if (location.hash !== hash) state.replacing = true; 
  * Settings themselves. A plant opened from Today stays under Today, a check-up started on a plant stays under Plants.
  * Each history entry remembers its tab (wsSection), how deep it is (wsDepth) and the screen before it (wsPrev),
  * so Back (the arrow or the swipe) returns to where she came from. */
-const HUB_TABS = new Set(['today', 'plants', 'settings']);
+const HUB_TABS = new Set(['today', 'plants', 'settings']); // 1.20: 'plants' is Home scrolled to her plants
 const sectionHome = () => '#/' + (state.section || 'today');
 const canGoBack = () => state.prev != null && state.depth > 1;
 // Return to a screen: step back when it is the one she came from (no duplicate entries), else replace this one.
@@ -1152,14 +1152,15 @@ function placeTabGlass(animate) {
 
 function render(moveFocus = true, changedPlants = null) {
   const r = route();
-  const views = { today: viewToday, plants: viewPlants, plant: viewPlant, add: viewEdit, edit: viewEdit, doctor: viewDoctor, settings: viewSettings, scan: viewScan, sitter: viewSitter };
+  const views = { today: viewToday, plants: viewToday, plant: viewPlant, add: viewEdit, edit: viewEdit, doctor: viewDoctor, settings: viewSettings, scan: viewScan, sitter: viewSitter };
   const view = own(views, r.name) ? views[r.name] : viewToday;
   // Where this screen sits (see HUB_TABS above). Set before the view is built, so its Back link can use it.
   const hs = history.state || {}, fresh = hs.wsDepth == null, name = own(views, r.name) ? r.name : 'today';
   state.depth = !fresh ? hs.wsDepth : state.replacing ? (state.depth || 1) : (state.depth || 0) + 1;
   state.prev = !fresh ? hs.wsPrev ?? null : state.replacing ? state.prev ?? null : state.lastHash ?? null;
-  state.section = HUB_TABS.has(name) ? name : state.tabTap || (!fresh && hs.wsSection) || state.section ||
-    ({ plant: 'plants', add: 'plants', edit: 'plants', scan: 'plants', sitter: 'settings' }[name] || name);
+  state.section = HUB_TABS.has(name) ? (name === 'plants' ? 'today' : name) : state.tabTap || (!fresh && hs.wsSection) || state.section ||
+    ({ plant: 'today', add: 'today', edit: 'today', scan: 'today', sitter: 'settings' }[name] || name);
+  if (state.section === 'plants') state.section = 'today'; // history entries from 1.19.1
   state.replacing = false; state.tabTap = null;
   if (state.leave) { const f = state.leave; state.leave = null; f(); }
   if (r.name !== 'add' && r.name !== 'edit' && !(r.name === 'scan' && state.scanFrom === 'add')) {
@@ -1176,15 +1177,15 @@ function render(moveFocus = true, changedPlants = null) {
   if (fromToday && r.name === 'plant') {
     state.todayReturn = { id: r.id, top: currentTop, left: fromToday.querySelector('.shelf')?.scrollLeft || 0 };
   }
-  const returning = r.name === 'today' && state.todayReturn;
+  const returning = (r.name === 'today' || r.name === 'plants') && state.todayReturn;
   const shelfLeft = returning ? returning.left : fromToday?.querySelector('.shelf')?.scrollLeft;
   if (!['plant', 'edit'].includes(r.name) || state.todayReturn?.id !== r.id) state.todayReturn = null;
-  const keepScroll = r.name === 'plants' ? state.filter.top : returning ? returning.top : moveFocus ? 0 : currentTop;
+  const keepScroll = returning ? returning.top : moveFocus ? 0 : currentTop;
   const reuse = changedPlants && fromToday && state.renderedDay === todayKey() ? todayRows.get(fromToday) : null;
   if (reuse) for (const plant of changedPlants) reuse.delete(plant);
   main.replaceChildren(view === viewToday ? viewToday(reuse) : view(r));
-  if (r.name === 'today') fitShelf(main.querySelector('.shelf'));
-  if (r.name === 'today' && shelfLeft) {
+  if (r.name === 'today' || r.name === 'plants') fitShelf(main.querySelector('.shelf'));
+  if ((r.name === 'today' || r.name === 'plants') && shelfLeft) {
     const shelf = main.querySelector('.shelf');
     if (shelf) shelf.scrollLeft = shelfLeft;
   }
@@ -1203,7 +1204,8 @@ function render(moveFocus = true, changedPlants = null) {
   });
   placeTabGlass(true);
   const profile = r.name === 'plant' && profileViews.get(r.id);
-  scroller.scrollTo(0, profile && moveFocus ? profile.positions[profile.tab] : keepScroll);
+  const toPlants = r.name === 'plants' && moveFocus && !returning && main.querySelector('#home-plants'); // #/plants = Home at her plants
+  scroller.scrollTo(0, profile && moveFocus ? profile.positions[profile.tab] : toPlants ? Math.max(0, toPlants.getBoundingClientRect().top - main.getBoundingClientRect().top + (scroller === window ? window.scrollY : main.scrollTop) - 8) : keepScroll);
   if (moveFocus) { const h1 = main.querySelector('h1'); if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); } }
   if (state.focusField) { const f = document.getElementById(state.focusField); state.focusField = null; if (f) { f.scrollIntoView({ block: 'center' }); f.focus({ preventScroll: true }); } }
   state.lastHash = location.hash;
@@ -1602,11 +1604,16 @@ document.fonts?.ready.then(() => { placeTabGlass(false); fitShelf(document.query
 
 function viewToday(previous) {
   const wrap = h('div', { class: 'view today' });
+  const plantsSection = () => { // 1.20: her plants, always on Home
+    const col = h('section', { class: 'collection home-plants', id: 'home-plants', 'aria-labelledby': 'h-plants' });
+    return { col, stop: buildCollection(col) };
+  };
   if (!activePlants().length) {
     wrap.append(h('header', { class: 'page-head' }, h('h1', { class: 'greet', text: greeting() })));
     const note = noteCard(); if (note) wrap.append(h('div', { class: 'pad' }, note));
     const banner = installBanner(); if (banner) wrap.append(h('div', { class: 'pad' }, banner));
     wrap.append(emptyState());
+    if (state.plants.length) { const { col, stop } = plantsSection(); wrap.append(col); state.leave = stop; } // only archived plants
     return wrap;
   }
   const rows = new Map();
@@ -1652,12 +1659,13 @@ function viewToday(previous) {
   if (pending.length) {
     needs.append(swipeTip(),
       h('ul', { class: 'rows care-list' }, pending.map(task => task.c ? careTask(task, draw) : row(task.p, task.type, () => careTask(task, draw)))));
+    wrap.append(needs);
   } else {
-    needs.append(h('div', { class: 'calm' }, icon('check'),
+    // 1.20: nothing to do is one quiet line, not a section: her plants below fill the screen.
+    wrap.append(h('div', { class: 'pad' }, h('div', { class: 'calm calm-slim' }, icon('check'),
       h('div', null, h('strong', { text: 'All caught up!' }),
-        h('p', { text: done ? 'You completed ' + plural(done, 'task') + ' today.' : 'Nothing needs your attention today.' }))));
+        h('p', { text: done ? 'You completed ' + plural(done, 'task') + ' today.' : 'Nothing needs your attention today.' })))));
   }
-  wrap.append(needs);
 
   const repots = repotSeason() ? activePlants().filter(p => diffDays(lastOf(p, 'repot') || p.acquiredDate, t) >= 365) : [];
   if (repots.length) wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-repot' }, h('h2', { id: 'h-repot', text: 'Spring repotting check' }),
@@ -1675,10 +1683,12 @@ function viewToday(previous) {
       h('ul', { class: 'rows compact' }, day.map(({ p, type }) => row(p, 'upcoming-' + type + i, () => h('li', null, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm', draw),
         h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), h('span', { class: 'row-sub', text: ({ water: needsSoilCheck(p) ? 'Check soil' : 'Water', feed: 'Feed', check: 'Check-up' })[type] + (p.room ? ' · ' + p.room : '') })))))))));
   }
-  if (!any) coming.append(h('p', { class: 'muted', text: 'Nothing else in the next 7 days.' }));
-  wrap.append(coming);
+  if (any) wrap.append(coming);
+  const { col, stop } = plantsSection();
+  wrap.append(col);
   if (observer) wrap.querySelectorAll('.pending-art').forEach(slot => observer.observe(slot));
   state.leave = () => {
+    stop();
     observer?.disconnect();
     wrap.querySelectorAll('img[data-photo-id]').forEach(img => photoIO?.unobserve(img));
   };
@@ -1795,7 +1805,7 @@ async function confirmPlantDeletion(p) {
   } catch { /* Local storage may be unavailable. */ }
   updateBadge();
   toast(p.name + ' deleted');
-  if (route().name === 'plants') render(false);
+  if (['plants', 'today'].includes(route().name)) render(false);
   else if (route().id === p.id) goReplace(sectionHome());
 }
 
@@ -1942,16 +1952,17 @@ function collectionPress(grid) {
   return cancel;
 }
 
-function viewPlants() {
+// 1.20: Today and Plants are one Home screen. The plant collection is a section of it (`#home-plants`);
+// #/plants opens Home scrolled to it. Returns the cleanup for state.leave.
+function buildCollection(wrap) {
   const f = state.filter, count = state.plants.length;
   const summary = h('p', { class: 'muted', 'aria-live': 'polite' });
-  const wrap = h('div', { class: 'view collection' });
   const button = (label, glyph, run, cls = '') => h('button', { type: 'button', class: 'glass-control ' + cls,
     'aria-label': label, onclick: run }, icon(glyph));
   const layouts = ['grid', 'list'].map(mode => button(mode === 'grid' ? 'Grid view' : 'List view', mode,
     () => { if (mode !== f.layout) { f.layout = mode; refresh(); } }));
   wrap.append(h('header', { class: 'page-head with-action' },
-    h('div', null, h('h1', { text: 'Plants' }), summary),
+    h('div', null, h('h2', { id: 'h-plants', text: 'Your plants' }), summary),
     count ? h('div', { class: 'layout-toggle', role: 'group', 'aria-label': 'Collection view' }, layouts) : null,
     button('Add plant', 'plus', addToCollection, 'collection-add')));
   if (!count) {
@@ -1961,7 +1972,7 @@ function viewPlants() {
       h('h2', { text: 'Grow your windowsill' }),
       h('p', { class: 'muted', text: 'Start with a photo, choose a plant from the library, or set your own care schedule.' }),
       h('button', { type: 'button', class: 'btn primary', onclick: addToCollection }, icon('plus'), 'Add your first plant')));
-    return wrap;
+    return () => {};
   }
   const rs = rooms();
   if (!rs.includes(f.room)) f.room = null;
@@ -2072,8 +2083,7 @@ function viewPlants() {
   requestAnimationFrame(() => {
     if (wrap.isConnected && f.room) roomsBar.scrollLeft = roomsBar.querySelector('[aria-pressed=true]').offsetLeft - 16;
   });
-  state.leave = cleanup;
-  return wrap;
+  return cleanup;
 }
 
 /* ---------------- Views: Plant detail ---------------- */
