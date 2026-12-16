@@ -40,7 +40,7 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
 - Dates: always the phone's local date. `todayKey()`, `parseKey()`, `addDays()`, `diffDays()` in app.js.
   Never `toISOString()` for "today"; parse `YYYY-MM-DD` as a local date.
 - No emoji as icons; inline SVG only (`ICONS` map in app.js).
-- Animations: the launch intro, the soil gauge refill (`.gauge-fill` transition) and the scanner overlay. All
+- Animations: the launch intro, the soil gauge refill (`.gauge-fill` transition), the scanner overlay and the shelf name bubble (1.18.5). All
   respect prefers-reduced-motion (intro becomes a 250ms fade; gauge jumps; no sweep; the leaf trace stands still). Animate transform/opacity only.
 - 44px minimum tap targets; 16px body; nothing under 13px; sentence-case labels; no horizontal scroll at 360px.
 
@@ -309,6 +309,12 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   open follow-ups (`.doc-follow`), marks those plants "Follow-up due", and "Check another plant" is a link next to the
   count. The Today swipe hint shows on the first 3 days with care to do (`swipeTip`, localStorage `ws-swipe-tip`).
   Test: tests/layout-review.spec.js.
+- Shelf names (1.18.5, `fitShelf` after every Today render, on resize and once fonts load): if every plant fits on the
+  shelf with its full name (slot = name width, 72-150px, 2 lines max), names show in full. If not, names hide
+  (`.shelf.names-hidden`) and the first tap on a pot gives it a small hop and shows its name in a bubble centered over
+  the pot (`peekShelfPot`, `.shelf-bubble` inside `.sill`, tail points at the pot, clamped inside the band). A second
+  tap, or a tap on the bubble, opens the plant; tapping elsewhere, scrolling the shelf or 3.5s hides it. Keyboard Enter
+  (click detail 0) opens the plant directly. Reduced motion: no hop, no bubble motion.
 - Toast: top of screen; bottom in the add/edit sheet and on plant detail (top would cover Back/Edit), lifted
   above the update banner when that shows (`body.has-update`).
 - Coming back to the app (visibilitychange) only re-renders if the day changed (`state.renderedDay`), so focus and

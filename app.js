@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.18.4';
+const APP_VERSION = '1.18.5';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -1116,6 +1116,7 @@ function render(moveFocus = true, changedPlants = null) {
   const reuse = changedPlants && fromToday && state.renderedDay === todayKey() ? todayRows.get(fromToday) : null;
   if (reuse) for (const plant of changedPlants) reuse.delete(plant);
   main.replaceChildren(view === viewToday ? viewToday(reuse) : view(r));
+  if (r.name === 'today') fitShelf(main.querySelector('.shelf'));
   if (r.name === 'today' && shelfLeft) {
     const shelf = main.querySelector('.shelf');
     if (shelf) shelf.scrollLeft = shelfLeft;
@@ -1460,6 +1461,77 @@ function swipeTip() {
   return h('p', { class: 'swipe-tip muted', text: 'Swipe right to log care or left to postpone.' });
 }
 
+/* Shelf names (1.18.5). When every name fits on screen at full length, the shelf shows them all (each slot as
+ * wide as its name, 72-150px, up to 2 lines). When they don't, names hide and the first tap on a pot gives it a
+ * little hop and shows its name in a bubble; a second tap (or a tap on the bubble) opens the plant. */
+const SHELF_SLOT = { min: 72, max: 150, gap: 4, pad: 24 };
+function fitShelf(shelf) {
+  if (!shelf) return;
+  hideShelfBubble(true);
+  const pots = [...shelf.querySelectorAll('.shelf-pot')];
+  shelf.classList.remove('names-hidden');
+  shelf.classList.add('measuring');
+  const widths = pots.map(a => Math.min(SHELF_SLOT.max, Math.max(SHELF_SLOT.min, Math.ceil(a.querySelector('.shelf-name')?.scrollWidth || 0) + 8)));
+  shelf.classList.remove('measuring');
+  const total = widths.reduce((sum, w) => sum + w, 0) + SHELF_SLOT.gap * Math.max(0, pots.length - 1) + SHELF_SLOT.pad;
+  const fits = shelf.clientWidth > 0 && total <= shelf.clientWidth;
+  shelf.classList.toggle('names-hidden', !fits);
+  pots.forEach((a, i) => { if (fits) a.style.setProperty('--slot', widths[i] + 'px'); else a.style.removeProperty('--slot'); });
+}
+let shelfBubble = null;
+function hideShelfBubble(now = false) {
+  const b = shelfBubble; shelfBubble = null;
+  if (!b) return;
+  clearTimeout(b._timer);
+  document.removeEventListener('pointerdown', b._away, true);
+  b.el.closest('.shelf')?.removeEventListener('scroll', b._away);
+  b.pot.classList.remove('peeking');
+  if (now || reduceMotion() || !b.bubble.animate) { b.bubble.remove(); return; }
+  b.bubble.classList.add('leaving');
+  b.bubble.animate([{ opacity: 1, transform: 'translate(-50%, 0) scale(1)' }, { opacity: 0, transform: 'translate(-50%, 4px) scale(.96)' }],
+    { duration: 150, easing: 'ease-in', fill: 'forwards' }).finished.then(() => b.bubble.remove(), () => b.bubble.remove());
+}
+function peekShelfPot(e) {
+  const pot = e.currentTarget, shelf = pot.closest('.shelf');
+  if (!shelf?.classList.contains('names-hidden') || e.detail === 0) return;   // names showing, or a keyboard press: just open it
+  if (shelfBubble?.pot === pot) { hideShelfBubble(true); return; }            // second tap opens the plant
+  e.preventDefault();
+  hideShelfBubble(true);
+  const sill = shelf.closest('.sill'), name = pot.querySelector('.shelf-name')?.textContent || '';
+  const wrap = pot.querySelector('.potwrap') || pot;
+  const bubble = h('div', { class: 'shelf-bubble', 'aria-hidden': 'true', onclick: () => { hideShelfBubble(true); location.hash = pot.getAttribute('href'); } },
+    h('span', { text: name }));
+  sill.append(bubble);
+  const sr = sill.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+  const center = wr.left + wr.width / 2 - sr.left;
+  const half = Math.min(bubble.offsetWidth, sr.width - 16) / 2;
+  const x = Math.max(8 + half, Math.min(sr.width - 8 - half, center));           // keep it inside the band
+  bubble.style.left = x + 'px';
+  bubble.style.top = (wr.top - sr.top - bubble.offsetHeight - 6) + 'px';
+  bubble.style.setProperty('--tip', (center - x) + 'px');                        // the little tail still points at the pot
+  pot.classList.add('peeking');
+  if (!reduceMotion() && wrap.animate) {
+    wrap.animate([{ transform: 'none' }, { transform: 'translateY(-5px) rotate(-4deg) scale(1.04)', offset: .3 },
+      { transform: 'translateY(-2px) rotate(3deg) scale(1.02)', offset: .6 }, { transform: 'rotate(-1deg)', offset: .82 }, { transform: 'none' }],
+      { duration: 520, easing: 'ease-out' });
+    bubble.animate([{ opacity: 0, transform: 'translate(-50%, 8px) scale(.85)' }, { opacity: 1, transform: 'translate(-50%, 0) scale(1)' }],
+      { duration: 240, easing: 'cubic-bezier(.2,.9,.3,1.25)' });
+  }
+  const b = { pot, el: wrap, bubble };
+  b._away = ev => { if (ev.type === 'scroll' || !(pot.contains(ev.target) || bubble.contains(ev.target))) hideShelfBubble(); };
+  b._timer = setTimeout(() => hideShelfBubble(), 3500);
+  document.addEventListener('pointerdown', b._away, true);
+  shelf.addEventListener('scroll', b._away, { passive: true });
+  shelfBubble = b;
+}
+
+let shelfWidth = 0;
+window.addEventListener('resize', () => {
+  const shelf = document.querySelector('#main .shelf');
+  if (shelf && shelf.clientWidth !== shelfWidth) { shelfWidth = shelf.clientWidth; fitShelf(shelf); }
+});
+document.fonts?.ready.then(() => fitShelf(document.querySelector('#main .shelf'))); // names measured in the real font
+
 function viewToday(previous) {
   const wrap = h('div', { class: 'view today' });
   if (!activePlants().length) {
@@ -1493,7 +1565,7 @@ function viewToday(previous) {
         h('p', { class: 'sill-note', text: dailyLine(t) })),
       careRing(done, pending.length)),
     h('div', { class: 'shelf' }, h('div', { class: 'shelf-track' },
-      shelfOrder.map(({ p, d }, i) => row(p, 'shelf', () => h('a', { class: 'shelf-pot' + (d < 0 && !checkSoilFirst(p) ? ' late' : ''), href: `#/plant/${encodeURIComponent(p.id)}`,
+      shelfOrder.map(({ p, d }, i) => row(p, 'shelf', () => h('a', { class: 'shelf-pot' + (d < 0 && !checkSoilFirst(p) ? ' late' : ''), href: `#/plant/${encodeURIComponent(p.id)}`, onclick: peekShelfPot,
         'aria-label': `${p.name}. ${dueText(d, p)}. ${needsSoilCheck(p) ? 'Last watering unknown.' : gaugeText(p)}` },
         (i < 6 ? potEl : draw)(p, { badge: d <= 0 && !checkSoilFirst(p) }), h('span', { class: 'shelf-name', text: p.sample ? p.name.replace(/^Example:\s*/, '') : p.name })))))),
     h('div', { class: 'ledge', 'aria-hidden': 'true' }), birthdayLeaves());

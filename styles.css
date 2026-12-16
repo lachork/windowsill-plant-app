@@ -1016,8 +1016,19 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .sill-head h1.greet { font-size: clamp(1.28rem, 5.9vw, 1.85rem); margin: 3px 0; }
 .sill-date, .sill-note { color: #edf6ed; font-size: .875rem; }
 .sill-date { font-weight: 700; }
-.shelf-pot { width: 72px; }
-.shelf-name { max-width: 72px; }
+.shelf-pot { width: var(--slot, 72px); }
+.shelf-name { max-width: 100%; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.shelf.measuring .shelf-pot { width: auto; }
+.shelf.measuring .shelf-name { display: block; max-width: none; white-space: nowrap; }
+.shelf.names-hidden .shelf-name { display: none; }
+.shelf.names-hidden .shelf-pot { padding-bottom: 8px; }
+/* Name bubble for a tapped pot when names don't fit (1.18.5). Transform + opacity only. */
+.shelf-bubble { position: absolute; z-index: 6; transform: translate(-50%, 0); max-width: calc(100% - 16px); padding: 8px 16px;
+  border-radius: 999px; background: #fffaf0; color: #17452c; font: 700 .9375rem/1.2 var(--head); white-space: nowrap;
+  box-shadow: 0 6px 18px #0a1f1240, 0 1px 3px #0a1f1230; cursor: pointer; }
+.shelf-bubble span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.shelf-bubble::after { content: ''; position: absolute; left: calc(50% + var(--tip, 0px)); bottom: -5px; width: 12px; height: 12px;
+  background: inherit; border-radius: 2px; transform: translateX(-50%) rotate(45deg); }
 .shelf-pot .potwrap { width: 60px; height: 74px; }
 .ledge { height: 10px; }
 .care-ring {

@@ -56,3 +56,32 @@ test('the swipe hint shows on the first 3 days with care to do, then stays away'
   }
   expect(errors).toEqual([]);
 });
+
+test('shelf names: full names when they fit; otherwise a tap shows the name in a bubble and a second tap opens it', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const plant = name => ({ name, waterEveryDays: 7, acquiredDate: '2027-01-01', log: [{ type: 'water', date: '2027-06-08' }] });
+  await seed(page, [plant('Spider Plant'), plant('Zebra plant')]);
+  await expect(page.locator('.shelf')).not.toHaveClass(/names-hidden/);
+  for (const el of await page.locator('.shelf-name').all()) expect(await el.evaluate(n => n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight + 1)).toBe(true);
+  await expect(page.locator('.shelf-name')).toHaveText(['Spider Plant', 'Zebra plant']);
+  await seed(page, ['Monty', 'Penny', 'Fern', 'Sid', 'Goldie', 'Pip'].map(plant));
+  await expect(page.locator('.shelf')).toHaveClass(/names-hidden/);
+  const pot = page.locator('.shelf-pot', { hasText: 'Monty' });
+  await pot.click();
+  await expect(page.locator('.shelf-bubble:not(.leaving)')).toHaveText('Monty');
+  expect(await page.evaluate(() => location.hash)).not.toContain('#/plant/');
+  await page.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running'));
+  const [b, p] = await Promise.all([page.locator('.shelf-bubble:not(.leaving)').boundingBox(), pot.locator('.potwrap').boundingBox()]);
+  expect(Math.abs((b.x + b.width / 2) - (p.x + p.width / 2))).toBeLessThan(2);   // centered over the pot
+  expect(b.y + b.height).toBeLessThanOrEqual(p.y);
+  await page.locator('.shelf-pot', { hasText: 'Penny' }).click();                 // another pot moves the bubble
+  await expect(page.locator('.shelf-bubble:not(.leaving)')).toHaveText('Penny');
+  await expect(page.locator('.shelf-bubble:not(.leaving)')).toHaveCount(1);
+  await page.locator('.shelf-pot', { hasText: 'Penny' }).click();                 // second tap opens it
+  await expect(page.locator('.detail-head h1')).toHaveText('Penny');
+  await page.goBack();
+  await page.locator('.shelf-pot', { hasText: 'Sid' }).focus();
+  await page.keyboard.press('Enter');                                              // keyboard: straight to the plant
+  await expect(page.locator('.detail-head h1')).toHaveText('Sid');
+  expect(errors).toEqual([]);
+});
