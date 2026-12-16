@@ -70,20 +70,31 @@ for (const [choice, day] of [['today', '10'], ['yesterday', '09'], ['date', '05'
   });
 }
 
-test('backup stops on missing main, thumbnail or recovery photo @webkit', async ({ page, errors }) => {
+test('backup leaves out a missing or unreadable photo, names it, and clears missing ones (1.15.14) @webkit', async ({ page, errors }) => {
   await boot(page, { time });
   await seed(page, [{ name: 'Mint' }]);
-  expect(await page.evaluate(async () => {
-    let saves = 0;
-    window.saveFile = async () => { saves++; return 'downloaded'; };
-    const plant = state.plants[0];
-    for (const fields of [{ photoId: 'gone' }, { thumbId: 'gone' }, { growth: [{ id: 'gone', date: todayKey() }] }, { photo: 'data:image/png;base64,AA==' }]) {
-      state.plants = [{ ...plant, ...fields }];
-      await exportJSON();
-    }
-    return [saves, !!await DB.getMeta('lastBackup')];
-  })).toEqual([0, false]);
-  await expect(page.locator('#toast')).toContainText('Mint');
+  await page.evaluate(() => { window.__saves = []; window.saveFile = async (name, type, blob) => { window.__saves.push(await blob.text()); return 'downloaded'; }; });
+  const base = await page.evaluate(() => structuredClone(state.plants[0]));
+  for (const fields of [{ photoId: 'gone' }, { thumbId: 'gone' }, { growth: [{ id: 'gone', date: base.acquiredDate }] }, { photo: 'data:image/png;base64,AA==' }]) {
+    await page.evaluate(async fields => { const p = state.plants[0]; Object.assign(p, structuredClone(fields)); await savePlant(p); window.__run = exportJSON(); }, fields);
+    await expect(page.locator('dialog[open]')).toContainText('Mint');
+    await expect(page.locator('dialog[open]')).toContainText('The backup has everything else');
+    await page.click('dialog[open] .btn.primary');
+    await page.evaluate(() => window.__run);
+    await page.evaluate(async () => { const p = state.plants[0]; Object.assign(p, { photoId: null, thumbId: null, photo: null, growth: [] }); await savePlant(p); });
+  }
+  const r = await page.evaluate(() => ({ n: window.__saves.length, backup: JSON.parse(window.__saves[0]), last: !!state.meta.lastBackup }));
+  expect(r.n).toBe(4); expect(r.last).toBe(true);
+  expect(r.backup.plants[0].name).toBe('Mint'); expect(r.backup.counts).toEqual({ plants: 1, photos: 0 });
+});
+
+test('a missing profile photo is cleared from the plant after the backup (repair)', async ({ page, errors }) => {
+  await boot(page, { time });
+  await seed(page, [{ name: 'Mint', photoId: 'gone', thumbId: 'gone-too', growth: [{ id: 'gone-g', date: '2026-01-01' }] }]);
+  await page.evaluate(() => { window.saveFile = async () => 'downloaded'; window.__run = exportJSON(); });
+  await page.click('dialog[open] .btn.primary');
+  await page.evaluate(() => window.__run);
+  expect(await page.evaluate(async () => { const p = await DB.getPlant(state.plants[0].id); return [p.photoId, p.thumbId, p.growth.length]; })).toEqual([null, null, 0]);
 });
 
 test('incomplete backup blocked before replacement @webkit', async ({ page, errors }) => {

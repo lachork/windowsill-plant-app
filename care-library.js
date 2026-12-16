@@ -657,13 +657,13 @@ const CAUSES = [
     summary: 'The soil dried out completely and the plant is short of water.',
     tell: 'The soil is dry and pulling away from the pot, the pot feels light, and leaves are limp or crispy rather than mushy.',
     steps: ['If the soil is dry 1–2 inches down, water slowly until it runs out of the bottom.', 'If the soil is rock hard, stand the pot in a bowl of water for 20 minutes.', 'Check the soil a day or two sooner next time.'],
-    ev: { 's:droop': 3, 's:tips': 2, 's:curl': 2, 's:drop': 1, 's:yellow': 1, 'a:soil=dry': 4, 'a:soil=wet': -4, 'a:soil=damp': -2,
+    ev: { 's:droop': 3, 's:tips': 2, 's:curl': 2, 's:drop': 1, 's:yellow': 1, 's:mushy': -4, 'a:soil=dry': 4, 'a:soil=wet': -4, 'a:soil=damp': -2,
       'a:feel=crispy': 3, 'a:feel=soft': -1, 'c:overdue': 3, 'c:recent': -2, 'c:scanBrown': 1 } },
   { key: 'rootrot', title: 'Root rot', urgency: 'today',
     summary: 'Roots that stayed wet too long have started to rot. Caught early, the plant can often be saved.',
     tell: 'The stem base is soft or dark, the soil smells sour, and roots are brown and mushy instead of firm and pale.',
     steps: ['Slide it out of the pot and look at the roots.', 'Cut off mushy, dark roots with clean scissors.', 'Repot in fresh, dry potting mix in a pot with a drainage hole.', 'Wait a week before watering lightly.'],
-    ev: { 's:mushy': 5, 's:droop': 2, 's:yellow': 1, 's:spots': 1, 'a:soil=wet': 3, 'a:soil=dry': -3, 'a:smell=sour': 5, 'a:smell=earthy': -2, 'a:feel=soft': 1, 'c:rotProne': 1, 'c:winter': 1 } },
+    ev: { 's:mushy': 5, 's:droop': 2, 's:yellow': 1, 's:spots': 1, 'a:soil=wet': 3, 'a:soil=dry': -2, 'a:smell=sour': 5, 'a:smell=earthy': -2, 'a:feel=soft': 1, 'c:rotProne': 1, 'c:winter': 1 } },
   { key: 'lowlight', title: 'Not enough light', urgency: 'week',
     summary: 'It isn’t getting enough light to grow well, so it stretches and fades.',
     tell: 'Long gaps between small leaves, stems leaning toward the window, slow or no growth.',
@@ -697,8 +697,8 @@ const CAUSES = [
   { key: 'hungry', title: 'Needs feeding', urgency: 'watch',
     summary: 'It has used up the food in its soil.',
     tell: 'Older leaves fade evenly to pale yellow, new leaves come in small, and it hasn’t been fed in months.',
-    steps: ['Feed with a balanced houseplant fertilizer at half strength.', 'Repeat every 4 weeks in spring and summer.', 'Skip feeding in winter.'],
-    ev: { 's:pale': 3, 's:yellow': 2, 's:nogrowth': 2, 'a:where=old': 2, 'c:notFed': 2, 'c:fedRecently': -3, 'a:change=fed': -3, 'c:scanYellow': 1 } },
+    steps: ['Feed with a balanced houseplant fertilizer at half strength. In winter, wait for spring unless it’s still putting out new leaves.', 'Repeat every 4 weeks in spring and summer.'],
+    ev: { 's:pale': 3, 's:yellow': 2, 's:nogrowth': 2, 'a:where=old': 2, 'c:notFed': 2, 'c:fedRecently': -3, 'a:change=fed': -3, 'c:scanYellow': 1, 'c:winter': -2 } },
   { key: 'rootbound', title: 'Outgrown its pot', urgency: 'watch',
     summary: 'The roots have filled the pot, so there’s little soil left to hold water and food.',
     tell: 'Roots poke out of the drainage holes or circle the pot, and it dries out very fast.',
@@ -824,6 +824,8 @@ function diagnose({ symptoms = [], answers = {}, flags = {}, fromLog = {} }) {
     for (const [id, w] of Object.entries(c.ev)) if (present.has(id)) { score += w; if (w > 0) { const own = (CAUSE_WHY[c.key] || {})[id]; why.push(own ? { id, w, text: own, own: true } : { id, w, text: present.get(id) }); } }
     // What she felt in the soil beats every other clue: damp or wet rules out thirst, dry rules out too much water.
     if ((c.key === 'underwater' && ['damp', 'wet'].includes(answers.soil)) || (c.key === 'overwater' && answers.soil === 'dry')) score = Math.min(score, -1);
+    // A cause none of her symptoms point to can't win on answers and context alone (1.15.14: sticky leaves + dry soil said "Too thirsty").
+    if (!why.some(w => w.id.startsWith('s:'))) score = Math.min(score, 0);
     why.sort((a, b) => b.w - a.w || (a.id < b.id ? -1 : 1));
     return { key: c.key, score, order, why: why.slice(0, 3) };
   }).sort((a, b) => b.score - a.score || a.order - b.order);

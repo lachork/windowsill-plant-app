@@ -32,6 +32,9 @@ function doctorResume() {
         const answer = d.answers?.[key];
         if (!d.fromLog?.[key] && DOC_Q[key].opts.some(([v]) => v === answer)) st.answers[key] = answer;
       }
+      // Answers from her log are filled in again from the log as it is now, with their tag (1.15.14).
+      const pre = doctorPrefill(p, st.flags);
+      for (const key of st.qs) if (!st.answers[key] && pre[key]) { st.answers[key] = pre[key]; st.fromLog[key] = true; }
       const index = Number.isInteger(d.qi) ? Math.max(0, Math.min(d.qi, st.qs.length - 1)) : 0;
       const missing = st.qs.findIndex(key => !st.answers[key]);
       st.qi = missing === -1 ? index : Math.min(index, missing);

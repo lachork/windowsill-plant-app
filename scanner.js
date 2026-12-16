@@ -131,7 +131,7 @@ function tick() {
   if (!v || v.readyState < 2 || scan.phase !== 'live') return;
   const raw = scan.rawMask || (scan.rawMask = new Float32Array(MASK * MASK));
   const { c, data } = analyzeSource(v, v.videoWidth, v.videoHeight, raw);
-  scan.mask = smoothMask(scan.mask, raw);
+  scan.mask = smoothMask(scan.mask, raw); scan.maskRev = (scan.maskRev || 0) + 1;
   const a = 0.35, e = scan.ema;                    // moving average: no flicker
   scan.ema = e ? Object.fromEntries(Object.keys(c).map(k => [k, e[k] + a * (c[k] - e[k])])) : c;
   const g = grayOf(data);
@@ -356,7 +356,9 @@ function drawTrace(t) {
     ctx.beginPath(); ctx.arc(X(gx + .5), Y(gy + .5), r, 0, 6.2832); ctx.fill();
   }
   // Leaf outline: smooth curves through the midpoints of each traced line.
-  const lines = traceOutline(m);
+  // The outline only changes when the mask does (about 7 times a second), not every frame (1.15.14).
+  if (scan.traceFor !== scan.maskRev || !scan.traceLines) { scan.traceFor = scan.maskRev; scan.traceLines = traceOutline(m); }
+  const lines = scan.traceLines;
   ctx.beginPath();
   for (const ln of lines) {
     if (ln.length < 3) continue;
@@ -516,6 +518,12 @@ function reviewPhotos(index = 0) {
   E.review.replaceChildren(thumbs, controls,
     scanButton(health ? 'Save color check' : 'Identify plant', () => health ? saveHealth(active.c) : identifyFlow(), 'primary'),
     !health ? h('small', { text: 'Pl@ntNet receives all selected photos. The preview becomes your plant photo.' }) : null);
+  keepFocus(E.review.querySelector('.primary'));
+}
+// The button she pressed (shutter, Add photo, a thumbnail) is gone or hidden now: never leave focus on <body> (1.15.14).
+function keepFocus(el) {
+  const a = document.activeElement;
+  if (el && (!a || a === document.body || !a.isConnected || a.closest('[hidden]') || a.disabled)) el.focus({ preventScroll: true });
 }
 function collectMore() {
   const E = scan.els;
@@ -527,6 +535,7 @@ function collectMore() {
   E.review.replaceChildren(scanButton('Review photos', () => reviewPhotos(), 'ghost'));
   setStatus('Add another angle of the same plant');
   scan.phase = 'idle';
+  keepFocus(E.startBtn);
 }
 function resetScanner() {
   const E = scan.els;
@@ -600,7 +609,7 @@ async function requestMatches(token) {
     catch { toast('Could not remember your choice for next time.'); }
   }
   if (token !== scan.revision) return;
-  showSheet({ loading: true });
+  showSheet({ loading: Math.max(1, scan.photos.length) });
   const r = await identify(scan.photos.map(x => x.blob));
   if (token !== scan.revision) return;
   if (scan.phase !== 'captured' || !scan.els) return;
@@ -613,6 +622,7 @@ async function requestMatches(token) {
     error: 'Something went wrong while identifying. Try again in a little while.'
   }[r.kind] });
 }
+const IDENTIFY_TIMEOUT = 15000;
 async function identify(blob) { // one request, never retried automatically
   const fd = new FormData();
   const images = Array.isArray(blob) ? blob : [blob];
@@ -621,7 +631,8 @@ async function identify(blob) { // one request, never retried automatically
     fd.append('organs', 'auto');
   });
   const q = new URLSearchParams({ 'include-related-images': 'true', 'nb-results': '3', lang: 'en', 'api-key': PLANTNET_KEY });
-  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 15000);
+  // 15s for one photo, 5s more for each extra one: five photos on weak cellular took longer than 15s to upload (1.15.14).
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), IDENTIFY_TIMEOUT + 5000 * (images.length - 1));
   scan.ac = ac; // Retake / leaving the screen cancels it
   try {
     const res = await fetch(`${PLANTNET_URL}?${q}`, { method: 'POST', body: fd, signal: ac.signal, credentials: 'omit', cache: 'no-store' });
@@ -674,6 +685,7 @@ function closeSheet(keep) {
   const E = scan.els; if (!E) return;
   if (scan.busy && E.sheet.querySelector('.scan-loading')) invalidateScan();
   E.stage.inert = E.actions.inert = E.review.inert = E.header.inert = false;
+  sheetOutside(false);
   E.sheet.classList.remove('open'); E.sheet.style.transform = ''; E.sheet.setAttribute('aria-hidden', 'true');
   E.backdrop.classList.remove('open'); document.body.classList.remove('sheet-open');
   E.again.hidden = !(keep && scan.lastSheet);   // results stay one tap away after swiping them down
@@ -681,14 +693,32 @@ function closeSheet(keep) {
   if (back && E.sheet.contains(document.activeElement)) back.focus({ preventScroll: true });
   else if (back && document.activeElement === document.body) back.focus({ preventScroll: true });
 }
+/* While the results sheet is open, nothing behind it takes focus (the skip link and tab bar too), and Escape closes it
+ * wherever focus is (1.15.14). */
+function sheetOutside(on) { for (const el of document.querySelectorAll('.skip-link, .tabbar')) el.inert = on; }
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+  if (scan.els?.sheet?.classList.contains('open')) { e.preventDefault(); closeSheet(true); }
+});
 function reopenSheet() { if (scan.lastSheet) showSheet(scan.lastSheet); }
 // Swipe the sheet down to close it (only when its content is scrolled to the top).
 function sheetDrag(sheet) {
   let y0 = null, dy = 0, t0 = 0;
-  sheet.addEventListener('touchstart', e => { if (sheet.scrollTop > 0 || e.touches.length > 1) { y0 = null; return; } y0 = e.touches[0].clientY; dy = 0; t0 = performance.now(); }, { passive: true });
+  let x0 = 0, locked = false;
+  sheet.addEventListener('touchstart', e => {
+    // Sideways swipes on the photo strips are theirs (1.15.14: any downward drift used to move the sheet instead).
+    if (sheet.scrollTop > 0 || e.touches.length > 1) { y0 = null; return; }
+    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0; locked = false; t0 = performance.now();
+  }, { passive: true });
   sheet.addEventListener('touchmove', e => {
     if (y0 === null) return;
     dy = e.touches[0].clientY - y0;
+    if (!locked) { // decide the direction once, after a little movement
+      const dx = e.touches[0].clientX - x0;
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dx) > Math.abs(dy)) { y0 = null; return; }
+      locked = true;
+    }
     if (dy <= 0) { sheet.style.transform = ''; if (sheet.scrollTop > 0) y0 = null; return; }
     e.preventDefault();                                     // don't scroll the page behind
     sheet.style.transition = 'none'; sheet.style.transform = `translateY(${dy}px)`;
@@ -823,7 +853,7 @@ function showSheet({ loading, matches, note }) {
   E.again.hidden = true;
   const kids = [h('div', { class: 'sheet-top' }, h('div', { class: 'sheet-grip', 'aria-hidden': 'true' }),
     h('button', { type: 'button', class: 'icon-btn sheet-close', 'aria-label': loading ? 'Cancel identification' : 'Close matches', onclick: () => closeSheet(true) }, icon('close')))];
-  if (loading) kids.push(h('p', { class: 'scan-loading', role: 'status', text: 'Identifying…' }));
+  if (loading) kids.push(h('p', { class: 'scan-loading', role: 'status', text: loading > 1 ? `Sending ${loading} photos to Pl@ntNet…` : 'Identifying…' }));
   if (matches) kids.push(matchResults(matches));
   if (note) kids.push(h('p', { class: 'scan-note', role: 'status', text: note }));
   if (!loading && c && c.plant >= MIN_PLANT) kids.push(h('p', { class: 'muted small', text: `Leaf color estimate: ${colorSummary(c)}. ${colorWords(c)}.` }));
@@ -843,6 +873,7 @@ function showSheet({ loading, matches, note }) {
   if (matches || (note && plantnetReady())) kids.push(h('p', { class: 'credit', text: 'Plant ID by Pl@ntNet' }));
   E.sheet.replaceChildren(...kids);
   E.stage.inert = E.actions.inert = E.review.inert = E.header.inert = true;
+  sheetOutside(true);
   E.sheet.setAttribute('aria-hidden', 'false'); E.sheet.scrollTop = 0;
   document.body.classList.add('sheet-open');
   const f = E.sheet.querySelector('.match') || E.sheet.querySelector('.btn-col .btn') || E.sheet.querySelector('.sheet-close');
@@ -871,12 +902,15 @@ async function addFromScan(m) {
   }
   let suggestedName;
   if (sp) {
-    Object.assign(d, { speciesKey: sp.key, speciesChosen: true, waterEveryDays: sp.waterEveryDays, feedEveryDays: sp.feedEveryDays, light: sp.light, sci: m.sci });
+    const before = CARE_BY_KEY[d.speciesKey]; // "Scan again" keeps a light she picked on the scan card (1.15.14)
+    const light = previous && before && d.light !== before.light ? d.light : sp.light;
+    Object.assign(d, { speciesKey: sp.key, speciesChosen: true, waterEveryDays: sp.waterEveryDays, feedEveryDays: sp.feedEveryDays, light, sci: m.sci });
     const nm = m.common && m.common.length <= 40 ? m.common : sp.generic ? m.sci : sp.name.replace(/ \(.*\)$/, '');
     suggestedName = nm.slice(0, 40).replace(/^./, x => x.toUpperCase());
     if (!d.name.trim()) d.name = suggestedName;
   }
   d.fromScan = m ? { suggestedName, name: m.common || m.sci, sci: m.sci, score: m.score, how: m.care ? m.care.how : 'general' } : null;
+  d.planApplied = false; // Add plant fits this species' guide care to her pot, size and light once
   if (photo) { if (d.newPhoto) URL.revokeObjectURL(d.newPhoto.url); d.newPhoto = { ...photo, url: URL.createObjectURL(photo.thumb) }; }
   state.draft = d;
   d.stage = 1;
@@ -891,6 +925,7 @@ function leaveScan() {
   stopCamera();
   releaseShots();
   document.body.classList.remove('sheet-open');
+  sheetOutside(false);
   clearTrace();
   Object.assign(scan, { lastSheet: null, els: null, video: null, phase: 'idle', shot: null, shotURL: null, ema: null, prevGray: null, mask: null, box: null });
   if (scan.ro) { scan.ro.disconnect(); scan.ro = null; }
@@ -907,7 +942,8 @@ function viewScan(r) {
   video.muted = true; video.setAttribute('webkit-playsinline', '');
   const E = scan.els = {
     review: h('div', { class: 'scan-review', hidden: true }),
-    auto: h('button', { type: 'button', class: 'scan-glass scan-auto', 'aria-pressed': 'true', onclick: () => {
+    // One fixed name for VoiceOver, "Auto capture, on/off" (1.15.14); the visible word still says Auto or Manual.
+    auto: h('button', { type: 'button', class: 'scan-glass scan-auto', 'aria-label': 'Auto capture', 'aria-pressed': 'true', onclick: () => {
       scan.auto = !scan.auto;
       scan.steadyMs = 0;
       E.auto.textContent = scan.auto ? 'Auto' : 'Manual';

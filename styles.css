@@ -280,6 +280,10 @@ textarea.input { min-height: 96px; resize: vertical; }
 .sheet-head .link-btn { justify-self: start; text-decoration: none; }
 .sheet-head .btn { justify-self: end; }
 .sheet-body { padding: 16px; }
+.draft-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; padding: 8px 8px 8px 14px;
+  border-radius: var(--radius); background: var(--green-soft); color: var(--text); }
+.draft-note p { margin: 0; font-size: .9375rem; }
+.draft-note .link-btn { flex: none; min-height: 44px; }
 .species-list { max-height: 264px; overflow-y: auto; border: 1.5px solid var(--line); border-radius: 12px; margin-top: 8px; }
 .species-opt { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; text-align: left; min-height: 52px; padding: 8px 14px; border: 0; border-top: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; cursor: pointer; }
 .species-opt:first-child { border-top: 0; }
@@ -1365,7 +1369,7 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .scan-gallery figure { flex: 0 0 84%; position: relative; margin: 0; scroll-snap-align: start; }
 .scan-gallery figure:only-child { flex-basis: 100%; }
 .scan-gallery img { display: block; width: 100%; height: clamp(115px,21dvh,220px); object-fit: cover; border-radius: 18px; }
-.scan-gallery figcaption { position: absolute; left: 10px; bottom: 10px; padding: 4px 9px; color: white; background: #061b12d9; font-size: .8rem; border-radius: 16px; }
+.scan-gallery figcaption { position: absolute; left: 10px; bottom: 10px; padding: 4px 9px; color: white; background: #061b12d9; font-size: .8125rem; border-radius: 16px; }
 .featured-match .match { grid-template-columns: 1fr; background: var(--green-soft); border: none; }
 .featured-match .match > :first-child { display: none; }
 .featured-match .match-name { font-size: 1.35rem; }
@@ -1378,8 +1382,12 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
   @keyframes smart-reveal { from { opacity: .4; transform: translateY(6px); } }
 }
 /* The scanner never zooms: a double tap on the camera (people tap to focus) zoomed the page on iPhone, so the
-   camera filled the screen and every button was off screen. pan-y keeps scrolling in review and the sheet. */
-.view.scan { touch-action: pan-y; }
+   camera filled the screen and every button was off screen. pan-y keeps scrolling in review. The results sheet
+   (1.15.14) also pans sideways: WebKit intersects touch-action down the tree, so pan-y on the whole view also
+   stopped the reference photos from swiping. manipulation = pans + pinch, never double-tap zoom. */
+.view.scan { touch-action: manipulation; }
+.view.scan > :not(.scan-sheet, .scan-backdrop) { touch-action: pan-y; }
+.scan-sheet { touch-action: pan-x pan-y; }
 /* Phone turned sideways (iOS ignores the manifest's portrait lock): the live camera fits the screen with the
    controls in a column on the right. Before 1.15.10 the view was forced 540px tall, so the camera filled a 390px
    screen and the shutter and status were below the edge. */
