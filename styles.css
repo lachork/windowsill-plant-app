@@ -1176,15 +1176,18 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .water-row .primary-action { flex: 1; min-width: 0; min-height: 48px; font-size: 1.06rem; background: #1965c5; border-color: #1965c5; }
 .water-row .still-damp { min-height: 48px; padding-inline: 16px; }
 .profile-facts { margin: 18px 16px 0; border-top: 1px solid var(--line); }
-.fact-row, .doctor-row { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 8px 2px; border-bottom: 1px solid var(--line); color: var(--green-ink); }
-.fact-row > .ico, .doctor-row > .ico { width: 22px; height: 22px; flex: none; }
-.fact-row > span, .doctor-row > span { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
-.fact-row strong, .doctor-row strong { font: 600 1rem/1.25 var(--head); }
-.fact-row small, .doctor-row small { color: var(--muted); font-size: .875rem; }
-.doctor-row { text-decoration: none; border-top: 1px solid var(--line); }
-.doctor-row .chev { width: 20px; height: 20px; color: var(--muted); }
+.fact-row, .doctor-row, .history-row { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 8px 2px; border-bottom: 1px solid var(--line); color: var(--green-ink); }
+.fact-row > .ico, .doctor-row > .ico, .history-row > .ico { width: 22px; height: 22px; flex: none; }
+.fact-row > span, .doctor-row > span, .history-row > span { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.fact-row strong, .doctor-row strong, .history-row strong { font: 600 1rem/1.25 var(--head); }
+.fact-row small, .doctor-row small, .history-row small { color: var(--muted); font-size: .875rem; }
+.doctor-row, .history-row { text-decoration: none; border-top: 1px solid var(--line); }
+.doctor-row .chev, .history-row .chev { width: 20px; height: 20px; color: var(--muted); }
+.history-row { width: 100%; background: none; border-left: 0; border-right: 0; text-align: left; font: inherit; cursor: pointer; }
+.water-row:has(.water-early) { margin-top: 4px; }
+.water-row .water-early { padding-inline: 0; }
 .profile-actions { margin-top: 18px; }
-.profile-tools { align-items: start; position: relative; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px; }
+.profile-tools { align-items: start; position: relative; display: grid; grid-template-columns: repeat(var(--tools, 5),minmax(0,1fr)); gap: 8px; }
 .profile-tools .action { min-height: 60px; font-size: .83rem; padding: 5px 1px; }
 .profile-tools .action .ico { width: 21px; height: 21px; }
 .profile-tools > .action, .profile-tools .profile-more > summary { border: 0; background: var(--green-soft); border-radius: 18px; min-height: 80px; gap: 6px; font-size: .9rem; line-height: 1.25; }
@@ -1238,8 +1241,6 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .stat progress { appearance: none; border-radius: 8px; overflow: hidden; background: #7b9fcf40; }
 .stat progress::-webkit-progress-bar { background: transparent; }
 .stat progress::-webkit-progress-value { background: #3186df; border-radius: 8px; }
-.journal-links { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.journal-links .link-btn { padding: 0; min-height: 44px; font-size: .9rem; }
 #profile-panel h2 { scroll-margin-top: calc(68px + env(safe-area-inset-top)); }
 .growth-span { margin: 12px 0 0; font-size: .9rem; }
 .profile-log .tl-text { overflow-wrap: anywhere; }
@@ -1247,7 +1248,6 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
   .profile-line .btn { padding-inline: 10px; }
   .profile-tabs button { font-size: .88rem; }
   .water-row .still-damp { padding-inline: 12px; }
-  .journal-links .link-btn { font-size: .8rem; }
 }
 
 /* Add and edit plant */

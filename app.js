@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.18.1';
+const APP_VERSION = '1.18.3';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -2016,7 +2016,9 @@ function profileStats(p) {
     d <= 0 && wetHold(p) ? ['Water', 'Check soil today', 'Too wet at its check-up'] :
     [isSnoozed(p) ? 'Recheck' : 'Water', when(d), isSnoozed(p) ? 'Still damp' : 'Every ' + plural(intervalOn(p, start), 'day'),
       h('progress', { max: length, value: Math.max(0, Math.min(length, length - d)), 'aria-label': 'Watering cycle elapsed' })];
-  const water = h('button', { type: 'button', class: 'btn water primary-action', onclick: () => logAction(p, 'water') }, icon('water'), 'Water');
+  // Not due yet: a quiet link instead of the big blue button (1.18.3, Logan found it "in your face").
+  const water = d > 0 ? h('button', { type: 'button', class: 'link-btn water-early', onclick: () => logAction(p, 'water') }, 'Watered it early? Log it')
+    : h('button', { type: 'button', class: 'btn water primary-action', onclick: () => logAction(p, 'water') }, icon('water'), 'Water');
   return h('section', { class: 'profile-stats pad', 'aria-label': 'Watering' },
     h('div', { class: 'water-card stat stat-water' },
       h('span', { class: 'stat-label' }, icon('water'), label), h('strong', { text: value }), h('small', { text: sub }), bar || null,
@@ -2031,11 +2033,11 @@ function profileStats(p) {
 function profileFacts(p) {
   const feed = feedDays(p);
   const when = n => n < 0 ? (n === -1 ? '1 day late' : -n + ' days late') : n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'in ' + plural(n, 'day');
-  const row = (glyph, title, sub) => h('div', { class: 'fact-row fact-' + glyph }, icon(glyph), h('span', null, h('strong', { text: title }), h('small', { text: sub })));
+  const row = (glyph, title, sub) => h('div', { class: 'fact-row fact-' + glyph }, icon(glyph), h('span', null, h('strong', { text: title }), sub ? h('small', { text: sub }) : null));
   return h('div', { class: 'profile-facts' },
     row('feed', feed == null ? 'No feeding schedule' : !growingSeason() ? 'Feeding paused' : feed < 0 ? 'Feeding ' + when(feed) : 'Feed ' + when(feed),
       feed == null ? 'Turn it on in Edit' : growingSeason() ? 'Every ' + plural(p.feedEveryDays, 'day') : 'Out of season'),
-    row('today', ({ 'bright indirect': 'Bright, indirect light' })[p.light] || LIGHT_LABEL[p.light] || 'Light not set', p.room || 'No room set'));
+    row('today', ({ 'bright indirect': 'Bright, indirect light' })[p.light] || LIGHT_LABEL[p.light] || 'Light not set', p.light ? '' : 'Set it in Edit'));
 }
 
 function profileDoctor(p) {
@@ -2113,7 +2115,8 @@ function historyEvents(p) {
   const checkup = new Map(p.checkups.map(c => [c.id, c]));
   p.checkups.forEach((c, i) => {
     add(c.date, 'doctor', 3, i, CAUSE_BY_KEY[c.topCause]?.title || 'Check-up',
-      { text: c.symptoms.map(k => DOC_SYMPTOM[k]?.label).filter(Boolean).join(', '), checkup: c, glyph: 'doctor' });
+      { text: [c.symptoms.map(k => DOC_SYMPTOM[k]?.label).filter(Boolean).join(', '),
+        !c.outcome && c.followUp ? 'Re-check ' + fmt(c.followUp) : ''].filter(Boolean).join(' · '), checkup: c, glyph: 'doctor' });
     (c.outcomes || []).forEach((o, j) => add(o.date, 'doctor', 3, i + (j + 1) / 100, 'Update: ' + OUTCOME_LABEL[o.outcome],
       { text: 'After the ' + fmt(c.date) + ' check-up', checkup: c, glyph: 'doctor' }));
   });
@@ -2201,40 +2204,16 @@ async function addHistoryEntry(p) {
   } });
 }
 
-function profileLog(p, prefs, recent) {
-  const section = h('section', { class: 'section profile-log' }, h('h2', { text: recent ? 'Recent activity' : 'Care history' }));
-  const entries = [...p.log].reverse().sort((a, b) => b.date.localeCompare(a.date));
-  const dates = [...new Set(entries.filter(e => e.type === 'water').map(e => e.date))];
-  if (!recent && dates.length) {
-    const gap = dates.length > 1 ? Math.round(diffDays(dates.at(-1), dates[0]) / (dates.length - 1)) : 0;
-    section.append(h('p', { class: 'muted small', text: plural(dates.length, 'watering day') + (gap ? ' · ' + plural(gap, 'day') + ' apart on average' : '') }));
-  }
-  const items = h('div');
-  const draw = () => {
-    items.replaceChildren();
-    const list = recent ? entries.slice(0, 3) : entries.filter(e => !prefs.filter || e.type === prefs.filter);
-    if (!list.length) items.append(h('p', { class: 'muted', text: entries.length ? 'No matching entries.' : 'Nothing logged yet.' }));
-    let date, group;
-    for (const e of list.slice(0, prefs.limit)) {
-      if (e.date !== date) {
-        date = e.date;
-        group = h('ol', { class: 'timeline' });
-        items.append(h('h3', { class: 'journal-day', text: date === todayKey() ? 'Today' : date === addDays(todayKey(), -1) ? 'Yesterday' : fmt(date, { month: 'short', day: 'numeric', year: 'numeric' }) }), group);
-      }
-      const action = (remove, glyph) => h('button', { class: 'icon-btn small', type: 'button',
-        'aria-label': (remove ? 'Delete ' : 'Edit ') + LOG_LABEL[e.type] + ' on ' + fmt(e.date), onclick: () => changeLog(p, e, remove) }, icon(glyph));
-      group.append(h('li', { class: 'tl-item tl-' + e.type }, h('span', { class: 'tl-dot' }, icon(e.type)),
-        h('div', { class: 'tl-body' }, h('strong', { text: logTitle(e) }), e.text && e.text !== logTitle(e) ? h('p', { class: 'tl-text', text: e.text }) : null),
-        recent ? null : [action(false, 'edit'), action(true, 'trash')]));
-    }
-    if (list.length > prefs.limit) items.append(h('button', { type: 'button', class: 'link-btn',
-      onclick: () => { prefs.limit += 20; draw(); } }, 'Show older entries (' + (list.length - prefs.limit) + ')'));
-  };
-  if (!recent) section.append(h('select', { class: 'input', 'aria-label': 'Filter history', onchange: e => { prefs.filter = e.target.value; prefs.limit = 6; draw(); } },
-    Object.entries({ '': 'All activities', ...LOG_LABEL }).map(([value, text]) => h('option', { value, text, selected: value === prefs.filter }))));
-  draw();
-  section.append(items);
-  return section;
+/* Overview's link to History (1.18.3): the newest entry only, so the Overview doesn't repeat the History tab. */
+function latestActivity(p, open) {
+  const ev = historyEvents(p);
+  if (!ev.length) return null;
+  const sameDay = ev.filter(x => x.date === ev[0].date);
+  const e = sameDay.filter(x => x.log).sort((a, b) => b.i - a.i)[0] || sameDay[0]; // the last thing she logged that day
+  const day = e.date === todayKey() ? 'Today' : e.date === addDays(todayKey(), -1) ? 'Yesterday' : fmtLong(e.date);
+  return h('section', { class: 'section latest-activity' },
+    h('button', { type: 'button', class: 'history-row', onclick: open }, icon('calendar'),
+      h('span', null, h('strong', { text: 'Last: ' + e.title }), h('small', { text: day + ' · See full history' })), icon('next', 'ico chev')));
 }
 
 function viewPlant(r) {
@@ -2284,20 +2263,9 @@ function viewPlant(r) {
       const latest = profilePhotos(p).at(-1);
       if (latest) panel.append(h('section', { class: 'section latest-photo' },
         h('h2', { text: 'Latest growth photo' }), photoButton(p, latest, 'latest-img'), h('small', { text: fmtLong(latest.date) })));
-      panel.append(profileLog(p, prefs, true));
-    } else if (index === 1) panel.append(profileCare(p, sp));
-    else {
-      const links = h('div', { class: 'journal-links pad' });
-      for (const [label, id] of [['Photos', 'h-growth'], ['Check-ups', 'h-checkups'], ['Leaf color', 'h-health'], ['Calendar', 'h-cal']]) {
-        links.append(h('button', { type: 'button', class: 'link-btn', text: label, onclick: () => {
-          const heading = document.getElementById(id);
-          heading.tabIndex = -1;
-          heading.focus({ preventScroll: true });
-          heading.scrollIntoView({ block: 'start' });
-        } }));
-      }
-      panel.append(links, profileHistory(p, prefs), growthGallery(p), checkupSection(p), healthSection(p), calendarSection(p));
-    }
+      panel.append(latestActivity(p, () => { tabs.children[2].focus({ preventScroll: true }); show(2); }));
+    } else if (index === 1) panel.append(profileCare(p, sp), calendarSection(p));
+    else panel.append(growthGallery(p), profileHistory(p, prefs), healthSection(p));
     if (index === 2) requestAnimationFrame(() => {
       const gallery = panel.querySelector('.gallery');
       if (gallery) gallery.scrollLeft = prefs.gallery;
@@ -2327,11 +2295,11 @@ function profileActions(p) {
   const act = (type, label) => h('button', { type: 'button', class: 'action', onclick: () => type === 'note' ? addNote(p) : logAction(p, type) }, icon(type), label);
   const more = h('details', { class: 'profile-more' },
     h('summary', { class: 'action' }, icon('more'), 'More'),
-    h('div', null, act('repot', 'Repot'), h('button', { type: 'button', class: 'action', onclick: () => backdate(p) }, icon('calendar'), 'Different day?'),
+    h('div', null, growingSeason() ? null : act('feed', 'Feed'), act('repot', 'Repot'), h('button', { type: 'button', class: 'action', onclick: () => backdate(p) }, icon('calendar'), 'Different day?'),
       h('button', { type: 'button', class: 'action', onclick: () => { state.reidentify = p.id; go('#/scan'); } }, icon('scan'), 'Identify again'),
       archivePlantButton(p, 'action'), deletePlantButton(p, 'action')));
   return h('div', { class: 'profile-actions pad', role: 'group', 'aria-label': 'Log other care' },
-    h('div', { class: 'profile-tools' }, act('feed', 'Feed'), act('mist', 'Mist'), growthInput(p),
+    h('div', { class: 'profile-tools', style: '--tools:' + (growingSeason() ? 5 : 4) }, growingSeason() ? act('feed', 'Feed') : null, act('mist', 'Mist'), growthInput(p),
       h('label', { class: 'action', for: 'growth-input' }, icon('camera'), 'Photo'), act('note', 'Note'), more));
 }
 
@@ -3625,18 +3593,6 @@ async function setOutcome(p, c, o) {
 }
 
 /* Plant detail: "Something wrong?" and past check-ups. */
-function checkupSection(p) {
-  const sec = h('section', { class: 'section', 'aria-labelledby': 'h-checkups' }, h('h2', { id: 'h-checkups', text: 'Check-ups' }));
-  if (p.checkups.length) sec.append(h('ul', { class: 'rows compact checkups' }, [...p.checkups].reverse().map(c => {
-    const state2 = c.outcome ? { better: 'Better', same: 'About the same', worse: 'Worse' }[c.outcome] : c.followUp ? `Re-check ${fmt(c.followUp)}` : '';
-    return h('li', null, h('button', { type: 'button', class: 'row-link small checkup-row', onclick: () => openCheckup(p, c) },
-      h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: CAUSE_BY_KEY[c.topCause].title }),
-        h('span', { class: 'row-sub', text: fmt(c.date, { month: 'short', day: 'numeric', year: 'numeric' }) + (state2 ? ` · ${state2}` : '') })), icon('next')));
-  })));
-  else sec.append(h('p', { class: 'muted small', text: 'If something looks off, a quick check-up helps figure out why.' }));
-  sec.append(h('a', { class: 'btn secondary', href: `#/doctor/plant/${encodeURIComponent(p.id)}` }, icon('doctor'), 'Something wrong?'));
-  return sec;
-}
 function outcomeHistory(c) {
   const list = (Array.isArray(c.outcomes) ? c.outcomes : []).filter(o => o && isKey(o.date) && own(OUTCOME_LABEL, o.outcome)).slice(-20).map(o => ({ date: o.date, outcome: o.outcome }));
   if (!list.length && own(OUTCOME_LABEL, c.outcome) && isKey(c.outcomeDate)) list.push({ date: c.outcomeDate, outcome: c.outcome }); // from before 1.18

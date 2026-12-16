@@ -295,6 +295,12 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   as soft green tiles without borders (80px tall), and Plant Doctor as one "Something wrong?" row (open plans still show
   as cards under it). Logan found a tall water card "way too big" and 44px round tool icons "super small": keep the
   card compact and the tools large. No new boxed tiles or button rows here without asking.
+- Plant page cleanup (1.18.3, Logan's layout review): the big blue Water button shows only when due or late; before that
+  the card has a quiet "Watered it early? Log it" link. Out of season, Feed moves from the tiles into More (the tiles
+  stretch to fill the row, `--tools`). The light row no longer repeats the room. "Recent activity" became one row
+  (`latestActivity`: the newest entry, "See full history" opens the History tab). History = growth photos, the
+  timeline (check-ups carry "Re-check <date>" and a Review button; the separate Check-ups list and jump links are gone),
+  then leaf color checks. "Last 12 weeks" moved to the Care tab.
 - Toast: top of screen; bottom in the add/edit sheet and on plant detail (top would cover Back/Edit), lifted
   above the update banner when that shows (`body.has-update`).
 - Coming back to the app (visibilitychange) only re-renders if the day changed (`state.renderedDay`), so focus and
