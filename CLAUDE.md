@@ -97,7 +97,7 @@ Photos (v1.3): plant records stay tiny (a few hundred bytes), so watering/editin
   the data URLs back to Blobs plant by plant (progress toast, yields between plants). On phones, if preparing
   took > 2.5s, a "Backup ready · Save backup" dialog gets a fresh tap for the share sheet.
 `normalizePlant()` sanitizes every plant (incl. snoozeUntil/suggestDismissedUntil) on load and on backup
-import. It never trims `growth` or `checkups` (1.15.7): limits are enforced when adding, never by silent eviction.
+import. It never trims `growth` or `checkups` (1.15.8): limits are enforced when adding, never by silent eviction.
 Restore bounds future dates with `boundCareDates(p, backupDay(exportedAt))`: every choice that sets a date lives in
 `CARE_DELAYS` and `MAX_AHEAD` derives from it (snooze 7, feed 3, follow-up 14 days past the backup day). Further out:
 pause/feed snooze dropped, an open follow-up kept but due today. Past dates are kept as stored. Add a new picker
@@ -109,7 +109,7 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
 - Interval × 1.3 (rounded) when winter adjustment is active (`isWinterOn(date)`): on / off / auto (Nov–Feb north,
   May–Aug south). Hemisphere is guessed from the timezone on first launch.
 - Pot gauge (`scheduleLeft()`) = 1 − daysSinceWater / interval, clamped 0..1. It is schedule progress, NOT soil
-  moisture (1.15.7): the shelf aria-label says "Pot gauge: N of M days left until the next soil check" (`gaugeText`),
+  moisture (1.15.8): the shelf aria-label says "Pot gauge: N of M days left until the next soil check" (`gaugeText`),
   never a percentage, and the Care tab explains it. Unknown history keeps the question mark.
 - Logging: `logAction(p, type, text?, date?)` — every log has Undo in the toast. "Different day?" backdates
   (max today). "Water all (N)" appears with 2+ due plants; one Undo reverts all. Watering clears snoozeUntil.
@@ -168,7 +168,7 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
 - Buttons match the result: too wet leads with Pause watering (root rot suggests 7 days); too thirsty offers Water now
   (hidden once watered) and no pause. Checklist ticks save one after another (`tickSave`), because overlapping saves
   of one plant look like an edit from another window.
-- Check-up limit (1.15.7, `makeRoomForCheckup`): at 20, a new check-up asks before removing the oldest FINISHED one
+- Check-up limit (1.15.8, `makeRoomForCheckup`): at 20, a new check-up asks before removing the oldest FINISHED one
   (outcome or no follow-up) that no recovery photo links to. If every one is open or linked, nothing is saved and a
   dialog says why. Color checks keep the latest 24 (`MAX_HEALTH`); the toast names the reading that was replaced.
 - Result actions (plant only): Log what I did (note, prefilled with the ticked steps), Pause watering (snooze 3/5/7),
@@ -316,7 +316,7 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
 
 ## Other v1.4 features
 - Plant-sitter sheet (`#/sitter`, Settings → Going away?): each plant with next water, how much (`sp.amount`) and the
-  pet warning (always). 1.15.7: one projection `sitterSheet(opts)` feeds the preview, Print and "Share as a file"
+  pet warning (always). 1.15.8: one projection `sitterSheet(opts)` feeds the preview, Print and "Share as a file"
   (`shareSitter`, `escHTML`). "What to include": private notes OFF by default, photos and room names on, plus an
   optional note for the sitter. Choices live in `sitterOpts` only while the sheet is open (reset on leave, not saved).
 - Spring repotting check on Today (Mar–Apr north, Sep–Oct south): plants with no repot log (or acquired) 12+ months ago.

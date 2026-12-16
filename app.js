@@ -3,10 +3,10 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.15.7';
+const APP_VERSION = '1.15.8';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
-/* Every way to push a date into the future, in days (1.15.7). The pickers use these lists and backup restore
+/* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
  * derives its limits from them, so a new choice can't be silently dropped on restore again. */
 const CARE_DELAYS = {
   stillDamp: [1, 2, 3],      // "Still damp?" on Today and the plant (snoozeUntil)
@@ -2124,7 +2124,7 @@ function careSummary(fs, d) {
   return `It isn’t in the care guide by name, so it gets general ${sp.groupLabel.toLowerCase()} care: ${sched}.`;
 }
 function waterAmount(p) { const sp = CARE_BY_KEY[p.speciesKey]; return sp && sp.amount ? sp.amount : 'Water slowly until it runs out of the bottom, then empty the saucer.'; }
-/* Plant-sitter sheet (1.15.7): ONE projection feeds the on-screen preview, Print and Share as a file, so what she
+/* Plant-sitter sheet (1.15.8): ONE projection feeds the on-screen preview, Print and Share as a file, so what she
  * sees is exactly what leaves the phone. Private plant notes are off by default; photos and rooms are a choice; the
  * pet warning is always included. The choices and the sitter note live only while the sheet is open (no new field). */
 const SITTER_DEFAULTS = { notes: false, photos: true, rooms: true, note: '' };
@@ -2553,7 +2553,7 @@ function normalizePlant(x) {
     photoId: pid(x.photoId), thumbId: pid(x.thumbId),
     photo: img(x.photo), thumb: img(x.thumb), // legacy data URLs: only kept if converting them failed (or in a backup being imported)
     log: (Array.isArray(x.log) ? x.log : []).filter(e => e && own(LOG_LABEL, e.type) && isKey(e.date)).map(e => e.text ? { type: e.type, date: e.date, text: str(e.text, 500) } : { type: e.type, date: e.date }),
-    growth: (Array.isArray(x.growth) ? x.growth : []).filter(g => g && isKey(g.date) && (img(g.photo) || pid(g.id))) // never trimmed here: the limit is enforced when adding (1.15.7)
+    growth: (Array.isArray(x.growth) ? x.growth : []).filter(g => g && isKey(g.date) && (img(g.photo) || pid(g.id))) // never trimmed here: the limit is enforced when adding (1.15.8)
       .map(g => ({ id: str(g.id, 80) || uid(), date: g.date, ...(img(g.photo) ? { photo: g.photo } : {}),
         ...(pid(g.checkupId) ? { checkupId: g.checkupId } : {}) })),
     sample: !!x.sample,
@@ -2904,7 +2904,7 @@ function docAsk() {
   draw(null);
   return wrap;
 }
-/* A plant keeps MAX_CHECKUPS check-ups (1.15.7). A new one never silently removes an older one: only a finished
+/* A plant keeps MAX_CHECKUPS check-ups (1.15.8). A new one never silently removes an older one: only a finished
  * check-up (an outcome, or no follow-up) that no recovery photo links to can make room, and only after asking.
  * Otherwise nothing is saved and she is told what to do. Returns the check-ups to keep, or null. */
 async function makeRoomForCheckup(p) {

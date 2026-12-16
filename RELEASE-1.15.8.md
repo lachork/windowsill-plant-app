@@ -1,10 +1,10 @@
-# Windowsill 1.15.7 · Protect real records
+# Windowsill 1.15.8 · Protect real records
 
-Branch `repair/v1.15.7-protect-records`, started from `main` at 19a77eb (1.15.6, cache windowsill-v40).
-This release: APP_VERSION 1.15.7, cache windowsill-v41. Not deployed: merging to `main` publishes it on GitHub Pages.
+Branch `repair/v1.15.7-protect-records` (the branch name predates the renumbering), started from `main` at 19a77eb
+(1.15.6) and brought up to date with c51ec8b (1.15.7, cause reasons). This release: APP_VERSION 1.15.8, cache
+windowsill-v42.
 
-The brief called this release v1.15.4, but 1.15.4–1.15.6 were already used by the Doctor and winter fixes, so the
-next free number is 1.15.7.
+The brief called this release v1.15.4, but 1.15.4–1.15.7 were already used by the Doctor and reason fixes.
 
 ## Findings and evidence
 
@@ -31,8 +31,8 @@ still unverified.
 |---|---|
 | Baseline 1.15.6, `npx playwright test --project=iphone-chromium` | 189 passed, 1 skipped |
 | New `tests/repair.spec.js` on 1.15.6 | 9 failed |
-| New tests on 1.15.7, `--repeat-each 4` | 36 passed |
-| Full suite on 1.15.7 | 198 passed, 1 skipped |
+| New tests on 1.15.8, `--repeat-each 4` | 36 passed |
+| Full suite on 1.15.8 (with 1.15.7 merged) | 199 passed, 1 skipped |
 | `git diff --check` | clean |
 
 The skip is the opt-in real Pl@ntNet call (`REAL_PLANTNET=1`), which stays mocked. axe-core light and dark covers
@@ -50,17 +50,17 @@ request, permission or stored field.
 
 ## Compatibility, migration and rollback
 
-There's no migration. Data written by 1.15.7 is readable by 1.15.6. Two downgrade caveats:
-- 1.15.6 trims check-ups to 20 on load. A plant that gained more than 20 by importing an old backup would lose the
-  extras the next time 1.15.6 saves it.
-- Restoring a 1.15.7 backup in 1.15.6 still drops pauses longer than 3 days. That is the original bug.
+There's no migration. Data written by 1.15.8 is readable by 1.15.7. Two downgrade caveats:
+- 1.15.7 trims check-ups to 20 on load. A plant that gained more than 20 by importing an old backup would lose the
+  extras the next time 1.15.7 saves it.
+- Restoring a 1.15.8 backup in 1.15.7 still drops pauses longer than 3 days. That is the original bug.
 
-Rollback: revert the merge commit on `main` and bump CACHE_VERSION again (windowsill-v42). Phones pick it up on their
+Rollback: revert the merge commit on `main` and bump CACHE_VERSION again (windowsill-v43). Phones pick it up on their
 next launch.
 
 ## Five-minute iPhone check (installed app)
 
-1. Settings → About shows 1.15.7.
+1. Settings → About shows 1.15.8.
 2. Plant Doctor → a too-wet result → Pause watering 7 days. Export a backup, import it, and the plant still says
    "Checking again" for the same day.
 3. Going away? → the sheet shows no notes. Untick Photos and Room names, type a sitter note, then Share as a file.
