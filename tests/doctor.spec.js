@@ -138,7 +138,7 @@ test('"Something wrong?" on a plant skips step 1; back returns to the plant; spe
   await boot(page, { time: '2027-06-10T09:00' });
   const [id] = await seed(page, [{ name: 'Callie', speciesKey: 'calathea', acquiredDate: '2026-01-01', log: [{ type: 'water', date: '2027-06-08' }] }]);
   await page.evaluate(id => { location.hash = '#/plant/' + id; }, id);
-  await page.getByRole('link', { name: 'Check-up', exact: true }).click();
+  await page.getByRole('link', { name: /Something wrong\?/ }).click();
   await stepReady(page, '#/doctor/see');
   await expect(page.locator('.page-head .muted')).toContainText('for Callie');
   await page.locator('.sym-tile', { hasText: 'Brown crispy tips' }).click();

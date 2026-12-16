@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.15.12';
+const APP_VERSION = '1.15.13';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -1786,31 +1786,44 @@ function photoComparison(p, photos) {
   return h('div', { class: 'photo-compare' }, selectors.map((s, i) => h('label', null, i ? 'After' : 'Before', s)), stage);
 }
 
+/* Overview (1.15.13): one water card (status + Water + Still damp), quiet feed/light lines, round care tools,
+   and Plant Doctor as one row. Everything from the old three tiles and five boxed buttons is still here. */
 function profileStats(p) {
   const start = lastOf(p, 'water') || p.acquiredDate;
   const length = Math.max(1, diffDays(start, dueDate(p)));
-  const d = daysUntil(p), feed = feedDays(p);
+  const d = daysUntil(p);
   const when = n => n < 0 ? dueText(n) : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : 'In ' + plural(n, 'day');
-  const tile = (glyph, label, value, sub, extra) => h('div', { class: 'stat stat-' + glyph },
-    h('span', null, icon(glyph), label), h('strong', { text: value }), h('small', { text: sub }), extra);
-  return h('div', { class: 'profile-stats pad' },
-    needsSoilCheck(p) ? tile('water', 'Check soil', isSnoozed(p) ? when(d) : 'Today', 'Last watering unknown') :
-    d <= 0 && wetHold(p) ? tile('water', 'Check soil', 'Today', 'Too wet at its check-up') :
-    tile('water', isSnoozed(p) ? 'Recheck' : 'Water', when(d), isSnoozed(p) ? 'Still damp' : 'Every ' + plural(intervalOn(p, start), 'day'),
-      h('progress', { max: length, value: Math.max(0, Math.min(length, length - d)), 'aria-label': 'Watering cycle elapsed' })),
-    tile('feed', 'Feed', feed == null ? 'Off' : growingSeason() ? when(feed) : 'Paused',
-      feed == null ? 'No schedule' : growingSeason() ? 'Every ' + plural(p.feedEveryDays, 'day') : 'Out of season'),
-    tile('today', 'Light', LIGHT_LABEL[p.light] || 'Not set', p.room || 'No room set'));
+  const lower = t => t.charAt(0).toLowerCase() + t.slice(1);
+  const [label, value, sub, bar] =
+    needsSoilCheck(p) ? ['Water', 'Check soil ' + lower(isSnoozed(p) ? when(d) : 'Today'), 'Last watering unknown'] :
+    d <= 0 && wetHold(p) ? ['Water', 'Check soil today', 'Too wet at its check-up'] :
+    [isSnoozed(p) ? 'Recheck' : 'Water', when(d), isSnoozed(p) ? 'Still damp' : 'Every ' + plural(intervalOn(p, start), 'day'),
+      h('progress', { max: length, value: Math.max(0, Math.min(length, length - d)), 'aria-label': 'Watering cycle elapsed' })];
+  const water = h('button', { type: 'button', class: 'btn water primary-action', onclick: () => logAction(p, 'water') }, icon('water'), 'Water');
+  return h('section', { class: 'profile-stats pad', 'aria-label': 'Watering' },
+    h('div', { class: 'water-card stat stat-water' },
+      h('span', { class: 'stat-label' }, icon('water'), label), h('strong', { text: value }), h('small', { text: sub }), bar || null,
+      water, d <= 0 ? h('button', { type: 'button', class: 'link-btn still-damp', onclick: () => snooze(p) }, 'Still damp? Check again later') : null));
+}
+
+function profileFacts(p) {
+  const feed = feedDays(p);
+  const when = n => n < 0 ? (n === -1 ? '1 day late' : -n + ' days late') : n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'in ' + plural(n, 'day');
+  const row = (glyph, title, sub) => h('div', { class: 'fact-row fact-' + glyph }, icon(glyph), h('span', null, h('strong', { text: title }), h('small', { text: sub })));
+  return h('div', { class: 'profile-facts' },
+    row('feed', feed == null ? 'No feeding schedule' : !growingSeason() ? 'Feeding paused' : feed < 0 ? 'Feeding ' + when(feed) : 'Feed ' + when(feed),
+      feed == null ? 'Turn it on in Edit' : growingSeason() ? 'Every ' + plural(p.feedEveryDays, 'day') : 'Out of season'),
+    row('today', ({ 'bright indirect': 'Bright, indirect light' })[p.light] || LIGHT_LABEL[p.light] || 'Light not set', p.room || 'No room set'));
 }
 
 function profileDoctor(p) {
   const sec = h('section', { class: 'section profile-doctor' },
-    h('div', { class: 'profile-line' }, h('h2', { text: 'Plant Doctor' }),
-      h('a', { class: 'btn secondary small', href: '#/doctor/plant/' + encodeURIComponent(p.id) }, icon('doctor'), 'Check-up')));
+    h('a', { class: 'doctor-row', href: '#/doctor/plant/' + encodeURIComponent(p.id) }, icon('doctor'),
+      h('span', null, h('strong', { text: 'Something wrong?' }), h('small', { text: 'Start a check-up with Plant Doctor' })), icon('next', 'ico chev')));
   const active = p.checkups.filter(c => !c.outcome && c.followUp).sort((a, b) => a.followUp.localeCompare(b.followUp));
   const last = p.checkups.at(-1);
   if (last && !last.outcome && !last.followUp) active.push(last);
-  if (!active.length) sec.append(h('p', { class: 'muted small', text: last ? 'See past check-ups in History.' : 'Check symptoms or take a closer look at a leaf.' }));
+  if (!active.length && last) sec.append(h('p', { class: 'muted small', text: 'See past check-ups in History.' }));
   for (const c of active) {
     const cause = CAUSE_BY_KEY[c.topCause];
     const todo = cause.steps.filter((_, i) => !c.checklistDone.includes(c.topCause + ':' + i));
@@ -1938,7 +1951,7 @@ function viewPlant(r) {
     panel.setAttribute('aria-labelledby', 'profile-tab-' + index);
     panel.replaceChildren();
     if (index === 0) {
-      panel.append(profileStats(p), profileActions(p), profileDoctor(p));
+      panel.append(profileStats(p), profileFacts(p), profileActions(p), profileDoctor(p));
       const latest = profilePhotos(p).at(-1);
       if (latest) panel.append(h('section', { class: 'section latest-photo' },
         h('h2', { text: 'Latest growth photo' }), photoButton(p, latest, 'latest-img'), h('small', { text: fmtLong(latest.date) })));
@@ -1987,9 +2000,7 @@ function profileActions(p) {
     h('summary', { class: 'action' }, icon('more'), 'More'),
     h('div', null, act('repot', 'Repot'), h('button', { type: 'button', class: 'action', onclick: () => backdate(p) }, icon('calendar'), 'Different day?'),
       deletePlantButton(p, 'action')));
-  const water = h('button', { type: 'button', class: 'btn water primary-action', onclick: () => logAction(p, 'water') }, icon('water'), 'Water');
-  return h('div', { class: 'profile-actions pad', role: 'group', 'aria-label': 'Log care' },
-    h('div', { class: 'profile-line' }, water, daysUntil(p) <= 0 ? h('button', { type: 'button', class: 'btn secondary', onclick: () => snooze(p) }, 'Still damp') : null),
+  return h('div', { class: 'profile-actions pad', role: 'group', 'aria-label': 'Log other care' },
     h('div', { class: 'profile-tools' }, act('feed', 'Feed'), act('mist', 'Mist'), growthInput(p),
       h('label', { class: 'action', for: 'growth-input' }, icon('camera'), 'Photo'), act('note', 'Note'), more));
 }

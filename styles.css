@@ -1149,37 +1149,44 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .profile-tabs [aria-selected=true] { color: var(--green-ink); }
 #profile-panel :is(button, input, a, summary, select) { scroll-margin-top: calc(62px + env(safe-area-inset-top)); }
 #profile-panel > .section:first-child, #profile-panel > div > .section:first-child { padding-top: 4px; }
-.profile-stats { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 7px; }
 .stat { border-radius: 17px; padding: 11px 10px; display: flex; flex-direction: column; gap: 4px; color: var(--green-ink); background: var(--green-soft); overflow-wrap: anywhere; }
 .stat-water { color: #14569a; background: #e8f3ff; }
 .stat-today { color: #815315; background: #fff3d9; }
-.stat > span { display: flex; align-items: center; gap: 5px; font-size: .85rem; font-weight: 700; }
 .stat .ico { width: 17px; height: 17px; }
-.stat strong { font: 600 1.02rem/1.16 var(--head); }
-.stat small { line-height: 1.25; }
-.stat progress { width: 100%; height: 6px; border: 0; margin-top: auto; accent-color: #2874cb; }
-@supports (grid-template-rows: subgrid) {
-  .profile-stats { row-gap: 4px; }
-  .profile-stats .stat { display: grid; grid-row: span 4; grid-template-rows: subgrid; grid-template-columns: minmax(0,1fr); }
-}
-.profile-actions { margin-top: 12px; }
-.profile-line { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
-.profile-line .primary-action { flex: 1; min-width: 0; background: #1965c5; }
-.profile-line .secondary { min-height: 46px; }
-.profile-line h2 { margin: 0; }
-.profile-tools { align-items: start; position: relative; margin-top: 9px; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; }
+.stat progress { width: 100%; height: 6px; border: 0; accent-color: #2874cb; }
+/* 1.15.13 Overview: one water card, quiet facts, round tools, Plant Doctor as a row */
+.profile-stats { margin-top: 4px; }
+.water-card { border-radius: 22px; padding: 16px 16px 6px; gap: 0; }
+.water-card .stat-label { display: flex; align-items: center; gap: 6px; font: 700 .9rem var(--head); }
+.water-card strong { font: 700 1.75rem/1.15 var(--head); margin-top: 6px; }
+.water-card small { font-size: 1rem; line-height: 1.3; margin-top: 4px; }
+.water-card progress { margin-top: 12px; }
+.water-card .primary-action { width: 100%; min-height: 54px; margin: 16px 0 10px; font-size: 1.15rem; background: #1965c5; border-color: #1965c5; }
+.water-card .still-damp { align-self: center; margin: -6px 0 2px; color: inherit; font-weight: 700; }
+.profile-facts { margin: 22px 16px 0; border-top: 1px solid var(--line); }
+.fact-row, .doctor-row { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 8px 2px; border-bottom: 1px solid var(--line); color: var(--green-ink); }
+.fact-row > .ico, .doctor-row > .ico { width: 22px; height: 22px; flex: none; }
+.fact-row > span, .doctor-row > span { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.fact-row strong, .doctor-row strong { font: 600 1rem/1.25 var(--head); }
+.fact-row small, .doctor-row small { color: var(--muted); font-size: .875rem; }
+.doctor-row { text-decoration: none; border-top: 1px solid var(--line); }
+.doctor-row .chev { width: 20px; height: 20px; color: var(--muted); }
+.profile-actions { margin-top: 22px; }
+.profile-tools { align-items: start; position: relative; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 4px; }
 .profile-tools .action { min-height: 60px; font-size: .83rem; padding: 5px 1px; }
 .profile-tools .action .ico { width: 21px; height: 21px; }
+.profile-tools > .action, .profile-more > summary { border: 0; background: none; min-height: 76px; gap: 6px; line-height: 1.25; }
+.profile-tools > .action .ico, .profile-tools .profile-more > summary .ico { width: 24px; height: 24px; padding: 10px; box-sizing: content-box; border-radius: 50%; background: var(--green-soft); }
 .profile-tools input:focus-visible + label { outline: 3px solid var(--blue); }
 .profile-more summary::-webkit-details-marker { display: none; }
-.profile-more[open] summary { background: var(--green-soft); }
-.profile-more[open] { padding-bottom: 68px; }
+.profile-more[open] summary .ico { background: var(--green); color: #fff; }
+.profile-more[open] { padding-bottom: 72px; }
 .profile-more > div { position: absolute; inset: auto 0 0; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
 .sheet-choice.delete-plant { margin-top: 6px; border-top: 1px solid var(--line); }
 .sheet-choice.delete-plant, .sheet-choice.delete-plant .ico, .profile-tools .delete-plant { color: var(--danger); }
-.profile-doctor { margin: 16px 16px 0; border-radius: 20px; padding: 12px 14px; background: var(--green-soft); }
-.profile-doctor p { margin: 5px 0; }
-.plan-card { padding: 10px 12px; border-radius: 14px; background: var(--card); margin-top: 10px; }
+.profile-doctor { margin: 22px 16px 0; padding: 0; }
+.profile-doctor p { margin: 8px 2px 0; }
+.plan-card { padding: 10px 12px; border-radius: 14px; background: var(--green-soft); margin-top: 10px; }
 .plan-card summary { cursor: pointer; padding: 9px 0; font-weight: 700; }
 .plan-link { display: flex; width: 100%; align-items: center; justify-content: space-between; font: inherit; text-align: left; background: transparent; border: 0; color: var(--green-ink); padding: 0; cursor: pointer; min-height: 46px; }
 .plan-link small { display: block; color: var(--muted); }
@@ -1227,8 +1234,7 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 @media (max-width: 355px) {
   .profile-line .btn { padding-inline: 10px; }
   .profile-tabs button { font-size: .88rem; }
-  .stat { padding: 10px 7px; }
-  .stat strong { font-size: .93rem; }
+  .water-card strong { font-size: 1.55rem; }
   .journal-links .link-btn { font-size: .8rem; }
 }
 

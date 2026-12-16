@@ -180,3 +180,21 @@ test('secondary care actions and correcting watering dates update the profile @w
   await expect(page.locator('.stat-water')).toContainText('In 6 days');
   expect(errors).toEqual([]);
 });
+
+test('1.15.13 overview: water status, Water and Still damp share one card; other care stays one tap away', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const [due, fine] = await seed(page, [{ name: 'Due', waterEveryDays: 7, acquiredDate: '2027-01-01', log: [{ type: 'water', date: '2027-06-01' }] },
+    { name: 'Fine', waterEveryDays: 7, feedEveryDays: null, acquiredDate: '2027-01-01', log: [{ type: 'water', date: '2027-06-09' }] }]);
+  await page.evaluate(id => { location.hash = '#/plant/' + id; }, due);
+  const card = page.locator('.water-card');
+  await expect(card.locator('.primary-action')).toBeVisible();
+  await expect(card.locator('.still-damp')).toBeVisible();
+  await expect(page.locator('.profile-tools > .action')).toHaveCount(4);
+  await expect(page.locator('.profile-facts .fact-row')).toHaveCount(2);
+  await page.evaluate(id => { location.hash = '#/plant/' + id; }, fine);
+  await expect(page.locator('.stat-water')).toContainText('In 6 days');
+  await expect(page.locator('.still-damp')).toHaveCount(0);
+  await expect(page.locator('.profile-facts')).toContainText('No feeding schedule');
+  await expect(page.locator('.doctor-row')).toHaveAttribute('href', '#/doctor/plant/' + encodeURIComponent(fine));
+  expect(errors).toEqual([]);
+});

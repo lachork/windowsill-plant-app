@@ -144,8 +144,7 @@ test('profile returns to the same position on Today and keeps the stat rows alig
   expect(before[1]).toBeGreaterThan(100);
   await page.locator('.shelf-pot').last().click();
   await page.waitForSelector('.profile-stats');
-  const rows = await page.locator('.stat small').evaluateAll(els => els.map(el => el.getBoundingClientRect().top));
-  expect(new Set(rows).size).toBe(1);
+  await expect(page.locator('.water-card .primary-action')).toBeInViewport();
   await page.click('[aria-label="Back to Today"]');
   await page.waitForSelector('.shelf');
   expect(await position()).toEqual(before);
