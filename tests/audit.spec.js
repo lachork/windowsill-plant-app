@@ -400,3 +400,153 @@ test('A29b reduced motion: a still outline, no animation loop', async ({ page, e
   expect(await page.evaluate(() => scan.traceRaf)).toBe(0);
   expect(await page.evaluate(() => { const c = scan.els.trace, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 0; return n; })).toBeGreaterThan(2000);
 });
+
+/* ---------- 1.15.14 audit (findings in AUDIT.md, section "1.15.14") ---------- */
+
+test('A30 two quick care taps on one plant both save (no false "changed in another window")', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const [id] = await seed(page, [{ name: 'Busy', waterEveryDays: 5, feedEveryDays: 30, acquiredDate: '2027-06-01', log: [{ type: 'water', date: '2027-06-08' }] }]);
+  await page.evaluate(id => Promise.all([logAction(byId(id), 'feed'), logAction(byId(id), 'mist')]), id);
+  await expect(page.locator('#toast')).not.toContainText(/another window/);
+  const stored = await page.evaluate(async id => (await DB.getPlant(id)).log.map(x => x.type), id);
+  expect(stored).toEqual(['water', 'feed', 'mist']);
+  expect(await page.evaluate(id => byId(id).log.length, id)).toBe(3);
+});
+
+test('A31 a left-over edit draft never deletes a profile photo chosen since (and backup still works)', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const id = await page.evaluate(async () => {
+    const blob = () => new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' });
+    const p = normalizePlant({ name: 'Fern', acquiredDate: '2027-06-01', photoId: 'old-main', thumbId: 'old-thumb' });
+    state.plants.push(p);
+    await DB.putPlantAndPhotos(p, [{ id: 'old-main', plantId: p.id, kind: 'main', date: '2027-06-01', blob: blob() }, { id: 'old-thumb', plantId: p.id, kind: 'thumb', date: '2027-06-01', blob: blob() }]);
+    return p.id;
+  });
+  await page.evaluate(id => { location.hash = '#/edit/' + id; }, id);
+  await page.waitForSelector('#f-name');
+  await page.evaluate(id => { location.hash = '#/plant/' + id; }, id);      // left without Cancel: the draft stays
+  await page.waitForSelector('.detail-head');
+  await page.evaluate(async id => {                                       // like "Use as profile photo"
+    const blob = new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' }), p = byId(id);
+    p.photoId = 'new-main'; p.thumbId = 'new-thumb';
+    await DB.putPlantAndPhotos(p, [{ id: 'new-main', plantId: id, kind: 'main', date: '2027-06-10', blob }, { id: 'new-thumb', plantId: id, kind: 'thumb', date: '2027-06-10', blob }], ['old-main', 'old-thumb']);
+  }, id);
+  await page.evaluate(id => { location.hash = '#/edit/' + id; }, id);
+  await page.fill('#f-name', 'Fern renamed');
+  await page.click('.sheet-head button[type="submit"]');
+  await expect(page.locator('#toast')).toContainText('Saved');
+  const r = await page.evaluate(async id => ({ p: byId(id).photoId, main: !!(await DB.getPhoto('new-main')), thumb: !!(await DB.getPhoto('new-thumb')) }), id);
+  expect(r).toEqual({ p: 'new-main', main: true, thumb: true });
+});
+
+test('A32 a left-over edit draft shows the plant as it is now and saves without a false conflict', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const [id] = await seed(page, [{ name: 'Pothos', waterEveryDays: 7, acquiredDate: '2027-06-01' }]);
+  await page.evaluate(id => { location.hash = '#/edit/' + id; }, id);
+  await page.waitForSelector('#f-name');
+  await page.evaluate(id => { location.hash = '#/plant/' + id; }, id);
+  await page.waitForSelector('.detail-head');
+  await page.evaluate(async id => { const p = byId(id); p.waterEveryDays = 11; await savePlant(p); }, id);   // e.g. "Update to 11 days"
+  await page.evaluate(id => { state.focusField = 'f-water'; location.hash = '#/edit/' + id; }, id);
+  await expect(page.locator('#f-water')).toHaveValue('11');
+  await page.click('button[aria-label="Increase watering interval"]');
+  await page.click('.sheet-head button[type="submit"]');
+  await expect(page.locator('#toast')).toContainText('Saved');
+  expect(await page.evaluate(async id => (await DB.getPlant(id)).waterEveryDays, id)).toBe(12);
+});
+
+test('A33 Plant Doctor "Change watering schedule" opens the Care step with the field focused; Back after Save leaves the form', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const [id] = await seed(page, [{ name: 'Ivy', waterEveryDays: 7, acquiredDate: '2027-06-01' }]);
+  await page.evaluate(id => { location.hash = '#/plant/' + id; }, id);
+  await page.waitForSelector('.detail-head');
+  await page.evaluate(id => { state.focusField = 'f-water'; location.hash = '#/edit/' + id; }, id);
+  await expect(page.locator('#f-water')).toBeVisible();
+  await expect(page.locator('#f-water')).toBeFocused();
+  await page.click('.sheet-head button[type="submit"]');
+  await expect(page).toHaveURL(new RegExp('#/plant/' + id + '$'));
+  await page.goBack();
+  await expect(page.locator('.sheet-head')).toHaveCount(0);           // not the finished Edit form again
+});
+
+test('A34 check-up: a cause none of her symptoms point to never wins; mushy stem is never "Too thirsty"', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const r = await page.evaluate(() => [
+    diagnose({ symptoms: ['sticky'], answers: { under: 'nothing', soil: 'dry' } })[0].key,
+    diagnose({ symptoms: ['bugs'], answers: { under: 'nothing', soil: 'dry' } })[0].key,
+    diagnose({ symptoms: ['mushy', 'yellow', 'droop'], answers: { soil: 'dry', smell: 'earthy', feel: 'soft' } })[0].key]);
+  expect(r[0]).not.toBe('underwater'); expect(r[1]).not.toBe('underwater'); expect(r[2]).not.toBe('underwater');
+});
+
+test('A35 per-plant calendar: watering on schedule does not ask to export again; a pet line for plants with no species', async ({ page, errors }) => {
+  await boot(page, { time: '2026-06-10T09:00' });
+  await page.evaluate(() => { state.settings.winterMode = 'off'; });
+  const [id] = await seed(page, [{ name: 'Mystery', speciesKey: null, waterEveryDays: 4, acquiredDate: '2026-06-01', log: [{ type: 'water', date: '2026-06-06' }] }]);
+  const before = await page.evaluate(() => icsSignature());
+  await page.evaluate(id => logAction(byId(id), 'water'), id);
+  expect(await page.evaluate(() => icsSignature())).toBe(before);
+  expect(await page.evaluate(() => sitterSheet().rows.find(r => r.name === 'Mystery').pet)).toMatch(/pets/);
+});
+
+test('A36 a backup with a growth photo dated after today restores (that photo is skipped, like other future history)', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const version = await page.evaluate(() => APP_VERSION);
+  await importBackup(page, { app: 'windowsill', version, exportedAt: '2027-06-11T08:00:00Z', counts: { plants: 1, photos: 2 },
+    plants: [{ name: 'Ahead', acquiredDate: '2027-06-01', growth: [{ date: '2027-06-09', photo: PNG }, { date: '2027-06-11', photo: PNG }] }] });
+  await expect(page.locator('dialog[open]')).toContainText('future history entries will be skipped');
+  await page.click('dialog[open] .btn.danger');
+  await expect(page.locator('#toast')).toContainText('Imported 1 plant');
+  expect(await page.evaluate(() => state.plants[0].growth.map(g => g.date))).toEqual(['2027-06-09']);
+});
+
+test('A37 scanner: focus moves to Identify after a capture, never to <body>; photo captions are at least 13px', async ({ page, errors }) => {
+  await fakeCamera(page, { shake: 0 });
+  await boot(page, { hash: '#/scan' });
+  await page.click('.scan-auto');                      // manual
+  await page.click('.scan-start button');
+  await page.waitForFunction(() => scan.phase === 'live' && scan.video && scan.video.readyState >= 2);
+  await page.focus('.shutter'); await page.keyboard.press('Enter');
+  await expect(page.locator('.scan-review .primary')).toBeFocused();
+  await page.getByRole('button', { name: 'Add photo' }).focus(); await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+  expect(await page.evaluate(() => { const f = document.createElement('figure'); f.className = 'scan-gallery'; f.innerHTML = '<figcaption>x</figcaption>'; document.body.append(f); const px = parseFloat(getComputedStyle(f.firstChild).fontSize); f.remove(); return px; })).toBeGreaterThanOrEqual(13);
+});
+
+test('A38 results sheet: a sideways swipe on the reference photos scrolls them, even with some downward drift', async ({ page, context, errors }) => {
+  await fakeCamera(page, { shake: 0 });
+  await page.route('**/config.js', r => r.fulfill({ contentType: 'text/javascript', body: "const PLANTNET_KEY='test-key-1234567890';" }));
+  await page.route('https://my-api.plantnet.org/**', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ results: [
+    { score: .8, species: { scientificNameWithoutAuthor: 'Epipremnum aureum', commonNames: ['Golden pothos'] }, images: ['a', 'b', 'c'].map(n => ({ url: { m: `https://bs.plantnet.org/${n}.png` } })) }] }) }));
+  await page.route('https://bs.plantnet.org/**', r => r.fulfill({ contentType: 'image/png', body: Buffer.from(PNG.split(',')[1], 'base64') }));
+  await boot(page, { hash: '#/scan' });
+  await page.evaluate(() => { state.meta.plantnetConsent = true; });
+  await page.click('.scan-start button');
+  await page.waitForFunction(() => scan.phase === 'captured', null, { timeout: 8000 });
+  await page.click('.scan-review .primary');
+  await page.waitForSelector('.scan-sheet.open .scan-gallery');
+  await page.waitForTimeout(600);
+  const box = await page.locator('.scan-gallery').boundingBox(), cdp = await context.newCDPSession(page);
+  const x0 = box.x + box.width * .8, y0 = box.y + box.height / 2;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] });
+  for (let i = 1; i <= 10; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 - 20 * i, y: y0 + 3 * i }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => document.querySelector('.scan-gallery').scrollLeft)).toBeGreaterThan(50);
+  expect(await page.evaluate(() => document.querySelector('.scan-sheet').style.transform)).toBe('');
+  await expect(page.locator('.scan-sheet')).toHaveClass(/open/);
+});
+
+test('A39 "Repotted" is only filled in for the last month; a new greeting does not re-render Plants (search keeps focus)', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T11:58' });
+  const [old, recent] = await seed(page, [
+    { name: 'Six weeks', acquiredDate: '2027-01-01', log: [{ type: 'repot', date: '2027-04-30' }] },
+    { name: 'Three weeks', acquiredDate: '2027-01-01', log: [{ type: 'repot', date: '2027-05-20' }] }]);
+  expect(await page.evaluate(([a, b]) => [doctorPrefill(byId(a), doctorFlags(byId(a))).change, doctorPrefill(byId(b), doctorFlags(byId(b))).change], [old, recent]))
+    .toEqual([undefined, 'repotted']);
+  await page.evaluate(() => { location.hash = '#/plants'; });
+  const search = page.locator('input[type="search"]').first();
+  await search.focus();
+  await setTime(page, '2027-06-10T12:01');
+  await page.evaluate(() => refreshIfNewDay());
+  await expect(search).toBeFocused();
+});

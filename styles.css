@@ -1365,7 +1365,7 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .scan-gallery figure { flex: 0 0 84%; position: relative; margin: 0; scroll-snap-align: start; }
 .scan-gallery figure:only-child { flex-basis: 100%; }
 .scan-gallery img { display: block; width: 100%; height: clamp(115px,21dvh,220px); object-fit: cover; border-radius: 18px; }
-.scan-gallery figcaption { position: absolute; left: 10px; bottom: 10px; padding: 4px 9px; color: white; background: #061b12d9; font-size: .8rem; border-radius: 16px; }
+.scan-gallery figcaption { position: absolute; left: 10px; bottom: 10px; padding: 4px 9px; color: white; background: #061b12d9; font-size: .8125rem; border-radius: 16px; }
 .featured-match .match { grid-template-columns: 1fr; background: var(--green-soft); border: none; }
 .featured-match .match > :first-child { display: none; }
 .featured-match .match-name { font-size: 1.35rem; }

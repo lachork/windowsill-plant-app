@@ -516,6 +516,12 @@ function reviewPhotos(index = 0) {
   E.review.replaceChildren(thumbs, controls,
     scanButton(health ? 'Save color check' : 'Identify plant', () => health ? saveHealth(active.c) : identifyFlow(), 'primary'),
     !health ? h('small', { text: 'Pl@ntNet receives all selected photos. The preview becomes your plant photo.' }) : null);
+  keepFocus(E.review.querySelector('.primary'));
+}
+// The button she pressed (shutter, Add photo, a thumbnail) is gone or hidden now: never leave focus on <body> (1.15.14).
+function keepFocus(el) {
+  const a = document.activeElement;
+  if (el && (!a || a === document.body || !a.isConnected || a.closest('[hidden]') || a.disabled)) el.focus({ preventScroll: true });
 }
 function collectMore() {
   const E = scan.els;
@@ -527,6 +533,7 @@ function collectMore() {
   E.review.replaceChildren(scanButton('Review photos', () => reviewPhotos(), 'ghost'));
   setStatus('Add another angle of the same plant');
   scan.phase = 'idle';
+  keepFocus(E.startBtn);
 }
 function resetScanner() {
   const E = scan.els;
@@ -685,10 +692,21 @@ function reopenSheet() { if (scan.lastSheet) showSheet(scan.lastSheet); }
 // Swipe the sheet down to close it (only when its content is scrolled to the top).
 function sheetDrag(sheet) {
   let y0 = null, dy = 0, t0 = 0;
-  sheet.addEventListener('touchstart', e => { if (sheet.scrollTop > 0 || e.touches.length > 1) { y0 = null; return; } y0 = e.touches[0].clientY; dy = 0; t0 = performance.now(); }, { passive: true });
+  let x0 = 0, locked = false;
+  sheet.addEventListener('touchstart', e => {
+    // Sideways swipes on the photo strips are theirs (1.15.14: any downward drift used to move the sheet instead).
+    if (sheet.scrollTop > 0 || e.touches.length > 1) { y0 = null; return; }
+    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0; locked = false; t0 = performance.now();
+  }, { passive: true });
   sheet.addEventListener('touchmove', e => {
     if (y0 === null) return;
     dy = e.touches[0].clientY - y0;
+    if (!locked) { // decide the direction once, after a little movement
+      const dx = e.touches[0].clientX - x0;
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dx) > Math.abs(dy)) { y0 = null; return; }
+      locked = true;
+    }
     if (dy <= 0) { sheet.style.transform = ''; if (sheet.scrollTop > 0) y0 = null; return; }
     e.preventDefault();                                     // don't scroll the page behind
     sheet.style.transition = 'none'; sheet.style.transform = `translateY(${dy}px)`;
@@ -877,6 +895,7 @@ async function addFromScan(m) {
     if (!d.name.trim()) d.name = suggestedName;
   }
   d.fromScan = m ? { suggestedName, name: m.common || m.sci, sci: m.sci, score: m.score, how: m.care ? m.care.how : 'general' } : null;
+  d.planApplied = false; // Add plant fits this species' guide care to her pot, size and light once
   if (photo) { if (d.newPhoto) URL.revokeObjectURL(d.newPhoto.url); d.newPhoto = { ...photo, url: URL.createObjectURL(photo.thumb) }; }
   state.draft = d;
   d.stage = 1;

@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.15.13';
+const APP_VERSION = '1.15.14';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -149,7 +149,16 @@ function commitRevision(p, rev) {
   p._rev = rev;
 }
 const DB = {
-  db: null, mem: null,
+  db: null, mem: null, writes: Promise.resolve(), pending: 0, seq: 0,
+  /* Plant writes run one after another (1.15.14). Two quick taps on one plant (Water, then Feed) used to overlap:
+   * the second read the old revision and was refused as "changed in another window". Queued, each write
+   * snapshots the plant when its turn comes, after the one before has committed. */
+  queue(fn) {
+    this.pending++; this.seq++;
+    const run = this.writes.then(fn, fn);
+    this.writes = run.then(() => {}, () => {});
+    return run.finally(() => { if (!--this.pending && sync.pending && !isBusy()) setTimeout(reloadFromDB, 0); });
+  },
   async open() {
     try {
       this.db = await new Promise((res, rej) => {
@@ -177,7 +186,8 @@ const DB = {
   },
   getPlant(id) { return this.run('plants', 'readonly', (s, m) => s ? s.get(id) : m.get(id)); },
   // Several plants in ONE transaction: all saved or none (Water all, examples).
-  async putPlants(list) {
+  putPlants(list) { return this.queue(() => this._putPlants(list)); },
+  async _putPlants(list) {
     const snapshot = structuredClone(list);
     const rows = snapshot.map(p => ({ ...p, _rev: uid() }));
     const check = current => {
@@ -247,7 +257,8 @@ const DB = {
   },
   clearPhotos() { return this.run('photos', 'readwrite', (s, m) => s ? s.clear() : m.clear()); },
   // One transaction: the plant record plus any photo writes/deletes, so a photo is never half-saved.
-  async putPlantAndPhotos(p, recs = [], delIds = [], merge = null) {
+  putPlantAndPhotos(...args) { return this.queue(() => this._putPlantAndPhotos(...args)); },
+  async _putPlantAndPhotos(p, recs = [], delIds = [], merge = null) {
     // A stale edit must never upsert a deleted plant. Read and merge under
     // the same write lock as the photo changes, including on WebKit retries.
     const original = p, revision = uid();
@@ -282,7 +293,8 @@ const DB = {
     if (!merge) commitRevision(original, revision);
     return p;
   },
-  async deletePlantAndPhotos(id, expected = byId(id)?._rev) {
+  deletePlantAndPhotos(id, expected = byId(id)?._rev) { return this.queue(() => this._deletePlantAndPhotos(id, expected)); },
+  async _deletePlantAndPhotos(id, expected) {
     if (this.mem) assertRevision(this.mem.plants.get(id), expected);
     if (this.mem) { for (const [k, v] of this.mem.photos) if (v.plantId === id) this.mem.photos.delete(k); this.mem.plants.delete(id); return Promise.resolve(); }
     return new Promise((res, rej) => {
@@ -658,10 +670,15 @@ function announce() { try { if (sync.ch) sync.ch.postMessage('changed'); } catch
 async function reloadFromDB(keepMessage = false) {
   if (isBusy() || state.importing) { sync.pending = true; return; }
   sync.pending = false;
+  const seq = DB.seq;
   try {
-    state.plants = (await DB.allPlants()).map(normalizePlant);
-    const s = await DB.getMeta('settings'); if (s) Object.assign(state.settings, s);
-    for (const k of Object.keys(state.meta)) state.meta[k] = (await DB.getMeta(k)) ?? null;
+    const rows = await DB.allPlants(), s = await DB.getMeta('settings'), meta = {};
+    for (const k of Object.keys(state.meta)) meta[k] = (await DB.getMeta(k)) ?? null;
+    // A save of this window started while we read: these rows may be older than what is on screen (1.15.14).
+    if (DB.pending || DB.seq !== seq) { sync.pending = true; if (!DB.pending) setTimeout(reloadFromDB, 0); return; }
+    state.plants = rows.map(normalizePlant);
+    if (s) Object.assign(state.settings, s);
+    Object.assign(state.meta, meta);
   } catch (e) { return; }
   if (!keepMessage) hideToast();
   render(false); updateBadge(); // an Undo from before would act on an old copy
@@ -921,6 +938,7 @@ function route() {
   return { name: parts[0] || 'today', id, sub };
 }
 const go = hash => { location.hash = hash; };
+const goReplace = hash => { location.replace(hash); }; // same, without leaving the current screen in history
 
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const docStepOf = hash => { const m = /^#\/?doctor(?:\/([a-z]*))?/.exec(hash || ''); return m ? (DOC_STEP[m[1] || ''] || 1) : 0; };
@@ -1031,7 +1049,7 @@ function render(moveFocus = true, changedPlants = null) {
  * runs the new version, and an app left open reloads quietly when she comes back to it (not mid-task). The
  * "New version ready · Refresh" banner still shows while the old page is on screen, as a shortcut. */
 const upd = { reg: null, ready: false, waiting: null, reloading: false, lastCheck: 0, hiddenAt: 0 };
-const isBusy = () => inFlight.has(state.doctor) || !!state.exporting || !!state.importing || ['add', 'edit', 'scan'].includes(route().name) || (route().name === 'doctor' && ['see', 'ask'].includes(route().id)) || !!document.querySelector('dialog[open]');
+const isBusy = () => DB.pending > 0 || inFlight.has(state.doctor) || !!state.exporting || !!state.importing || ['add', 'edit', 'scan'].includes(route().name) || (route().name === 'doctor' && ['see', 'ask'].includes(route().id)) || !!document.querySelector('dialog[open]');
 function drawUpdateBanner() {
   queueMicrotask(() => document.body.classList.toggle('has-update', !!document.getElementById('update-banner')));
   let el = document.getElementById('update-banner');
@@ -2167,7 +2185,8 @@ function sitterSheet(opts = {}) {
   const o = { ...SITTER_DEFAULTS, ...opts };
   const rows = [...state.plants].sort((a, b) => dueDate(a).localeCompare(dueDate(b)) || a.name.localeCompare(b.name)).map(p => {
     const sp = CARE_BY_KEY[p.speciesKey], d = daysUntil(p), next = dueDate(p);
-    const pet = sp && (sp.cats !== 'safe' || sp.dogs !== 'safe') ? (sp.cats === 'unknown' ? 'Keep away from pets (safety unknown).' : 'Toxic to pets: keep out of reach.') : '';
+    // No species = not checked against the ASPCA lists: treat as unknown, like the rest of the app (1.15.14).
+    const pet = !sp || sp.cats !== 'safe' || sp.dogs !== 'safe' ? (!sp || sp.cats === 'unknown' ? 'Keep away from pets (safety unknown).' : 'Toxic to pets: keep out of reach.') : '';
     return { p, name: p.name, room: o.rooms ? p.room : '', photo: o.photos && hasPhoto(p),
       next: needsSoilCheck(p) || (d <= 0 && wetHold(p)) ? 'Check soil ' + (d <= 0 ? 'today' : fmtLong(next)) : d <= 0 ? 'Today' : fmtLong(next),
       every: `then about every ${plural(interval(p), 'day')}`, amount: waterAmount(p),
@@ -2305,10 +2324,17 @@ function viewEdit(r) {
   const src = editing || { name: '', speciesKey: null, room: '', light: 'medium', waterEveryDays: 7, feedEveryDays: 30, potSize: '', acquiredDate: todayKey(), notes: '', photo: null, thumb: null, photoId: null, thumbId: null };
   const draft = state.draft && state.draft.for === (editing ? editing.id : 'new') ? state.draft : readPlantDraft(editing ? editing.id : 'new') || { for: editing ? editing.id : 'new', ...src, lastWatered: '', waterChoice: 'unknown', speciesChosen: !!editing };
   state.draft = draft;
-  if (editing) draft.original ||= editSnapshot(editing);
+  if (editing) {
+    // A draft left behind (back gesture, tab bar, iOS closing the app) may predate a change made since, like
+    // "Use as profile photo" or a new schedule. Fields she didn't touch follow the plant as it is now (1.15.14).
+    const now = editSnapshot(editing);
+    if (draft.original) for (const k of editFields) if ((draft[k] ?? null) === draft.original[k] && now[k] !== draft.original[k]) draft[k] = now[k];
+    draft.original = now;
+  }
   const planFor = () => { const sp = CARE_BY_KEY[draft.speciesKey]; return sp ? tuneCare(sp, draft) : null; };
-  if (!editing && draft.fromScan) { // a scan fills in guide care: fit it to the pot, size and light she already chose
+  if (!editing && draft.fromScan && !draft.planApplied) { // a scan fills in guide care: fit it to the pot, size and light she already chose (once: a number she typed later stays)
     const sp = CARE_BY_KEY[draft.speciesKey], plan = planFor();
+    draft.planApplied = true;
     if (sp && String(draft.waterEveryDays) === String(sp.waterEveryDays) && String(draft.feedEveryDays ?? '') === String(sp.feedEveryDays ?? ''))
       Object.assign(draft, { waterEveryDays: plan.waterEveryDays, feedEveryDays: plan.feedEveryDays });
   }
@@ -2457,7 +2483,7 @@ function viewEdit(r) {
     Object.entries(PLANT_STAGES).map(([value, text]) => h('option', { value, text, selected: value === (draft.plantStage || 'medium') })));
   const notesI = h('textarea', { id: 'f-notes', class: 'input', rows: 3, maxlength: 500, value: draft.notes, oninput: e => { draft.notes = e.target.value; } });
 
-  const close = () => { clearPlantDraft(); go(editing ? `#/plant/${encodeURIComponent(editing.id)}` : (history.length > 1 ? '#/plants' : '#/today')); };
+  const close = () => { clearPlantDraft(); goReplace(editing ? `#/plant/${encodeURIComponent(editing.id)}` : (history.length > 1 ? '#/plants' : '#/today')); };
 
   const saveForm = async () => {
     const t = todayKey(); // not the day the form was opened: it may have been left open past midnight
@@ -2486,7 +2512,8 @@ function viewEdit(r) {
       photoId = uid(); thumbId = uid();
       recs.push({ id: photoId, plantId: base.id, kind: 'main', date: t, blob: np.photo }, { id: thumbId, plantId: base.id, kind: 'thumb', date: t, blob: np.thumb });
     }
-    const gone = editing ? [editing.photoId, editing.thumbId].filter(x => x && x !== photoId && x !== thumbId) : [];
+    // Only photos this edit replaced or removed: never ones set since the form opened (1.15.14).
+    const gone = editing && (np || photoId !== draft.original.photoId) ? [draft.original.photoId, draft.original.thumbId].filter(x => x && x !== photoId && x !== thumbId) : [];
     const p = normalizePlant({ ...base, name: draft.name.trim(), speciesKey: draft.speciesKey, room: draft.room.trim(), light: draft.light, waterEveryDays: wv,
       feedEveryDays: fv ? Number(fv) : null, potSize: draft.potSize, potColor: draft.potColor, potStyle: draft.potStyle, plantStage: draft.plantStage, sci: draft.sci, acquiredDate: draft.acquiredDate || t, notes: draft.notes.trim(),
       photoId, thumbId, photo: np ? null : draft.photo, thumb: np ? null : draft.thumb });
@@ -2516,7 +2543,7 @@ function viewEdit(r) {
     clearPlantDraft(); updateBadge();
     if (!editing) state.welcomePlant = p.id;
     toast(editing ? 'Saved' : `${p.name} is on your windowsill`);
-    go(`#/plant/${encodeURIComponent(p.id)}`);
+    goReplace(`#/plant/${encodeURIComponent(p.id)}`); // Back must not reopen the finished form
     if (np) storageWarning();
   };
 
@@ -2596,7 +2623,8 @@ function viewEdit(r) {
     h('div', { class: 'sheet-body add-flow' }, h('nav', { class: 'add-progress', 'aria-label': 'Add plant steps' }, controls), stages,
       editing ? deletePlantButton(editing, 'btn danger-outline wide') : null));
   const focus = state.focusField;
-  const initial = focus === 'f-species' ? 0 : focus === 'f-name' || focus === 'photo-select' ? 1 : draft.stage ?? (editing ? 1 : 0);
+  const focusStage = focus ? stages.findIndex(stage => stage.querySelector('#' + CSS.escape(focus))) : -1; // e.g. f-water from Plant Doctor
+  const initial = focus === 'f-species' ? 0 : focus === 'f-name' || focus === 'photo-select' ? 1 : focusStage >= 0 ? focusStage : draft.stage ?? (editing ? 1 : 0);
   if (focus === 'f-species') { spPicker.hidden = false; chooseSpecies.hidden = true; }
   if (focus === 'f-name' && !editing) draft.speciesChosen = true;
   showStage(initial, false);
@@ -2719,7 +2747,8 @@ function doctorPrefill(p, f) {
   const a = {};
   if (!p) return a;
   const light = { low: 'dim', 'bright indirect': 'bright', direct: 'direct' }[p.light]; if (light) a.light = light;
-  if (f.repotted) a.change = 'repotted'; else if (f.newPlant) a.change = 'new'; else if (f.fedRecently) a.change = 'fed';
+  const rep = lastOf(p, 'repot'); // the question asks about the last month; the repotted flag looks back 45 days
+  if (f.repotted && rep && diffDays(rep, todayKey()) <= 30) a.change = 'repotted'; else if (f.newPlant) a.change = 'new'; else if (f.fedRecently) a.change = 'fed';
   return a;
 }
 function startCheckup(p, preset = []) {
@@ -2820,7 +2849,7 @@ function docPick() {
     const batch = matches.slice(shown, shown + 12);
     const first = shown;
     for (const { p, days } of batch) {
-      const status = isSnoozed(p) ? 'Paused' : days < 0 ? 'Overdue' : p.room;
+      const status = isSnoozed(p) ? 'Paused' : days < 0 ? (checkSoilFirst(p) ? 'Check soil' : 'Overdue') : p.room;
       list.append(h('li', null, h('button', { type: 'button', class: 'doc-plant', 'data-plant': p.id, 'aria-pressed': String(st.plantId === p.id), onclick: () => pick(p) },
         thumbEl(p, 'thumb doc-thumb'), h('span', { class: 'doc-plant-name', text: p.name }),
         h('span', { class: 'doc-plant-check', 'aria-hidden': 'true' }, icon('check')),
@@ -3388,7 +3417,10 @@ function reminderFor(p, today) {
 function icsSignature() {
   const today = todayKey();
   const schedules = [...state.plants].sort((a, b) => a.id.localeCompare(b.id))
-    .map(p => [p.id, p.speciesKey, reminderFor(p, today)]);
+    .map(p => { // the repeating series, not its next date: watering on schedule keeps the same calendar events (1.15.14)
+      const r = reminderFor(p, today);
+      return [p.id, p.speciesKey, r.title, r.iv, ((diffDays('2000-01-01', r.start) % r.iv) + r.iv) % r.iv];
+    });
   return JSON.stringify([state.settings.reminderTime, schedules]);
 }
 async function exportICS() {
@@ -3551,31 +3583,33 @@ async function restoreBackup(e) {
   try { data = JSON.parse(await f.text()); if (!data || data.app !== 'windowsill' || !Array.isArray(data.plants)) throw new Error('not a backup'); }
   catch (x) { toast('That file does not look like a Windowsill backup.'); return; }
   const t = todayKey(), ids = new Set(), base = backupDay(data.exportedAt, t);
-  const plants = data.plants.filter(p => p && typeof p === 'object' && !Array.isArray(p) && typeof p.name === 'string' && p.name.trim()).map(normalizePlant).map(p => {
+  const kept = data.plants.filter(p => p && typeof p === 'object' && !Array.isArray(p) && typeof p.name === 'string' && p.name.trim());
+  const plants = kept.map(normalizePlant).map(p => {
     if (ids.has(p.id)) p.id = uid(); ids.add(p.id);                    // duplicate ids would silently merge two plants
     if (p.acquiredDate > t) p.acquiredDate = t;                        // nothing from the future (wrong clock / edited file)
     p.log = p.log.filter(x => x.date <= t); p.health = p.health.filter(x => x.date <= t); p.growth = p.growth.filter(g => g.date <= t); p.checkups = p.checkups.filter(c => c.date <= t);
     boundCareDates(p, base, t);
     return p;
   });
-  let damaged = data.plants.length !== plants.length, photos = 0;
+  let damaged = data.plants.length !== plants.length, photos = 0, futurePhotos = 0;
   if (!plants.length && data.plants.length) { toast('No readable plants in this backup. Nothing changed.'); return; }
   for (const p of data.plants) {
     if (!p || typeof p !== 'object') continue;
     if (p.photoId || p.thumbId || !p.name || (p.growth && !Array.isArray(p.growth))) damaged = true;
     const urls = [p.photo, p.thumb].filter(v => v != null);
     if (Array.isArray(p.growth)) for (const g of p.growth) {
-      if (!isKey(g?.date) || g.date > t) damaged = true;
+      if (!isKey(g?.date)) damaged = true;
+      else if (g.date > t) { futurePhotos++; continue; } // skipped like other future history (a clock ahead), not "damaged"
       urls.push(g?.photo);
     }
     for (const url of urls) {
       try { await verifyPhoto(url); photos++; } catch { damaged = true; }
     }
   }
-  const skippedHistory = data.plants.some((raw, i) => raw && plants[i] &&
+  const skippedHistory = futurePhotos > 0 || kept.some((raw, i) => // kept[i] is the backup entry plants[i] came from
     ['log', 'checkups', 'health'].some(key => raw[key] != null &&
       (!Array.isArray(raw[key]) || raw[key].length !== plants[i][key].length)));
-  if ((data.counts != null || data.version === APP_VERSION) && (!data.counts || damaged || data.counts.plants !== plants.length || data.counts.photos !== photos ||
+  if ((data.counts != null || data.version === APP_VERSION) && (!data.counts || damaged || data.counts.plants !== plants.length || data.counts.photos !== photos + futurePhotos ||
       photos !== plants.reduce((n, p) => n + !!p.photo + !!p.thumb + p.growth.length, 0))) {
     toast('This backup is incomplete or damaged. Nothing was replaced.'); return;
   }
@@ -3612,7 +3646,7 @@ async function restoreBackup(e) {
     toast('Couldn’t import the backup, so nothing was changed. Your phone may be out of space.');
     return;
   }
-  forgetAllPhotos(); clearDoctorDraft(); state.doctor = docFresh(); state.plants = plants;
+  forgetAllPhotos(); clearDoctorDraft(); clearPlantDraft(); state.doctor = docFresh(); state.plants = plants;
   Object.assign(state.settings, settings);
   updateBadge(); render(false); toast(`Imported ${plural(plants.length, 'plant')}`);
 }
@@ -3717,7 +3751,8 @@ function runIntro() {
 }
 
 function refreshIfNewDay() {
-  if ((state.renderedDay === todayKey() && state.renderedGreeting === greeting()) || isBusy()) return;
+  // A new greeting only matters on Today: elsewhere a re-render would drop focus and the keyboard (1.15.14).
+  if ((state.renderedDay === todayKey() && (state.renderedGreeting === greeting() || route().name !== 'today')) || isBusy()) return;
   render(false); updateBadge();
 }
 function scheduleMidnight() { // re-render at the next local midnight while the app stays open
