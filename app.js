@@ -1803,7 +1803,8 @@ function profileStats(p) {
   return h('section', { class: 'profile-stats pad', 'aria-label': 'Watering' },
     h('div', { class: 'water-card stat stat-water' },
       h('span', { class: 'stat-label' }, icon('water'), label), h('strong', { text: value }), h('small', { text: sub }), bar || null,
-      water, d <= 0 ? h('button', { type: 'button', class: 'link-btn still-damp', onclick: () => snooze(p) }, 'Still damp? Check again later') : null));
+      h('div', { class: 'water-row' }, water,
+        d <= 0 ? h('button', { type: 'button', class: 'btn secondary still-damp', onclick: () => snooze(p) }, 'Still damp') : null)));
 }
 
 function profileFacts(p) {

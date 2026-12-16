@@ -1156,14 +1156,15 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .stat progress { width: 100%; height: 6px; border: 0; accent-color: #2874cb; }
 /* 1.15.13 Overview: one water card, quiet facts, round tools, Plant Doctor as a row */
 .profile-stats { margin-top: 4px; }
-.water-card { border-radius: 22px; padding: 16px 16px 6px; gap: 0; }
-.water-card .stat-label { display: flex; align-items: center; gap: 6px; font: 700 .9rem var(--head); }
-.water-card strong { font: 700 1.75rem/1.15 var(--head); margin-top: 6px; }
-.water-card small { font-size: 1rem; line-height: 1.3; margin-top: 4px; }
-.water-card progress { margin-top: 12px; }
-.water-card .primary-action { width: 100%; min-height: 54px; margin: 16px 0 10px; font-size: 1.15rem; background: #1965c5; border-color: #1965c5; }
-.water-card .still-damp { align-self: center; margin: -6px 0 2px; color: inherit; font-weight: 700; }
-.profile-facts { margin: 22px 16px 0; border-top: 1px solid var(--line); }
+.water-card { border-radius: 20px; padding: 12px 14px 14px; gap: 0; }
+.water-card .stat-label { display: flex; align-items: center; gap: 6px; font: 700 .85rem var(--head); }
+.water-card strong { font: 700 1.3rem/1.2 var(--head); margin-top: 2px; }
+.water-card small { font-size: .9rem; line-height: 1.3; }
+.water-card progress { margin-top: 8px; }
+.water-row { display: flex; gap: 8px; margin-top: 12px; }
+.water-row .primary-action { flex: 1; min-width: 0; min-height: 48px; font-size: 1.06rem; background: #1965c5; border-color: #1965c5; }
+.water-row .still-damp { min-height: 48px; padding-inline: 16px; }
+.profile-facts { margin: 18px 16px 0; border-top: 1px solid var(--line); }
 .fact-row, .doctor-row { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 8px 2px; border-bottom: 1px solid var(--line); color: var(--green-ink); }
 .fact-row > .ico, .doctor-row > .ico { width: 22px; height: 22px; flex: none; }
 .fact-row > span, .doctor-row > span { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
@@ -1171,16 +1172,16 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .fact-row small, .doctor-row small { color: var(--muted); font-size: .875rem; }
 .doctor-row { text-decoration: none; border-top: 1px solid var(--line); }
 .doctor-row .chev { width: 20px; height: 20px; color: var(--muted); }
-.profile-actions { margin-top: 22px; }
-.profile-tools { align-items: start; position: relative; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 4px; }
+.profile-actions { margin-top: 18px; }
+.profile-tools { align-items: start; position: relative; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px; }
 .profile-tools .action { min-height: 60px; font-size: .83rem; padding: 5px 1px; }
 .profile-tools .action .ico { width: 21px; height: 21px; }
-.profile-tools > .action, .profile-more > summary { border: 0; background: none; min-height: 76px; gap: 6px; line-height: 1.25; }
-.profile-tools > .action .ico, .profile-tools .profile-more > summary .ico { width: 24px; height: 24px; padding: 10px; box-sizing: content-box; border-radius: 50%; background: var(--green-soft); }
+.profile-tools > .action, .profile-tools .profile-more > summary { border: 0; background: var(--green-soft); border-radius: 18px; min-height: 80px; gap: 6px; font-size: .9rem; line-height: 1.25; }
+.profile-tools > .action .ico, .profile-tools .profile-more > summary .ico { width: 27px; height: 27px; }
 .profile-tools input:focus-visible + label { outline: 3px solid var(--blue); }
 .profile-more summary::-webkit-details-marker { display: none; }
-.profile-more[open] summary .ico { background: var(--green); color: #fff; }
-.profile-more[open] { padding-bottom: 72px; }
+.profile-tools .profile-more[open] > summary { background: var(--green); color: #fff; }
+.profile-more[open] { padding-bottom: 80px; }
 .profile-more > div { position: absolute; inset: auto 0 0; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
 .sheet-choice.delete-plant { margin-top: 6px; border-top: 1px solid var(--line); }
 .sheet-choice.delete-plant, .sheet-choice.delete-plant .ico, .profile-tools .delete-plant { color: var(--danger); }
@@ -1234,7 +1235,7 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 @media (max-width: 355px) {
   .profile-line .btn { padding-inline: 10px; }
   .profile-tabs button { font-size: .88rem; }
-  .water-card strong { font-size: 1.55rem; }
+  .water-row .still-damp { padding-inline: 12px; }
   .journal-links .link-btn { font-size: .8rem; }
 }
 

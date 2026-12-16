@@ -257,10 +257,11 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
 - Today rows (`li.row`) are a grid: [thumb + text (min-width 0)] [button, never shrinks]; "Still damp"
   (`.row-extra`) sits in row 2 under the text column. Names clamp to 2 lines; rooms (`.row-room`) are one line
   with ellipsis and wrap below the status when both don't fit. Cards: name 2 lines, room 1 line.
-- Plant detail Overview (1.15.13, Logan found it too busy): one water card (`profileStats`: status, progress, Water,
-  "Still damp? Check again later" when due), feed + light as quiet list rows (`profileFacts`), Feed/Mist/Photo/Note/More
-  as round icons without boxes, and Plant Doctor as one "Something wrong?" row (open plans still show as cards under it).
-  Keep it calm: no new boxed tiles or button rows here without asking.
+- Plant detail Overview (1.15.13, Logan found it too busy): one compact water card (`profileStats`: status, progress,
+  Water + "Still damp" side by side when due), feed + light as quiet list rows (`profileFacts`), Feed/Mist/Photo/Note/More
+  as soft green tiles without borders (80px tall), and Plant Doctor as one "Something wrong?" row (open plans still show
+  as cards under it). Logan found a tall water card "way too big" and 44px round tool icons "super small": keep the
+  card compact and the tools large. No new boxed tiles or button rows here without asking.
 - Toast: top of screen; bottom in the add/edit sheet and on plant detail (top would cover Back/Edit), lifted
   above the update banner when that shows (`body.has-update`).
 - Coming back to the app (visibilitychange) only re-renders if the day changed (`state.renderedDay`), so focus and
