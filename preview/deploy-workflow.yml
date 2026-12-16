@@ -92,7 +92,8 @@ jobs:
           git remote add origin "https://github.com/$APP_REPO"
           git fetch -q --depth 1 origin "pull/$PR/head" && git checkout -q FETCH_HEAD
           [ "$(git rev-parse HEAD)" = "$SHA" ] || echo "::warning::PR moved since it was picked; building $(git rev-parse --short HEAD)"
-          echo "BUILT_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          BUILT_SHA=$(git rev-parse HEAD)
+          echo "BUILT_SHA=$BUILT_SHA" >> "$GITHUB_ENV"
           # Tools: the PR's own preview/ if it has one, else main's, else the branch that added them.
           mkdir -p ../tools
           if [ -f preview/build.py ]; then cp -r preview ../tools/; else
@@ -102,7 +103,6 @@ jobs:
             done
           fi
           [ -f ../tools/preview/build.py ] || { echo "::error::preview/build.py not found"; exit 1; }
-          git checkout -q "$BUILT_SHA" 2>/dev/null || true
           cd .. && mkdir _site && git -C app archive HEAD | tar -x -C _site
           gh api "repos/$APP_REPO/pulls/$PR" --jq .title > title.txt
       - name: Build the preview
