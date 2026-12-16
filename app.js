@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.18.1';
+const APP_VERSION = '1.18.5';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -1116,6 +1116,7 @@ function render(moveFocus = true, changedPlants = null) {
   const reuse = changedPlants && fromToday && state.renderedDay === todayKey() ? todayRows.get(fromToday) : null;
   if (reuse) for (const plant of changedPlants) reuse.delete(plant);
   main.replaceChildren(view === viewToday ? viewToday(reuse) : view(r));
+  if (r.name === 'today') fitShelf(main.querySelector('.shelf'));
   if (r.name === 'today' && shelfLeft) {
     const shelf = main.querySelector('.shelf');
     if (shelf) shelf.scrollLeft = shelfLeft;
@@ -1445,6 +1446,92 @@ function plantArtwork(wrap) {
   return { observer, draw };
 }
 
+/* The swipe hint shows on the first 3 days she has care to do, then stays away (1.18.4). */
+const SWIPE_TIP_DAYS = 3;
+function swipeTip() {
+  let days = [];
+  try { days = JSON.parse(localStorage.getItem('ws-swipe-tip')) || []; } catch (e) { /* storage off: keep showing it */ }
+  if (!Array.isArray(days)) days = [];
+  const t = todayKey();
+  if (!days.includes(t)) {
+    if (days.length >= SWIPE_TIP_DAYS) return null;
+    days.push(t);
+    try { localStorage.setItem('ws-swipe-tip', JSON.stringify(days)); } catch (e) { /* fine */ }
+  }
+  return h('p', { class: 'swipe-tip muted', text: 'Swipe right to log care or left to postpone.' });
+}
+
+/* Shelf names (1.18.5). When every name fits on screen at full length, the shelf shows them all (each slot as
+ * wide as its name, 72-150px, up to 2 lines). When they don't, names hide and the first tap on a pot gives it a
+ * little hop and shows its name in a bubble; a second tap (or a tap on the bubble) opens the plant. */
+const SHELF_SLOT = { min: 72, max: 150, gap: 4, pad: 24 };
+function fitShelf(shelf) {
+  if (!shelf) return;
+  hideShelfBubble(true);
+  const pots = [...shelf.querySelectorAll('.shelf-pot')];
+  shelf.classList.remove('names-hidden');
+  shelf.classList.add('measuring');
+  const widths = pots.map(a => Math.min(SHELF_SLOT.max, Math.max(SHELF_SLOT.min, Math.ceil(a.querySelector('.shelf-name')?.scrollWidth || 0) + 8)));
+  shelf.classList.remove('measuring');
+  const total = widths.reduce((sum, w) => sum + w, 0) + SHELF_SLOT.gap * Math.max(0, pots.length - 1) + SHELF_SLOT.pad;
+  const fits = shelf.clientWidth > 0 && total <= shelf.clientWidth;
+  shelf.classList.toggle('names-hidden', !fits);
+  pots.forEach((a, i) => { if (fits) a.style.setProperty('--slot', widths[i] + 'px'); else a.style.removeProperty('--slot'); });
+}
+let shelfBubble = null;
+function hideShelfBubble(now = false) {
+  const b = shelfBubble; shelfBubble = null;
+  if (!b) return;
+  clearTimeout(b._timer);
+  document.removeEventListener('pointerdown', b._away, true);
+  b.el.closest('.shelf')?.removeEventListener('scroll', b._away);
+  b.pot.classList.remove('peeking');
+  if (now || reduceMotion() || !b.bubble.animate) { b.bubble.remove(); return; }
+  b.bubble.classList.add('leaving');
+  b.bubble.animate([{ opacity: 1, transform: 'translate(-50%, 0) scale(1)' }, { opacity: 0, transform: 'translate(-50%, 4px) scale(.96)' }],
+    { duration: 150, easing: 'ease-in', fill: 'forwards' }).finished.then(() => b.bubble.remove(), () => b.bubble.remove());
+}
+function peekShelfPot(e) {
+  const pot = e.currentTarget, shelf = pot.closest('.shelf');
+  if (!shelf?.classList.contains('names-hidden') || e.detail === 0) return;   // names showing, or a keyboard press: just open it
+  if (shelfBubble?.pot === pot) { hideShelfBubble(true); return; }            // second tap opens the plant
+  e.preventDefault();
+  hideShelfBubble(true);
+  const sill = shelf.closest('.sill'), name = pot.querySelector('.shelf-name')?.textContent || '';
+  const wrap = pot.querySelector('.potwrap') || pot;
+  const bubble = h('div', { class: 'shelf-bubble', 'aria-hidden': 'true', onclick: () => { hideShelfBubble(true); location.hash = pot.getAttribute('href'); } },
+    h('span', { text: name }));
+  sill.append(bubble);
+  const sr = sill.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+  const center = wr.left + wr.width / 2 - sr.left;
+  const half = Math.min(bubble.offsetWidth, sr.width - 16) / 2;
+  const x = Math.max(8 + half, Math.min(sr.width - 8 - half, center));           // keep it inside the band
+  bubble.style.left = x + 'px';
+  bubble.style.top = (wr.top - sr.top - bubble.offsetHeight - 6) + 'px';
+  bubble.style.setProperty('--tip', (center - x) + 'px');                        // the little tail still points at the pot
+  pot.classList.add('peeking');
+  if (!reduceMotion() && wrap.animate) {
+    wrap.animate([{ transform: 'none' }, { transform: 'translateY(-5px) rotate(-4deg) scale(1.04)', offset: .3 },
+      { transform: 'translateY(-2px) rotate(3deg) scale(1.02)', offset: .6 }, { transform: 'rotate(-1deg)', offset: .82 }, { transform: 'none' }],
+      { duration: 520, easing: 'ease-out' });
+    bubble.animate([{ opacity: 0, transform: 'translate(-50%, 8px) scale(.85)' }, { opacity: 1, transform: 'translate(-50%, 0) scale(1)' }],
+      { duration: 240, easing: 'cubic-bezier(.2,.9,.3,1.25)' });
+  }
+  const b = { pot, el: wrap, bubble };
+  b._away = ev => { if (ev.type === 'scroll' || !(pot.contains(ev.target) || bubble.contains(ev.target))) hideShelfBubble(); };
+  b._timer = setTimeout(() => hideShelfBubble(), 3500);
+  document.addEventListener('pointerdown', b._away, true);
+  shelf.addEventListener('scroll', b._away, { passive: true });
+  shelfBubble = b;
+}
+
+let shelfWidth = 0;
+window.addEventListener('resize', () => {
+  const shelf = document.querySelector('#main .shelf');
+  if (shelf && shelf.clientWidth !== shelfWidth) { shelfWidth = shelf.clientWidth; fitShelf(shelf); }
+});
+document.fonts?.ready.then(() => fitShelf(document.querySelector('#main .shelf'))); // names measured in the real font
+
 function viewToday(previous) {
   const wrap = h('div', { class: 'view today' });
   if (!activePlants().length) {
@@ -1478,7 +1565,7 @@ function viewToday(previous) {
         h('p', { class: 'sill-note', text: dailyLine(t) })),
       careRing(done, pending.length)),
     h('div', { class: 'shelf' }, h('div', { class: 'shelf-track' },
-      shelfOrder.map(({ p, d }, i) => row(p, 'shelf', () => h('a', { class: 'shelf-pot' + (d < 0 && !checkSoilFirst(p) ? ' late' : ''), href: `#/plant/${encodeURIComponent(p.id)}`,
+      shelfOrder.map(({ p, d }, i) => row(p, 'shelf', () => h('a', { class: 'shelf-pot' + (d < 0 && !checkSoilFirst(p) ? ' late' : ''), href: `#/plant/${encodeURIComponent(p.id)}`, onclick: peekShelfPot,
         'aria-label': `${p.name}. ${dueText(d, p)}. ${needsSoilCheck(p) ? 'Last watering unknown.' : gaugeText(p)}` },
         (i < 6 ? potEl : draw)(p, { badge: d <= 0 && !checkSoilFirst(p) }), h('span', { class: 'shelf-name', text: p.sample ? p.name.replace(/^Example:\s*/, '') : p.name })))))),
     h('div', { class: 'ledge', 'aria-hidden': 'true' }), birthdayLeaves());
@@ -1495,7 +1582,7 @@ function viewToday(previous) {
     h('p', { class: 'muted', text: 'Check the soil of these first:' }),
     h('ul', { class: 'bullets' }, leftOut.map(({ p }) => h('li', { text: `${p.name}: ${needsSoilCheck(p) ? 'last watering unknown' : 'too wet at its check-up'}` })))));
   if (pending.length) {
-    needs.append(h('p', { class: 'swipe-tip muted', text: 'Swipe right to log care or left to postpone.' }),
+    needs.append(swipeTip(),
       h('ul', { class: 'rows care-list' }, pending.map(task => task.c ? careTask(task, draw) : row(task.p, task.type, () => careTask(task, draw)))));
   } else {
     needs.append(h('div', { class: 'calm' }, icon('check'),
@@ -1733,7 +1820,7 @@ function plantActions(p) {
     ['Water', 'water', () => logAction(p, 'water')],
     ['Feed', 'feed', () => logAction(p, 'feed')],
     ['Start check-up', 'doctor', () => go('#/doctor/plant/' + id)],
-    [hasPhoto(p) ? 'Change photo' : 'Add photo', 'camera', () => { state.focusField = 'photo-select'; go('#/edit/' + id); }],
+    [hasPhoto(p) ? 'Change cover photo' : 'Add cover photo', 'camera', () => { state.focusField = 'photo-select'; go('#/edit/' + id); }],
     ['Edit plant', 'edit', () => go('#/edit/' + id)],
     [p.favorite ? 'Remove from favorites' : 'Add to favorites', 'heart', () => toggleFavorite(p)],
     p.archived ? ['Restore plant', 'plants', () => restorePlant(p)] : ['Archive plant', 'plants', () => archivePlant(p)],
@@ -1752,7 +1839,7 @@ function collectionCard({ p, d, recovery, needs }, draw) {
       h('span', { class: 'card-name', text: p.name }),
       h('span', { class: 'card-room', text: [p.room, p.sample ? 'Example' : ''].filter(Boolean).join(' · ') || CARE_BY_KEY[p.speciesKey]?.name || '' }),
       h('span', { class: 'card-due ' + status, text: p.archived ? ARCHIVE_REASONS[p.archived.reason] + ' · archived' : d > 0 && needs ? needs : dueText(d, p) }),
-      recovery ? h('span', { class: 'recovering' }, icon('doctor'), 'Recovering') : null),
+      recovery && !(d > 0 && needs === 'Check-up due') ? h('span', { class: 'recovering' }, icon('doctor'), 'Recovering') : null), // one signal (1.18.4)
     p.favorite ? h('span', { class: 'marked', 'aria-label': 'Favorite', role: 'img' }, icon('heart')) : null);
   const more = h('button', { type: 'button', class: 'plant-more', 'aria-label': 'Actions for ' + p.name,
     'aria-haspopup': 'dialog', onclick: () => plantActions(p) }, icon('more'));
@@ -2016,7 +2103,9 @@ function profileStats(p) {
     d <= 0 && wetHold(p) ? ['Water', 'Check soil today', 'Too wet at its check-up'] :
     [isSnoozed(p) ? 'Recheck' : 'Water', when(d), isSnoozed(p) ? 'Still damp' : 'Every ' + plural(intervalOn(p, start), 'day'),
       h('progress', { max: length, value: Math.max(0, Math.min(length, length - d)), 'aria-label': 'Watering cycle elapsed' })];
-  const water = h('button', { type: 'button', class: 'btn water primary-action', onclick: () => logAction(p, 'water') }, icon('water'), 'Water');
+  // Not due yet: a quiet link instead of the big blue button (1.18.3, Logan found it "in your face").
+  const water = d > 0 ? h('button', { type: 'button', class: 'link-btn water-early', onclick: () => logAction(p, 'water') }, 'Watered it early? Log it')
+    : h('button', { type: 'button', class: 'btn water primary-action', onclick: () => logAction(p, 'water') }, icon('water'), 'Water');
   return h('section', { class: 'profile-stats pad', 'aria-label': 'Watering' },
     h('div', { class: 'water-card stat stat-water' },
       h('span', { class: 'stat-label' }, icon('water'), label), h('strong', { text: value }), h('small', { text: sub }), bar || null,
@@ -2031,11 +2120,11 @@ function profileStats(p) {
 function profileFacts(p) {
   const feed = feedDays(p);
   const when = n => n < 0 ? (n === -1 ? '1 day late' : -n + ' days late') : n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'in ' + plural(n, 'day');
-  const row = (glyph, title, sub) => h('div', { class: 'fact-row fact-' + glyph }, icon(glyph), h('span', null, h('strong', { text: title }), h('small', { text: sub })));
+  const row = (glyph, title, sub) => h('div', { class: 'fact-row fact-' + glyph }, icon(glyph), h('span', null, h('strong', { text: title }), sub ? h('small', { text: sub }) : null));
   return h('div', { class: 'profile-facts' },
     row('feed', feed == null ? 'No feeding schedule' : !growingSeason() ? 'Feeding paused' : feed < 0 ? 'Feeding ' + when(feed) : 'Feed ' + when(feed),
       feed == null ? 'Turn it on in Edit' : growingSeason() ? 'Every ' + plural(p.feedEveryDays, 'day') : 'Out of season'),
-    row('today', ({ 'bright indirect': 'Bright, indirect light' })[p.light] || LIGHT_LABEL[p.light] || 'Light not set', p.room || 'No room set'));
+    row('today', ({ 'bright indirect': 'Bright, indirect light' })[p.light] || LIGHT_LABEL[p.light] || 'Light not set', p.light ? '' : 'Set it in Edit'));
 }
 
 function profileDoctor(p) {
@@ -2113,7 +2202,8 @@ function historyEvents(p) {
   const checkup = new Map(p.checkups.map(c => [c.id, c]));
   p.checkups.forEach((c, i) => {
     add(c.date, 'doctor', 3, i, CAUSE_BY_KEY[c.topCause]?.title || 'Check-up',
-      { text: c.symptoms.map(k => DOC_SYMPTOM[k]?.label).filter(Boolean).join(', '), checkup: c, glyph: 'doctor' });
+      { text: [c.symptoms.map(k => DOC_SYMPTOM[k]?.label).filter(Boolean).join(', '),
+        !c.outcome && c.followUp ? 'Re-check ' + fmt(c.followUp) : ''].filter(Boolean).join(' · '), checkup: c, glyph: 'doctor' });
     (c.outcomes || []).forEach((o, j) => add(o.date, 'doctor', 3, i + (j + 1) / 100, 'Update: ' + OUTCOME_LABEL[o.outcome],
       { text: 'After the ' + fmt(c.date) + ' check-up', checkup: c, glyph: 'doctor' }));
   });
@@ -2201,40 +2291,16 @@ async function addHistoryEntry(p) {
   } });
 }
 
-function profileLog(p, prefs, recent) {
-  const section = h('section', { class: 'section profile-log' }, h('h2', { text: recent ? 'Recent activity' : 'Care history' }));
-  const entries = [...p.log].reverse().sort((a, b) => b.date.localeCompare(a.date));
-  const dates = [...new Set(entries.filter(e => e.type === 'water').map(e => e.date))];
-  if (!recent && dates.length) {
-    const gap = dates.length > 1 ? Math.round(diffDays(dates.at(-1), dates[0]) / (dates.length - 1)) : 0;
-    section.append(h('p', { class: 'muted small', text: plural(dates.length, 'watering day') + (gap ? ' · ' + plural(gap, 'day') + ' apart on average' : '') }));
-  }
-  const items = h('div');
-  const draw = () => {
-    items.replaceChildren();
-    const list = recent ? entries.slice(0, 3) : entries.filter(e => !prefs.filter || e.type === prefs.filter);
-    if (!list.length) items.append(h('p', { class: 'muted', text: entries.length ? 'No matching entries.' : 'Nothing logged yet.' }));
-    let date, group;
-    for (const e of list.slice(0, prefs.limit)) {
-      if (e.date !== date) {
-        date = e.date;
-        group = h('ol', { class: 'timeline' });
-        items.append(h('h3', { class: 'journal-day', text: date === todayKey() ? 'Today' : date === addDays(todayKey(), -1) ? 'Yesterday' : fmt(date, { month: 'short', day: 'numeric', year: 'numeric' }) }), group);
-      }
-      const action = (remove, glyph) => h('button', { class: 'icon-btn small', type: 'button',
-        'aria-label': (remove ? 'Delete ' : 'Edit ') + LOG_LABEL[e.type] + ' on ' + fmt(e.date), onclick: () => changeLog(p, e, remove) }, icon(glyph));
-      group.append(h('li', { class: 'tl-item tl-' + e.type }, h('span', { class: 'tl-dot' }, icon(e.type)),
-        h('div', { class: 'tl-body' }, h('strong', { text: logTitle(e) }), e.text && e.text !== logTitle(e) ? h('p', { class: 'tl-text', text: e.text }) : null),
-        recent ? null : [action(false, 'edit'), action(true, 'trash')]));
-    }
-    if (list.length > prefs.limit) items.append(h('button', { type: 'button', class: 'link-btn',
-      onclick: () => { prefs.limit += 20; draw(); } }, 'Show older entries (' + (list.length - prefs.limit) + ')'));
-  };
-  if (!recent) section.append(h('select', { class: 'input', 'aria-label': 'Filter history', onchange: e => { prefs.filter = e.target.value; prefs.limit = 6; draw(); } },
-    Object.entries({ '': 'All activities', ...LOG_LABEL }).map(([value, text]) => h('option', { value, text, selected: value === prefs.filter }))));
-  draw();
-  section.append(items);
-  return section;
+/* Overview's link to History (1.18.3): the newest entry only, so the Overview doesn't repeat the History tab. */
+function latestActivity(p, open) {
+  const ev = historyEvents(p);
+  if (!ev.length) return null;
+  const sameDay = ev.filter(x => x.date === ev[0].date);
+  const e = sameDay.filter(x => x.log).sort((a, b) => b.i - a.i)[0] || sameDay[0]; // the last thing she logged that day
+  const day = e.date === todayKey() ? 'Today' : e.date === addDays(todayKey(), -1) ? 'Yesterday' : fmtLong(e.date);
+  return h('section', { class: 'section latest-activity' },
+    h('button', { type: 'button', class: 'history-row', onclick: open }, icon('calendar'),
+      h('span', null, h('strong', { text: 'Last: ' + e.title }), h('small', { text: day + ' · See full history' })), icon('next', 'ico chev')));
 }
 
 function viewPlant(r) {
@@ -2284,20 +2350,9 @@ function viewPlant(r) {
       const latest = profilePhotos(p).at(-1);
       if (latest) panel.append(h('section', { class: 'section latest-photo' },
         h('h2', { text: 'Latest growth photo' }), photoButton(p, latest, 'latest-img'), h('small', { text: fmtLong(latest.date) })));
-      panel.append(profileLog(p, prefs, true));
-    } else if (index === 1) panel.append(profileCare(p, sp));
-    else {
-      const links = h('div', { class: 'journal-links pad' });
-      for (const [label, id] of [['Photos', 'h-growth'], ['Check-ups', 'h-checkups'], ['Leaf color', 'h-health'], ['Calendar', 'h-cal']]) {
-        links.append(h('button', { type: 'button', class: 'link-btn', text: label, onclick: () => {
-          const heading = document.getElementById(id);
-          heading.tabIndex = -1;
-          heading.focus({ preventScroll: true });
-          heading.scrollIntoView({ block: 'start' });
-        } }));
-      }
-      panel.append(links, profileHistory(p, prefs), growthGallery(p), checkupSection(p), healthSection(p), calendarSection(p));
-    }
+      panel.append(latestActivity(p, () => { tabs.children[2].focus({ preventScroll: true }); show(2); }));
+    } else if (index === 1) panel.append(profileCare(p, sp), calendarSection(p));
+    else panel.append(growthGallery(p), profileHistory(p, prefs), healthSection(p));
     if (index === 2) requestAnimationFrame(() => {
       const gallery = panel.querySelector('.gallery');
       if (gallery) gallery.scrollLeft = prefs.gallery;
@@ -2327,12 +2382,11 @@ function profileActions(p) {
   const act = (type, label) => h('button', { type: 'button', class: 'action', onclick: () => type === 'note' ? addNote(p) : logAction(p, type) }, icon(type), label);
   const more = h('details', { class: 'profile-more' },
     h('summary', { class: 'action' }, icon('more'), 'More'),
-    h('div', null, act('repot', 'Repot'), h('button', { type: 'button', class: 'action', onclick: () => backdate(p) }, icon('calendar'), 'Different day?'),
-      h('button', { type: 'button', class: 'action', onclick: () => { state.reidentify = p.id; go('#/scan'); } }, icon('scan'), 'Identify again'),
-      archivePlantButton(p, 'action'), deletePlantButton(p, 'action')));
+    h('div', null, growingSeason() ? null : act('feed', 'Feed'), act('repot', 'Repot'), h('button', { type: 'button', class: 'action', onclick: () => backdate(p) }, icon('calendar'), 'Different day?'),
+      h('button', { type: 'button', class: 'action', onclick: () => { state.reidentify = p.id; go('#/scan'); } }, icon('scan'), 'Identify again')));
   return h('div', { class: 'profile-actions pad', role: 'group', 'aria-label': 'Log other care' },
-    h('div', { class: 'profile-tools' }, act('feed', 'Feed'), act('mist', 'Mist'), growthInput(p),
-      h('label', { class: 'action', for: 'growth-input' }, icon('camera'), 'Photo'), act('note', 'Note'), more));
+    h('div', { class: 'profile-tools', style: '--tools:' + (growingSeason() ? 5 : 4) }, growingSeason() ? act('feed', 'Feed') : null, act('mist', 'Mist'), growthInput(p),
+      h('label', { class: 'action', for: 'growth-input' }, icon('camera'), 'Growth photo'), act('note', 'Note'), more));
 }
 
 async function updateSchedule(p, days) {
@@ -2378,14 +2432,17 @@ function profileCare(p, sp) {
   const dl = h('dl', { class: 'care' });
   const row = (k, v) => dl.append(h('div', { class: 'care-row' }, h('dt', { text: k }), h('dd', null, v)));
   if (sp?.botanical || p.sci) row('Botanical name', sp?.botanical || p.sci);
-  row('Your schedule', `Water every ${plural(Number(p.waterEveryDays), 'day')}${winterActive() ? ` (${interval(p)} in winter)` : ''}${p.feedEveryDays ? `, feed every ${p.feedEveryDays} days in spring and summer` : ''}`);
+  row('Your schedule', (winterActive() && interval(p) !== Number(p.waterEveryDays)
+    ? `Water every ${plural(interval(p), 'day')} in winter (${p.waterEveryDays} the rest of the year)`
+    : `Water every ${plural(Number(p.waterEveryDays), 'day')}`) + (p.feedEveryDays ? `, feed every ${p.feedEveryDays} days in spring and summer` : ''));
   if (p.feedEveryDays) row('Next feed', growingSeason() ? (feedDays(p) <= 0 ? 'Due now' : fmtLong(nextFeed(p))) : 'Paused until the growing season');
-  row('Light here', LIGHT_LABEL[p.light] || 'Not set');
+  // One light row (1.18.4): her spot, then what the guide says.
+  row('Light', sp?.lightText ? h('span', { class: 'care-lines' }, h('span', { text: 'Its spot: ' + (LIGHT_LABEL[p.light] || 'not set') }), h('span', { text: sp.lightText }))
+    : LIGHT_LABEL[p.light] || 'Not set');
   row('Pot gauge', needsSoilCheck(p) ? 'Shows a question mark until a watering is logged.'
     : 'The blue bar shows time left until the next soil check. It is based on your schedule, not a soil measurement.');
   if (p.potSize) row('Pot', POT_SIZE_LABEL[p.potSize] || p.potSize);
   if (sp) {
-    row('Light', sp.lightText);
     row('Watering', sp.tip);
     row('Humidity', sp.humidity);
     row('Temperature', sp.temperature);
@@ -3215,7 +3272,8 @@ function docPick() {
     const batch = matches.slice(shown, shown + 12);
     const first = shown;
     for (const { p, days } of batch) {
-      const status = isSnoozed(p) ? 'Paused' : days < 0 ? (checkSoilFirst(p) ? 'Check soil' : 'Overdue') : p.room;
+      const status = p.checkups.some(c => c.followUp && !c.outcome && c.followUp <= todayKey()) ? 'Follow-up due'
+        : isSnoozed(p) ? 'Paused' : days < 0 ? (checkSoilFirst(p) ? 'Check soil' : 'Overdue') : p.room;
       list.append(h('li', null, h('button', { type: 'button', class: 'doc-plant', 'data-plant': p.id, 'aria-pressed': String(st.plantId === p.id), onclick: () => pick(p) },
         thumbEl(p, 'thumb doc-thumb'), h('span', { class: 'doc-plant-name', text: p.name }),
         h('span', { class: 'doc-plant-check', 'aria-hidden': 'true' }, icon('check')),
@@ -3243,11 +3301,17 @@ function docPick() {
     state.leave = () => observer.disconnect();
   }
   search.addEventListener('input', filter);
+  // Open follow-ups come first (1.18.4): continuing one is more likely than starting over.
+  const open = activePlants().flatMap(p => p.checkups.filter(c => c.followUp && !c.outcome).map(c => ({ p, c })))
+    .sort((a, b) => a.c.followUp.localeCompare(b.c.followUp));
+  const follow = open.map(({ p, c }) => h('button', { type: 'button', class: 'doc-follow', onclick: () => openCheckup(p, c) },
+    thumbEl(p, 'thumb'), h('span', { class: 'row-text' }, h('strong', { text: `Continue ${p.name}’s check-up` }),
+      h('small', { text: CAUSE_BY_KEY[c.topCause].title + ' · ' + (c.followUp <= todayKey() ? 'follow-up due' : 're-check ' + fmt(c.followUp)) })), icon('next')));
   body.append(h('div', { class: 'pad doc-tools' },
-    doctorResume(),
+    doctorResume(), ...follow,
     state.plants.some(p => p.checkups.length) ? h('a', { class: 'doc-history-link', href: '#/doctor/history' }, 'Check-up history', icon('next')) : null,
-    h('button', { type: 'button', class: 'btn secondary wide doc-none', onclick: () => pick(null) }, icon('search'), 'Check another plant'),
-    search, count), list, h('div', { class: 'pad' }, more));
+    search, h('div', { class: 'doc-count-row' }, count,
+      h('button', { type: 'button', class: 'link-btn doc-none', onclick: () => pick(null) }, 'Check another plant'))), list, h('div', { class: 'pad' }, more));
   filter();
   return wrap;
 }
@@ -3625,18 +3689,6 @@ async function setOutcome(p, c, o) {
 }
 
 /* Plant detail: "Something wrong?" and past check-ups. */
-function checkupSection(p) {
-  const sec = h('section', { class: 'section', 'aria-labelledby': 'h-checkups' }, h('h2', { id: 'h-checkups', text: 'Check-ups' }));
-  if (p.checkups.length) sec.append(h('ul', { class: 'rows compact checkups' }, [...p.checkups].reverse().map(c => {
-    const state2 = c.outcome ? { better: 'Better', same: 'About the same', worse: 'Worse' }[c.outcome] : c.followUp ? `Re-check ${fmt(c.followUp)}` : '';
-    return h('li', null, h('button', { type: 'button', class: 'row-link small checkup-row', onclick: () => openCheckup(p, c) },
-      h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: CAUSE_BY_KEY[c.topCause].title }),
-        h('span', { class: 'row-sub', text: fmt(c.date, { month: 'short', day: 'numeric', year: 'numeric' }) + (state2 ? ` · ${state2}` : '') })), icon('next')));
-  })));
-  else sec.append(h('p', { class: 'muted small', text: 'If something looks off, a quick check-up helps figure out why.' }));
-  sec.append(h('a', { class: 'btn secondary', href: `#/doctor/plant/${encodeURIComponent(p.id)}` }, icon('doctor'), 'Something wrong?'));
-  return sec;
-}
 function outcomeHistory(c) {
   const list = (Array.isArray(c.outcomes) ? c.outcomes : []).filter(o => o && isKey(o.date) && own(OUTCOME_LABEL, o.outcome)).slice(-20).map(o => ({ date: o.date, outcome: o.outcome }));
   if (!list.length && own(OUTCOME_LABEL, c.outcome) && isKey(c.outcomeDate)) list.push({ date: c.outcomeDate, outcome: c.outcome }); // from before 1.18

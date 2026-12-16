@@ -85,7 +85,7 @@ test('offline leaf suggestions, explicit save, comparison, searchable history an
   await page.getByRole('button', { name: /Delete photo from/ }).first().click();
   await page.click('dialog[open] .btn.danger');
   await expect(page.locator('.gallery-item')).toHaveCount(2);
-  await page.locator('.checkup-row').click();
+  await page.locator('.tl-doctor').filter({ hasNotText: 'Update:' }).first().getByRole('button', { name: 'Review' }).click();
   await expect(page.locator('.doc-compare img')).toHaveCount(2);
   await expect(page.locator('.doc-recovery select')).toHaveCount(0);
 });

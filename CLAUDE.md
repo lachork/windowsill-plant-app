@@ -40,7 +40,7 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
 - Dates: always the phone's local date. `todayKey()`, `parseKey()`, `addDays()`, `diffDays()` in app.js.
   Never `toISOString()` for "today"; parse `YYYY-MM-DD` as a local date.
 - No emoji as icons; inline SVG only (`ICONS` map in app.js).
-- Animations: the launch intro, the soil gauge refill (`.gauge-fill` transition) and the scanner overlay. All
+- Animations: the launch intro, the soil gauge refill (`.gauge-fill` transition), the scanner overlay and the shelf name bubble (1.18.5). All
   respect prefers-reduced-motion (intro becomes a 250ms fade; gauge jumps; no sweep; the leaf trace stands still). Animate transform/opacity only.
 - 44px minimum tap targets; 16px body; nothing under 13px; sentence-case labels; no horizontal scroll at 360px.
 
@@ -133,8 +133,8 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   Photos / Doctor / Notes, a search box (patches the list, never re-renders the page) and Load more (20 at a time).
   "Add" makes a note, a milestone (`MILESTONES`: new leaf, flowering, pruned, moved; stored as a note with `tag` and
   the label as text, so older versions still read it) or a repot, backdated up to today. Editing keeps the tag.
-- Archive (1.17, `archivePlant` / `restorePlant` / `setArchived`, Undo on both): from More on the plant, the edit sheet
-  and the Plants long-press sheet. `activePlants()` feeds Today, the ring, the badge (`dueCount`), anniversaries, spring
+- Archive (1.17, `archivePlant` / `restorePlant` / `setArchived`, Undo on both): from the edit sheet and the Plants
+  long-press sheet (1.18.4: no longer in the plant's More). `activePlants()` feeds Today, the ring, the badge (`dueCount`), anniversaries, spring
   repotting, the sitter sheet, the Plant Doctor picker and the calendar (.ics + signature). Plants hides archived plants
   except under the Archived filter (shown only when one exists). Open follow-ups stay saved and come back on restore;
   the restore dialog says when the next soil check is. A restored backup pulls a future archive date back to today.
@@ -295,6 +295,26 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   as soft green tiles without borders (80px tall), and Plant Doctor as one "Something wrong?" row (open plans still show
   as cards under it). Logan found a tall water card "way too big" and 44px round tool icons "super small": keep the
   card compact and the tools large. No new boxed tiles or button rows here without asking.
+- Plant page cleanup (1.18.3, Logan's layout review): the big blue Water button shows only when due or late; before that
+  the card has a quiet "Watered it early? Log it" link. Out of season, Feed moves from the tiles into More (the tiles
+  stretch to fill the row, `--tools`). The light row no longer repeats the room. "Recent activity" became one row
+  (`latestActivity`: the newest entry, "See full history" opens the History tab). History = growth photos, the
+  timeline (check-ups carry "Re-check <date>" and a Review button; the separate Check-ups list and jump links are gone),
+  then leaf color checks. "Last 12 weeks" moved to the Care tab.
+- 1.18.4 (same review): Care tab has one Light row ("Its spot: …" + the guide's line) and the schedule leads with
+  today's number ("every 12 days in winter (9 the rest of the year)"). Plant cards show recovery once (the Recovering
+  tag, or "Check-up due" on the day; no pot badge on cards). Archive and Delete live in Edit and the card menu, not in
+  More (More = Feed out of season, Repot, Different day?, Identify again, one row). The card menu says "Add/Change cover
+  photo"; the plant tile says "Growth photo". Plant Doctor step 1 starts with "Continue <name>'s check-up" cards for
+  open follow-ups (`.doc-follow`), marks those plants "Follow-up due", and "Check another plant" is a link next to the
+  count. The Today swipe hint shows on the first 3 days with care to do (`swipeTip`, localStorage `ws-swipe-tip`).
+  Test: tests/layout-review.spec.js.
+- Shelf names (1.18.5, `fitShelf` after every Today render, on resize and once fonts load): if every plant fits on the
+  shelf with its full name (slot = name width, 72-150px, 2 lines max), names show in full. If not, names hide
+  (`.shelf.names-hidden`) and the first tap on a pot gives it a small hop and shows its name in a bubble centered over
+  the pot (`peekShelfPot`, `.shelf-bubble` inside `.sill`, tail points at the pot, clamped inside the band). A second
+  tap, or a tap on the bubble, opens the plant; tapping elsewhere, scrolling the shelf or 3.5s hides it. Keyboard Enter
+  (click detail 0) opens the plant directly. Reduced motion: no hop, no bubble motion.
 - Toast: top of screen; bottom in the add/edit sheet and on plant detail (top would cover Back/Edit), lifted
   above the update banner when that shows (`body.has-update`).
 - Coming back to the app (visibilitychange) only re-renders if the day changed (`state.renderedDay`), so focus and

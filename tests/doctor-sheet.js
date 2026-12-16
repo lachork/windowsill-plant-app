@@ -38,7 +38,7 @@ const URL = 'http://localhost:8768/';
     await page.evaluate(async id => { const p = byId(id); p.checkups[0].followUp = todayKey(); await savePlant(p); location.hash = '#/today'; }, id);
     await page.evaluate(() => document.querySelector('.followup').scrollIntoView({ block: 'center' })); await snap('Today: follow-up');
     await page.evaluate(id => { location.hash = '#/plant/' + id; }, id);
-    await page.evaluate(() => document.getElementById('h-checkups').scrollIntoView({ block: 'start' })); await page.evaluate(() => scrollBy(0, -70)); await snap('Plant: check-ups');
+    await page.evaluate(() => document.querySelector('.profile-doctor').scrollIntoView({ block: 'start' })); await page.evaluate(() => scrollBy(0, -70)); await snap('Plant: check-ups');
     await ctx.close();
   }
   const page = await browser.newPage({ viewport: { width: 4 * 400 + 40, height: 800 } });

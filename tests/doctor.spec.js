@@ -100,10 +100,10 @@ for (const scheme of ['light', 'dark']) {
     await page.reload(); await page.waitForSelector('main .view');
     await page.evaluate(id => { location.hash = '#/plant/' + id; }, id);
     await page.getByRole('tab', { name: 'History' }).click();
-    await expect(page.locator('.checkup-row')).toHaveCount(1);
-    await expect(page.locator('.checkup-row')).toContainText('Too much water');
-    await expect(page.locator('.checkup-row')).toContainText('Re-check Jun 17');
-    await page.locator('.checkup-row').click();
+    await expect(page.locator('.tl-doctor')).toHaveCount(1);
+    await expect(page.locator('.tl-doctor')).toContainText('Too much water');
+    await expect(page.locator('.tl-doctor')).toContainText('Re-check Jun 17');
+    await page.locator('.tl-doctor').getByRole('button', { name: 'Review' }).click();
     await stepReady(page, '#/doctor/result');
     await expect(page.locator('.res-top h2')).toHaveText('Too much water');
     await expect(page.locator('.check input').nth(1)).toBeChecked();

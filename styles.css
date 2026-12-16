@@ -242,6 +242,7 @@ body.is-sheet .tabbar { display: none; }
 .care-row:first-child { border-top: 0; }
 .care dt { font-size: .8125rem; font-weight: 700; color: var(--terra-ink); }
 .care dd { margin: 2px 0 0; }
+.care-lines { display: flex; flex-direction: column; gap: 2px; }
 .bullets { margin: 0; padding-left: 20px; }
 .notes { margin-top: 14px; }
 .notes p { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -787,6 +788,15 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .doc-tools { display: grid; gap: 12px; }
 .doc-search { width: 100%; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text); font: inherit; font-size: 1rem; }
 .doc-count { margin: 0; font-size: .875rem; }
+.doc-count-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.doc-count-row .doc-none { padding-inline: 0; font-size: .94rem; }
+.doc-follow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 12px; border: 0; border-radius: 16px;
+  background: var(--green-soft); color: var(--green-ink); font: inherit; text-align: left; cursor: pointer; }
+.doc-follow .thumb { width: 44px; height: 44px; flex: none; }
+.doc-follow .row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.doc-follow strong { font: 600 1rem/1.25 var(--head); }
+.doc-follow small { color: var(--muted); font-size: .875rem; }
+.doc-follow > .ico:last-child { width: 20px; height: 20px; flex: none; color: var(--muted); }
 .doc-plants { list-style: none; margin: 8px 0 0; padding: 4px 16px 12px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
 .doc-plant { width: 100%; height: 100%; min-height: 150px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 8px; border-radius: var(--radius); border: 1.5px solid var(--line); background: var(--card); color: var(--text); font: inherit; cursor: pointer; text-align: center; }
 .doc-plant[aria-pressed="true"] { border-color: var(--green-ink); background: var(--green-soft); }
@@ -1006,8 +1016,19 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .sill-head h1.greet { font-size: clamp(1.28rem, 5.9vw, 1.85rem); margin: 3px 0; }
 .sill-date, .sill-note { color: #edf6ed; font-size: .875rem; }
 .sill-date { font-weight: 700; }
-.shelf-pot { width: 72px; }
-.shelf-name { max-width: 72px; }
+.shelf-pot { width: var(--slot, 72px); }
+.shelf-name { max-width: 100%; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.shelf.measuring .shelf-pot { width: auto; }
+.shelf.measuring .shelf-name { display: block; max-width: none; white-space: nowrap; }
+.shelf.names-hidden .shelf-name { display: none; }
+.shelf.names-hidden .shelf-pot { padding-bottom: 8px; }
+/* Name bubble for a tapped pot when names don't fit (1.18.5). Transform + opacity only. */
+.shelf-bubble { position: absolute; z-index: 6; transform: translate(-50%, 0); max-width: calc(100% - 16px); padding: 8px 16px;
+  border-radius: 999px; background: #fffaf0; color: #17452c; font: 700 .9375rem/1.2 var(--head); white-space: nowrap;
+  box-shadow: 0 6px 18px #0a1f1240, 0 1px 3px #0a1f1230; cursor: pointer; }
+.shelf-bubble span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.shelf-bubble::after { content: ''; position: absolute; left: calc(50% + var(--tip, 0px)); bottom: -5px; width: 12px; height: 12px;
+  background: inherit; border-radius: 2px; transform: translateX(-50%) rotate(45deg); }
 .shelf-pot .potwrap { width: 60px; height: 74px; }
 .ledge { height: 10px; }
 .care-ring {
@@ -1176,16 +1197,19 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .water-row .primary-action { flex: 1; min-width: 0; min-height: 48px; font-size: 1.06rem; background: #1965c5; border-color: #1965c5; }
 .water-row .still-damp { min-height: 48px; padding-inline: 16px; }
 .profile-facts { margin: 18px 16px 0; border-top: 1px solid var(--line); }
-.fact-row, .doctor-row { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 8px 2px; border-bottom: 1px solid var(--line); color: var(--green-ink); }
-.fact-row > .ico, .doctor-row > .ico { width: 22px; height: 22px; flex: none; }
-.fact-row > span, .doctor-row > span { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
-.fact-row strong, .doctor-row strong { font: 600 1rem/1.25 var(--head); }
-.fact-row small, .doctor-row small { color: var(--muted); font-size: .875rem; }
-.doctor-row { text-decoration: none; border-top: 1px solid var(--line); }
-.doctor-row .chev { width: 20px; height: 20px; color: var(--muted); }
+.fact-row, .doctor-row, .history-row { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 8px 2px; border-bottom: 1px solid var(--line); color: var(--green-ink); }
+.fact-row > .ico, .doctor-row > .ico, .history-row > .ico { width: 22px; height: 22px; flex: none; }
+.fact-row > span, .doctor-row > span, .history-row > span { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.fact-row strong, .doctor-row strong, .history-row strong { font: 600 1rem/1.25 var(--head); }
+.fact-row small, .doctor-row small, .history-row small { color: var(--muted); font-size: .875rem; }
+.doctor-row, .history-row { text-decoration: none; border-top: 1px solid var(--line); }
+.doctor-row .chev, .history-row .chev { width: 20px; height: 20px; color: var(--muted); }
+.history-row { width: 100%; background: none; border-left: 0; border-right: 0; text-align: left; font: inherit; cursor: pointer; }
+.water-row:has(.water-early) { margin-top: 4px; }
+.water-row .water-early { padding-inline: 0; }
 .profile-actions { margin-top: 18px; }
-.profile-tools { align-items: start; position: relative; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px; }
-.profile-tools .action { min-height: 60px; font-size: .83rem; padding: 5px 1px; }
+.profile-tools { align-items: start; position: relative; display: grid; grid-template-columns: repeat(var(--tools, 5),minmax(0,1fr)); gap: 8px; }
+.profile-tools .action { min-height: 60px; font-size: .83rem; padding: 5px 1px; text-align: center; }
 .profile-tools .action .ico { width: 21px; height: 21px; }
 .profile-tools > .action, .profile-tools .profile-more > summary { border: 0; background: var(--green-soft); border-radius: 18px; min-height: 80px; gap: 6px; font-size: .9rem; line-height: 1.25; }
 .profile-tools > .action .ico, .profile-tools .profile-more > summary .ico { width: 27px; height: 27px; }
@@ -1193,7 +1217,8 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .profile-more summary::-webkit-details-marker { display: none; }
 .profile-tools .profile-more[open] > summary { background: var(--green); color: #fff; }
 .profile-more[open] { padding-bottom: 80px; }
-.profile-more > div { position: absolute; inset: auto 0 0; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+.profile-more > div { position: absolute; inset: auto 0 0; display: flex; gap: 6px; }
+.profile-more > div > * { flex: 1 1 0; min-width: 0; } /* one row (1.18.4: Archive and Delete moved to Edit) */
 .sheet-choice.delete-plant { margin-top: 6px; border-top: 1px solid var(--line); }
 .sheet-choice.delete-plant, .sheet-choice.delete-plant .ico, .profile-tools .delete-plant { color: var(--danger); }
 .profile-doctor { margin: 22px 16px 0; padding: 0; }
@@ -1238,8 +1263,6 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .stat progress { appearance: none; border-radius: 8px; overflow: hidden; background: #7b9fcf40; }
 .stat progress::-webkit-progress-bar { background: transparent; }
 .stat progress::-webkit-progress-value { background: #3186df; border-radius: 8px; }
-.journal-links { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.journal-links .link-btn { padding: 0; min-height: 44px; font-size: .9rem; }
 #profile-panel h2 { scroll-margin-top: calc(68px + env(safe-area-inset-top)); }
 .growth-span { margin: 12px 0 0; font-size: .9rem; }
 .profile-log .tl-text { overflow-wrap: anywhere; }
@@ -1247,7 +1270,6 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
   .profile-line .btn { padding-inline: 10px; }
   .profile-tabs button { font-size: .88rem; }
   .water-row .still-damp { padding-inline: 12px; }
-  .journal-links .link-btn { font-size: .8rem; }
 }
 
 /* Add and edit plant */
@@ -1464,3 +1486,6 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .fu-photo { width: 96px; height: 96px; object-fit: cover; border-radius: 10px; display: block; }
 .fu-photos figcaption { font-size: .8125rem; color: var(--muted); margin-top: 2px; }
 .fu-facts:empty { display: none; }
+
+/* Plant cards show recovery as the Recovering tag, not also a badge on the pot (1.18.4). */
+.plant-item .pot-recovery { display: none; }

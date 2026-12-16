@@ -151,11 +151,11 @@ test('long history expands on demand, shortcuts and accessible panels', async ({
   await expect(page.locator('.tl-item')).toHaveCount(20);
   await page.getByRole('button', { name: /Load more/ }).click();
   await expect(page.locator('.tl-item')).toHaveCount(40);
-  for (const [name, id] of [['Photos', 'growth'], ['Calendar', 'cal'], ['Check-ups', 'checkups'], ['Leaf color', 'health']]) {
-    await page.getByRole('button', { name, exact: true }).click();
-    await expect(page.locator('#h-' + id)).toBeInViewport();
-    await expect(page.locator('#h-' + id)).toBeFocused();
-  }
+  // 1.18.3: History = growth photos, the timeline, then leaf color. The 12-week grid lives on Care.
+  expect(await page.locator('#profile-panel h2').allTextContents()).toEqual(['Growth photos', 'History', 'Leaf color checks']);
+  await expect(page.locator('#h-checkups, #h-cal')).toHaveCount(0);
+  await tab(page, 'Care');
+  await expect(page.locator('#h-cal')).toHaveText('Last 12 weeks');
   expect(errors).toEqual([]);
 });
 
@@ -163,15 +163,17 @@ test('secondary care actions and correcting watering dates update the profile @w
   await setup(page);
   const action = name => page.locator('.profile-actions').getByRole('button', { name, exact: true }).click();
   await action('Mist');
-  await expect(page.locator('.tl-mist')).toHaveCount(1);
+  await expect(page.locator('.latest-activity')).toContainText('Last: Misted');
   await action('Note');
   await page.fill('#dialog textarea', 'Repot soon');
   await page.click('#dialog[open] .primary');
-  await expect(page.locator('.profile-log')).toContainText('Repot soon');
+  await expect(page.locator('.latest-activity')).toContainText('Last: Note');
   await page.click('.profile-more summary');
   await action('Repot');
+  await expect(page.locator('.latest-activity')).toContainText('Last: Repotted');
+  await page.click('.latest-activity button');
+  await expect(page.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.tl-repot')).toHaveCount(1);
-  await tab(page, 'History');
   await page.click('.tl-water button:first-of-type');
   await page.fill('#dialog input[type=date]', '2027-06-09');
   await page.click('#dialog[open] .primary');

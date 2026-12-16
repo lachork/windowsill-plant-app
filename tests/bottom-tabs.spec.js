@@ -146,8 +146,9 @@ test('profile returns to the same position on Today and keeps the stat rows alig
   expect(before[0]).toBe(80);
   expect(before[1]).toBeGreaterThan(100);
   await page.locator('.shelf-pot').last().click();
+  if (await page.locator('.shelf.names-hidden').count()) await page.locator('.shelf-pot').last().click(); // 1.18.5: first tap shows the name
   await page.waitForSelector('.profile-stats');
-  await expect(page.locator('.water-card .primary-action')).toBeInViewport();
+  await expect(page.locator('.water-card .water-row > button').first()).toBeInViewport();
   await page.click('[aria-label="Back to Today"]');
   await page.waitForSelector('.shelf');
   expect(await position()).toEqual(before);
