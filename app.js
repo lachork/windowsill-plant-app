@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.15.11';
+const APP_VERSION = '1.15.12';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -1099,10 +1099,23 @@ function setupPhoneLayout() {
   if (!isIOS || !isStandalone() || /ipad/i.test(ua) || navigator.platform === 'MacIntel') return;
   const root = document.documentElement;
   root.classList.add('iphone-shell');
+  let layoutWidth = innerWidth;
   // On some cold launches iOS reports a layout one status bar short. Use
   // layout dimensions only, ignoring keyboard, zoom and overscroll offsets.
+  // While the keyboard is up (a text field has focus), iOS 26 can report a
+  // keyboard-short innerHeight AND pan the page up to the field. Shrinking the
+  // shell then left most of the screen blank (editing a plant's room). Keep
+  // the last full height until the field loses focus, then re-measure.
+  const typing = () => {
+    const el = document.activeElement;
+    return !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' ||
+      (el.tagName === 'INPUT' && !/^(button|submit|reset|checkbox|radio|file|range|color|image|hidden)$/.test(el.type)));
+  };
   const layout = () => {
     if (document.hidden || (window.visualViewport && visualViewport.scale !== 1)) return;
+    const shellNow = parseFloat(root.style.getPropertyValue('--shell-height')) || 0;
+    if (typing() && innerHeight < shellNow && innerWidth === layoutWidth) return;
+    layoutWidth = innerWidth;
     const portrait = innerHeight >= innerWidth;
     const height = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
     const missing = Math.round(height - innerHeight);
@@ -1122,6 +1135,15 @@ function setupPhoneLayout() {
   // WebKit can report a new innerHeight before it dispatches window.resize.
   window.visualViewport?.addEventListener('resize', schedule);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) schedule(); });
+  // Keyboard closing: the document itself never scrolls here, so undo any pan
+  // iOS left behind and measure again once the keyboard has gone.
+  document.addEventListener('focusout', () => {
+    for (const ms of [0, 150, 400]) setTimeout(() => {
+      if (typing()) return;
+      if (scrollY || scrollX) scrollTo(0, 0);
+      schedule();
+    }, ms);
+  });
   schedule();
   // During cold start WebKit can silently replace the initial Safari viewport
   // with the installed app's full height. Recheck only during that handoff.

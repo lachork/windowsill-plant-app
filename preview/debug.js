@@ -180,6 +180,18 @@
   let rz = 0;
   window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => logEvent('resize'), 120); });
 
+  // Keyboard: log the window, the visible area and any page pan when a field gains or loses focus.
+  const kb = kind => e => {
+    if (!e.target.matches || !e.target.matches('input, textarea, [contenteditable]')) return;
+    const vv = window.visualViewport, v = () => vv ? ' visual ' + Math.round(vv.height) + ' at ' + Math.round(vv.offsetTop) : '';
+    const note = () => (e.target.id || e.target.tagName.toLowerCase()) + v() + ', page y ' + Math.round(scrollY) +
+      ', shell ' + (document.documentElement.style.getPropertyValue('--shell-height') || '-');
+    logEvent(kind + ' ' + note());
+    setTimeout(() => logEvent(kind + ' +600ms ' + note()), 600);
+  };
+  document.addEventListener('focusin', kb('keyboard'));
+  document.addEventListener('focusout', kb('keyboard closed'));
+
   function mount() { document.body.append(probe, handle, panel); logEvent('start'); }
   if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
 })();
