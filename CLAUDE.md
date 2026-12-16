@@ -67,6 +67,8 @@ plant = { id, name, speciesKey|null, room, light: "low"|"medium"|"bright indirec
           snoozeUntil: "YYYY-MM-DD"|null,      // "Still damp": not due until this date; watering clears it
           suggestDismissedUntil: "YYYY-MM-DD"|null,  // "Keep" on a smart-schedule suggestion (60 days)
           health: [{ date, green, yellow, brown, pale }],   // leaf color checks, whole percents, max 24
+          observations: [{ id, date, condition: "dry"|"damp"|"wet"|"unsure", source: "check"|"stillDamp",
+                           recheckUntil? }],   // soil checks she recorded (1.16), max 120, oldest dropped
           checkups: [{ id, date, symptoms: [DOC_SYMPTOMS keys ≤3], answers: { question: value }, fromLog: { question: true },
                        flags: { flag: sentence }, topCause, ranked: [3 CAUSES keys], checklistDone: ['cause:stepIndex'],
                        followUp: date|null, outcome: 'better'|'same'|'worse'|null }] }  // 20 per plant, see below
@@ -111,6 +113,18 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
 - Pot gauge (`scheduleLeft()`) = 1 − daysSinceWater / interval, clamped 0..1. It is schedule progress, NOT soil
   moisture (1.15.8): the shelf aria-label says "Pot gauge: N of M days left until the next soil check" (`gaugeText`),
   never a percentage, and the Care tab explains it. Unknown history keeps the question mark.
+- Soil checks (1.16, `checkSoil(p)` -> `recordSoil(p, condition, until, source)`): Dry / Damp / Wet / Not sure. Dry never
+  logs a watering (only Water does) and clears a pause; damp/wet pause 1-3 days (CARE_DELAYS.stillDamp, default 2 / 3).
+  "Still damp" is the same path (source 'stillDamp'): one Undo removes the observation and the pause. Plants that need a
+  soil check first (`checkSoilFirst`) show "Check soil" instead of "Still damp" on Today and the water card. A dry check on
+  or after a too-wet check-up ends the `wetHold`. A soil check from today prefills the Plant Doctor soil question.
+- "Why today?" (`whyRows(p)`, water card and the soil sheet): last watering, schedule and winter pace (with her
+  hemisphere's months), the due day, a pause, a wet hold and the last soil check. Facts only, built from dueDate inputs.
+- Damp when due (`dampSuggestion(p)`): 3+ watering cycles in the last 120 days with a damp/wet check on or after the due
+  day (one per cycle; early checks don't count) suggest base + 2 days. Shown only when the rhythm suggestion isn't,
+  with the dates; Update has Undo (`updateSchedule`), Keep hides suggestions for 60 days. Never changes anything itself.
+- Today sorts ties by name, then type, then id (stable). Water all lists the due plants it leaves out (`.left-out`).
+- Older versions (before 1.16) drop `observations` when they load or restore a backup; nothing else changes.
 - Logging: `logAction(p, type, text?, date?)` — every log has Undo in the toast. "Different day?" backdates
   (max today). "Water all (N)" appears with 2+ due plants; one Undo reverts all. Watering clears snoozeUntil.
 - Feeding (Today "Feed" section): only in the growing season (Mar–Sep north, Sep–Mar south). Next feed = last
