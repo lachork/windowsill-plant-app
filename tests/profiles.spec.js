@@ -44,7 +44,7 @@ test('profile overview, care actions, recovery plan and tab positions @webkit', 
 test('history edit, filter, failed save, reload and delete @webkit', async ({ page, errors }) => {
   await setup(page);
   await tab(page, 'History');
-  await page.selectOption('[aria-label="Filter history"]', 'note');
+  await page.getByRole('button', { name: 'Show notes' }).click();
   await expect(page.locator('.tl-item')).toHaveCount(1);
   await page.click('.tl-note button:first-of-type');
   await page.fill('dialog textarea', 'Another leaf');
@@ -54,7 +54,7 @@ test('history edit, filter, failed save, reload and delete @webkit', async ({ pa
   await expect(page.locator('.journal-day')).toHaveText('Today');
   await page.reload();
   await tab(page, 'History');
-  await expect(page.locator('.tl-text')).toHaveText('Another leaf');
+  await expect(page.locator('.tl-note .tl-text')).toHaveText('Another leaf');
   await page.evaluate(() => {
     const original = DB.putPlant;
     DB.putPlant = async () => { DB.putPlant = original; throw new Error('storage full'); };
@@ -148,9 +148,9 @@ test('long history expands on demand, shortcuts and accessible panels', async ({
     })).violations.map(v => [v.id, v.nodes.map(n => n.target)]));
     expect(violations).toEqual([]);
   }
-  await expect(page.locator('.tl-item')).toHaveCount(6);
-  await page.getByText(/Show older entries/).click();
-  await expect(page.locator('.tl-item')).toHaveCount(26);
+  await expect(page.locator('.tl-item')).toHaveCount(20);
+  await page.getByRole('button', { name: /Load more/ }).click();
+  await expect(page.locator('.tl-item')).toHaveCount(40);
   for (const [name, id] of [['Photos', 'growth'], ['Calendar', 'cal'], ['Check-ups', 'checkups'], ['Leaf color', 'health']]) {
     await page.getByRole('button', { name, exact: true }).click();
     await expect(page.locator('#h-' + id)).toBeInViewport();
