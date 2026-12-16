@@ -14,7 +14,7 @@ async function geometry(page) {
     const nav = document.querySelector('.tabbar'), main = document.querySelector('main');
     const r = nav.getBoundingClientRect();
     return [Math.round(r.bottom - innerHeight), Math.round(r.top - main.getBoundingClientRect().bottom), scrollY,
-      [...nav.children].every(a => {
+      [...nav.querySelectorAll('a')].every(a => {
         const b = a.getBoundingClientRect();
         return b.height >= 44 && document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('a') === a;
       })];
@@ -118,8 +118,8 @@ test('glass selection follows rapid changes without moving the menu and respects
   const position = () => page.evaluate(() => {
     const bar = document.querySelector('.tabbar');
     const selected = bar.querySelector('[aria-current="page"]');
-    const transform = new DOMMatrixReadOnly(getComputedStyle(bar, '::before').transform);
-    return Math.round(transform.m41 - (selected.getBoundingClientRect().left - bar.firstElementChild.getBoundingClientRect().left));
+    const glass = bar.querySelector('.tab-glass').getBoundingClientRect(), r = selected.getBoundingClientRect();
+    return Math.round(Math.abs(glass.left - r.left) + Math.abs(glass.width - r.width)); // 1.18.7: the bubble fits the selected tab
   });
   await page.click('[data-tab=settings]');
   await page.waitForSelector('.settings');
@@ -239,4 +239,33 @@ test('installed iPhone keeps the screen filled while typing a room (iOS 26 keybo
   await expect(page.locator('.tabbar')).toBeVisible();
   expect(await geometry(page)).toEqual([0, 0, 0, true]);
   expect(await page.evaluate(id => state.plants.find(p => p.id === id).room, id)).toBe('Sunroom');
+});
+
+test('1.18.7: the tab bubble hugs each tab with even padding and never reaches a neighbor label', async ({ page, errors }) => {
+  await installed(page);
+  for (const width of [360, 390, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const t of ['today', 'plants', 'doctor', 'settings']) {
+      await page.click(`[data-tab=${t}]`);
+      await expect(page.locator(`[data-tab=${t}]`)).toHaveAttribute('aria-current', 'page');
+      await page.waitForFunction(() => !document.querySelector('.tab-glass').getAnimations().length);
+      const m = await page.evaluate(() => {
+        const g = document.querySelector('.tab-glass').getBoundingClientRect();
+        const links = [...document.querySelectorAll('.tabbar a')];
+        const i = links.findIndex(a => a.getAttribute('aria-current'));
+        const label = a => a.lastElementChild.getBoundingClientRect();
+        const own = label(links[i]);
+        return {
+          left: own.left - g.left, right: g.right - own.right,
+          prev: i > 0 ? g.left - label(links[i - 1]).right : 99,
+          next: i < 3 ? label(links[i + 1]).left - g.right : 99,
+          fits: g.left >= 0 && g.right <= innerWidth
+        };
+      });
+      expect(Math.abs(m.left - m.right)).toBeLessThan(2);
+      expect(Math.min(m.left, m.right)).toBeGreaterThanOrEqual(12);
+      expect(Math.min(m.prev, m.next)).toBeGreaterThanOrEqual(12);
+      expect(m.fits).toBe(true);
+    }
+  }
 });

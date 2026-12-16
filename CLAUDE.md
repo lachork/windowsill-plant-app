@@ -319,6 +319,10 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   soil sheet also asks "Remember when you last watered it?" (Today / Yesterday / 3 days ago / A week ago / Other day / Not
   sure). A date logs a real backdated watering (`logAction`), which ends the "?"; soil is optional then.
 - 1.18.6 also carries PR 14's tab bar (no line above the tabs, 56px tabs, the bubble fully wraps "Plant doctor").
+- Tab bubble (1.18.7, `placeTabGlass`): each tab is as wide as its icon/label + `--tab-pad` (16px, 13px under 374px; min
+  64px), and the bubble (`.tab-glass`, a real span in the nav) takes the selected tab's exact width, so its padding is even
+  and it never reaches the next label (Logan: the fixed-width bubble almost touched "Plant doctor"). Moving between tabs
+  is a transform-only FLIP (width set at once, translateX/scaleX animated, 380ms); none under reduced motion.
 - Toast: top of screen; bottom in the add/edit sheet and on plant detail (top would cover Back/Edit), lifted
   above the update banner when that shows (`body.has-update`).
 - Coming back to the app (visibilitychange) only re-renders if the day changed (`state.renderedDay`), so focus and

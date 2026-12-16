@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.18.6';
+const APP_VERSION = '1.18.7';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -1104,6 +1104,30 @@ function onHashChange() {
   const step = document.querySelector('.doctor .doc-step');
   if (step) step.classList.add(b === 2 ? 'show-choices' : 'show-picker');
 }
+// 1.18.7: the tab bubble fits the selected tab (its icon and label plus even padding). Its width is set
+// at once and a transform-only animation (FLIP) carries it from where it was: slide, resize, a slight squash.
+function placeTabGlass(animate) {
+  const bar = $('.tabbar'), glass = bar && bar.querySelector('.tab-glass');
+  if (!glass) return;
+  const link = bar.querySelector('a[aria-current="page"]');
+  if (!link || !bar.offsetWidth) { glass.hidden = !link; return; }
+  glass.hidden = false;
+  const x = link.offsetLeft, w = link.offsetWidth;
+  const r = glass.getBoundingClientRect(), b = bar.getBoundingClientRect();
+  const from = glass.dataset.placed && r.width ? { x: r.left - b.left - bar.clientLeft, w: r.width } : null;
+  glass.getAnimations().forEach(a => a.cancel());
+  glass.style.width = w + 'px';
+  glass.style.transform = 'translateX(' + x + 'px)';
+  glass.dataset.placed = '1';
+  if (!animate || !from || (Math.abs(from.x - x) < .5 && Math.abs(from.w - w) < .5) || reduceMotion()) return;
+  const s = from.w / w, mx = (from.x + x) / 2, ms = (s + 1) / 2 * 1.06;
+  glass.animate([
+    { transform: 'translateX(' + from.x + 'px) scaleX(' + s + ') scaleY(1)' },
+    { transform: 'translateX(' + (mx - (ms - 1) * w / 2) + 'px) scaleX(' + ms + ') scaleY(.96)', offset: .45 },
+    { transform: 'translateX(' + x + 'px) scaleX(1) scaleY(1)' }
+  ], { duration: 380, easing: 'cubic-bezier(.22,.78,.24,1)' });
+}
+
 function render(moveFocus = true, changedPlants = null) {
   const r = route();
   const views = { today: viewToday, plants: viewPlants, plant: viewPlant, add: viewEdit, edit: viewEdit, doctor: viewDoctor, settings: viewSettings, scan: viewScan, sitter: viewSitter };
@@ -1143,12 +1167,11 @@ function render(moveFocus = true, changedPlants = null) {
   state.renderedDay = todayKey(); state.renderedGreeting = greeting();
   const tab = { plant: 'plants', add: 'plants', edit: 'plants', scan: 'plants', sitter: 'settings' }[r.name] || r.name;
   const bar = $('.tabbar');
-  if (bar.style.getPropertyValue('--tab-index')) bar.classList.add('tabs-ready');
-  bar.querySelectorAll('a').forEach((link, i) => {
-    if (link.dataset.tab !== tab) { link.removeAttribute('aria-current'); return; }
-    link.setAttribute('aria-current', 'page');
-    bar.style.setProperty('--tab-index', i);
+  bar.querySelectorAll('a').forEach(link => {
+    if (link.dataset.tab !== tab) link.removeAttribute('aria-current');
+    else link.setAttribute('aria-current', 'page');
   });
+  placeTabGlass(true);
   const profile = r.name === 'plant' && profileViews.get(r.id);
   scroller.scrollTo(0, profile && moveFocus ? profile.positions[profile.tab] : keepScroll);
   if (moveFocus) { const h1 = main.querySelector('h1'); if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); } }
@@ -1541,10 +1564,11 @@ function peekShelfPot(e) {
 
 let shelfWidth = 0;
 window.addEventListener('resize', () => {
+  placeTabGlass(false);
   const shelf = document.querySelector('#main .shelf');
   if (shelf && shelf.clientWidth !== shelfWidth) { shelfWidth = shelf.clientWidth; fitShelf(shelf); }
 });
-document.fonts?.ready.then(() => fitShelf(document.querySelector('#main .shelf'))); // names measured in the real font
+document.fonts?.ready.then(() => { placeTabGlass(false); fitShelf(document.querySelector('#main .shelf')); }); // measured in the real font
 
 function viewToday(previous) {
   const wrap = h('div', { class: 'view today' });
