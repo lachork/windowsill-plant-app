@@ -966,7 +966,7 @@ async function checkSoil(p) {
     return !v ? null : v === 'date' ? (isKey(lastDate.value) && lastDate.value <= t ? lastDate.value : 'bad') : addDays(t, -Number(v));
   };
   const why = whyRows(p);
-  const res = await ask({ title: `Check ${p.name}’s soil`, body: 'Push a finger about an inch into the soil. How does it feel?',
+  const res = await ask({ title: `Check ${p.name}’s soil`, body: unknown ? 'Pick roughly when you last watered it, how the soil feels (push a finger about an inch in), or both.' : 'Push a finger about an inch into the soil. How does it feel?',
     content: [unknown ? [lastLabel, last, lastDate] : null, unknown ? h('p', { class: 'label', text: 'How does the soil feel?' }) : null, soil, daysLabel, days, why.length ? h('details', { class: 'why why-dialog' }, h('summary', { text: 'Why today?' }),
       h('ul', { class: 'bullets' }, why.map(text => h('li', { text })))) : null],
     collect: () => {

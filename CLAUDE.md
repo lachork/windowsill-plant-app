@@ -315,6 +315,10 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   the pot (`peekShelfPot`, `.shelf-bubble` inside `.sill`, tail points at the pot, clamped inside the band). A second
   tap, or a tap on the bubble, opens the plant; tapping elsewhere, scrolling the shelf or 3.5s hides it. Keyboard Enter
   (click detail 0) opens the plant directly. Reduced motion: no hop, no bubble motion.
+- Unknown last watering (1.18.6): the pot's "?" means `needsSoilCheck` (added with "not sure", nothing logged). Its Check
+  soil sheet also asks "Remember when you last watered it?" (Today / Yesterday / 3 days ago / A week ago / Other day / Not
+  sure). A date logs a real backdated watering (`logAction`), which ends the "?"; soil is optional then.
+- 1.18.6 also carries PR 14's tab bar (no line above the tabs, 56px tabs, the bubble fully wraps "Plant doctor").
 - Toast: top of screen; bottom in the add/edit sheet and on plant detail (top would cover Back/Edit), lifted
   above the update banner when that shows (`body.has-update`).
 - Coming back to the app (visibilitychange) only re-renders if the day changed (`state.renderedDay`), so focus and
