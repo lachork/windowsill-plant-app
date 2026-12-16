@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.18.5';
+const APP_VERSION = '1.18.6';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -954,16 +954,30 @@ async function checkSoil(p) {
     days.hidden = daysLabel.hidden = !wait;
     if (wait) days.querySelector(`input[value="${v === 'wet' ? 3 : 2}"]`).checked = true;
   });
+  // Last watering unknown (1.18.6): she can say roughly when, so the gauge gets a real start date and the ? goes away.
+  const unknown = needsSoilCheck(p), t = todayKey();
+  const lastLabel = h('p', { class: 'label', id: 'soil-last-label', text: 'Remember when you last watered it?' });
+  const lastDate = h('input', { class: 'input', type: 'date', max: t, 'aria-label': 'Last watered on', hidden: true });
+  const last = h('div', { class: 'seg wrap', role: 'radiogroup', 'aria-labelledby': 'soil-last-label' },
+    [['0', 'Today'], ['1', 'Yesterday'], ['3', '3 days ago'], ['7', 'A week ago'], ['date', 'Other day'], ['', 'Not sure']].map(([v, text]) => radio('soil-last', v, text)));
+  last.addEventListener('change', () => { lastDate.hidden = last.querySelector('input:checked')?.value !== 'date'; });
+  const lastPicked = () => {
+    const v = last.querySelector('input:checked')?.value;
+    return !v ? null : v === 'date' ? (isKey(lastDate.value) && lastDate.value <= t ? lastDate.value : 'bad') : addDays(t, -Number(v));
+  };
   const why = whyRows(p);
-  const res = await ask({ title: `Check ${p.name}’s soil`, body: 'Push a finger about an inch into the soil. How does it feel?',
-    content: [soil, daysLabel, days, why.length ? h('details', { class: 'why why-dialog' }, h('summary', { text: 'Why today?' }),
+  const res = await ask({ title: `Check ${p.name}’s soil`, body: unknown ? 'Pick roughly when you last watered it, how the soil feels (push a finger about an inch in), or both.' : 'Push a finger about an inch into the soil. How does it feel?',
+    content: [unknown ? [lastLabel, last, lastDate] : null, unknown ? h('p', { class: 'label', text: 'How does the soil feel?' }) : null, soil, daysLabel, days, why.length ? h('details', { class: 'why why-dialog' }, h('summary', { text: 'Why today?' }),
       h('ul', { class: 'bullets' }, why.map(text => h('li', { text })))) : null],
     collect: () => {
-      const v = picked();
-      if (!v) return { error: 'Choose how the soil feels.', el: soil.querySelector('input') };
-      return { condition: v, days: days.hidden ? 0 : Number(days.querySelector('input:checked').value) };
+      const v = picked(), watered = unknown ? lastPicked() : null;
+      if (watered === 'bad') return { error: 'Pick a date that is today or earlier.', el: lastDate };
+      if (!v && !watered) return { error: unknown ? 'Choose when you last watered, or how the soil feels.' : 'Choose how the soil feels.', el: (unknown ? last : soil).querySelector('input') };
+      return { condition: v, watered, days: days.hidden ? 0 : Number(days.querySelector('input:checked').value) };
     }, confirmLabel: 'Save' });
-  if (res) recordSoil(p, res.condition, res.days ? addDays(todayKey(), res.days) : null, 'check');
+  if (!res) return;
+  if (res.watered) await logAction(p, 'water', null, res.watered);   // a real (backdated) watering: the gauge starts from it
+  if (res.condition) recordSoil(p, res.condition, res.days ? addDays(todayKey(), res.days) : null, 'check');
 }
 async function recordSoil(p, condition, until, source) {
   const key = p.id + ':soil';

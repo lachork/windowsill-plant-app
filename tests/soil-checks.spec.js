@@ -47,7 +47,7 @@ test.describe('New York', () => {
     };
     // Dry: noted, nothing logged, still due
     await sheet('Mystery', 'dry');
-    await expect(page.locator('#dialog .seg').nth(1)).toBeHidden();
+    await expect(page.locator('#dialog [aria-labelledby="soil-days-label"]')).toBeHidden();
     await page.locator('#dialog button[type="submit"]').click();
     await expect(page.locator('#toast')).toContainText('Dry soil noted');
     let p = await page.evaluate(id => byId(id), unknown);
@@ -67,7 +67,7 @@ test.describe('New York', () => {
     await page.waitForSelector('.water-card');
     await page.locator('.water-card .still-damp').click(); // "Check soil" here: last watering is still unknown
     await page.locator('#dialog button[type="submit"]').click();
-    await expect(page.locator('#dlg-err')).toHaveText('Choose how the soil feels.');
+    await expect(page.locator('#dlg-err')).toHaveText(/how the soil feels./);
     await page.locator('#dialog .soil-seg input[value="damp"]').check();
     await expect(page.locator('#dialog input[name="soil-days"][value="2"]')).toBeChecked();
     await page.locator('#dialog button[type="submit"]').click();

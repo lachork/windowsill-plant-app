@@ -85,3 +85,19 @@ test('shelf names: full names when they fit; otherwise a tap shows the name in a
   await expect(page.locator('.detail-head h1')).toHaveText('Sid');
   expect(errors).toEqual([]);
 });
+
+test('unknown last watering: Check soil asks roughly when, logs it, and the ? leaves the pot', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const [id] = await seed(page, [{ name: 'Spider Plant', waterEveryDays: 7, acquiredDate: '2027-06-01', waterUnknown: true, log: [] }]);
+  await expect(page.locator('.shelf-pot text')).toHaveText('?');
+  await page.locator('.row', { hasText: 'Spider Plant' }).getByRole('button', { name: 'Check soil' }).click();
+  await expect(page.locator('#dialog')).toContainText('Remember when you last watered it?');
+  await page.locator('#dialog [type=submit]').click();
+  await expect(page.locator('#dlg-err')).toContainText('Choose when you last watered');
+  await page.locator('#dialog label', { hasText: '3 days ago' }).click();
+  await page.locator('#dialog [type=submit]').click();
+  await expect.poll(() => page.evaluate(id => byId(id).log.map(e => e.type + ' ' + e.date), id)).toEqual(['water 2027-06-07']);
+  await expect(page.locator('.shelf-pot text')).toHaveCount(0);
+  await expect(page.locator('#toast')).toContainText('Undo');
+  expect(errors).toEqual([]);
+});
