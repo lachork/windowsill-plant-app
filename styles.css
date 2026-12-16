@@ -1374,7 +1374,7 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
    camera filled the screen and every button was off screen. pan-y keeps scrolling in review and the sheet. */
 .view.scan { touch-action: pan-y; }
 /* Phone turned sideways (iOS ignores the manifest's portrait lock): the live camera fits the screen with the
-   controls in a column on the right. Before 1.15.9 the view was forced 540px tall, so the camera filled a 390px
+   controls in a column on the right. Before 1.15.10 the view was forced 540px tall, so the camera filled a 390px
    screen and the shutter and status were below the edge. */
 @media (orientation: landscape) and (max-height: 540px) {
   .view.scan:not(:has(.has-shot)) { height: var(--shell-height, 100dvh); min-height: 0; overflow: hidden; }

@@ -290,12 +290,12 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   hue 15–170°. Pale: s < 0.3 & v > 0.55; green: hue ≥ 70; yellow: 40–70 (or 15–40 bright); brown: 15–40 with v < 0.65.
   Moving average (alpha 0.35). Words: "Point at the leaves" (< 12% plant), "Lots of brown" (≥ 20%), "Some
   yellowing" (yellow ≥ 15% or yellow+brown ≥ 20%), else "Mostly healthy color". Always "estimate", never "diagnosis".
-- Motion (1.15.9, `frameMotion`/`motionStep`/`steadyStep`): 32×32 luminance grids 140ms apart -> exposure change
+- Motion (1.15.10, `frameMotion`/`motionStep`/`steadyStep`): 32×32 luminance grids 140ms apart -> exposure change
   removed -> one Lucas–Kanade step = camera shift in cells (1 cell ≈ 2% of the picture) + residual. Smoothed, with
   hysteresis: "Hold steady" above 1.1 cells or residual 14, steady again below 0.8 / 10. Steady time adds up to 1s
   (auto-capture) and a wobble takes off 2× its time instead of restarting. The old rule (raw luminance change > 6)
   depended on contrast: a dark plant against a window never counted as still in a hand (audit A27).
-- Trace overlay (1.15.9, `.scan-trace` canvas, `drawTrace`): leaf mask (24×24 blocks, hue ≥ 40° only, so a terracotta
+- Trace overlay (1.15.10, `.scan-trace` canvas, `drawTrace`): leaf mask (24×24 blocks, hue ≥ 40° only, so a terracotta
   pot or shelf isn't traced) -> marching-squares outline (`traceOutline`) drawn as a dashed line flowing along the
   leaf edges, plus leaf points that light up as a ring spreads from the plant's middle (1.7s). Ready = solid outline.
   rAF loop only while live; reduced motion: no loop, a still outline redrawn by the color check. The CSS sweep line

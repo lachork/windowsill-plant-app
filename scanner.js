@@ -18,7 +18,7 @@ const MASK = 24;               // plant outline grid for the trace overlay (4×4
 // 140ms is under 3px of blur at 1280px). Panning or walking is 1.5+. Hysteresis so the words don't flicker:
 // "Hold steady" from MOVE_ON, back to steady below MOVE_OFF. Residual = picture change the shift can't explain
 // (something moved in the frame, the phone turned), in luminance levels per cell; sensor noise is about 1–2.
-// Before 1.15.9 motion was the raw luminance change (> 6 = moving), which depends on contrast: a dark plant in
+// Before 1.15.10 motion was the raw luminance change (> 6 = moving), which depends on contrast: a dark plant in
 // front of a bright window read as "moving" at the smallest hand tremor, so auto-capture rarely fired.
 const MOVE_ON = 1.1, MOVE_OFF = 0.8, CHANGE_ON = 14, CHANGE_OFF = 10;
 const MIN_PLANT = 0.12;        // below this share of plant-colored pixels: "Point at the leaves"

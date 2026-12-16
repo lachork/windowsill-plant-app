@@ -289,7 +289,7 @@ test('A27 auto-capture works with a normal hand shake, not only on a tripod', as
   await fakeCamera(page, { shake: 2.5 });
   await boot(page, { hash: '#/scan' });
   await page.click('.scan-start button');
-  // 1.15.8 measured raw brightness change, so this dark-on-bright plant read as moving at every frame.
+  // Before 1.15.10 the scanner measured raw brightness change, so this dark-on-bright plant read as moving at every frame.
   await page.waitForFunction(() => scan.phase === 'captured', null, { timeout: 8000 });
   await expect(page.locator('.scan-review .primary')).toBeVisible();
 });
