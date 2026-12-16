@@ -159,6 +159,12 @@ function tick() {
   const progress = scan.steadyMs / STEADY_MS;
   E.shutter.style.setProperty('--progress', progress + 'turn');
   setStatus(hint || (scan.auto ? 'Hold still to capture' : 'Ready to capture'));
+  // Preview builds only (see the preview thread / preview/README.md): live readings next to their limits. No-op live.
+  if (window.wsDebugScan) window.wsDebugScan({ light: light / g.length, plant: scan.ema.plant, diff: scan.motion ? scan.motion.shift : null,
+    detail: detail / g.length, hint, progress, auto: scan.auto, mode: scan.mode,
+    limits: { light: 46, motion: MOVE_ON, detail: 6, plant: MIN_PLANT, closer: MIN_PLANT * 1.5 },
+    extra: { 'shift (cells)': scan.motion ? +scan.motion.shift.toFixed(2) : null, residual: scan.motion ? +scan.motion.residual.toFixed(1) : null,
+      moving: moving, 'steady ms': Math.round(scan.steadyMs) } });
   if (progress === 1) capture('auto');
 }
 
