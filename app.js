@@ -1133,10 +1133,11 @@ function setupPhoneLayout() {
     if (document.hidden || (window.visualViewport && visualViewport.scale !== 1)) return;
     const shellNow = parseFloat(root.style.getPropertyValue('--shell-height')) || 0;
     if (typing() && innerHeight < shellNow && innerWidth === layoutWidth) return;
+    const rotated = innerWidth !== layoutWidth;
     layoutWidth = innerWidth;
     const portrait = innerHeight >= innerWidth;
     const height = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-    if (typing() && innerHeight < height - 90) { // turned sideways with the keyboard up (1.15.14): fill the new screen, not the keyboard-short height
+    if (rotated && typing() && innerHeight < height - 90) { // turned sideways with the keyboard up (1.15.14): fill the new screen, not the keyboard-short height
       root.style.setProperty('--shell-height', height + 'px'); return;
     }
     const missing = Math.round(height - innerHeight);

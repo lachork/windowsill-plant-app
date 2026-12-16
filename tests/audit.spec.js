@@ -623,3 +623,15 @@ test('A42 Today changes its sky at 8 pm while open; the scan results sheet close
   await expect(page.locator('.scan-sheet')).not.toHaveClass(/open/);
   expect(await page.evaluate(() => document.querySelector('.skip-link').inert)).toBe(false);
 });
+
+test('A43 installed iPhone: a resize while the search field has focus keeps the shell height (only turning sideways refills it)', async ({ page, errors }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
+  await boot(page, { time: '2027-06-10T09:00', hash: '#/plants' });
+  await seed(page, Array.from({ length: 30 }, (_, i) => ({ name: 'Plant ' + i })));
+  const shell = () => page.evaluate(() => document.documentElement.style.getPropertyValue('--shell-height'));
+  const before = await shell();
+  await page.focus('#plant-search');
+  await page.evaluate(() => dispatchEvent(new Event('resize')));
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  expect(await shell()).toBe(before);
+});
