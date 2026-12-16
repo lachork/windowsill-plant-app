@@ -17,7 +17,7 @@ test('multiple photos wait for review, retry once and confirm an alternate match
     counts.push(['images', 'organs'].map(k => body.split('name="' + k + '"').length - 1));
     return r.fulfill({ status: counts.length === 1 ? 500 : 200, json: { results } });
   });
-  await click(page, 'Auto');
+  await click(page, 'Auto capture');
   await expect(page.locator('.scan-auto')).toHaveAttribute('aria-pressed', 'false');
   await page.setInputFiles('#scan-file', [photo, photo, photo]);
   await click(page, 'Preview photo 2');

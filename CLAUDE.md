@@ -310,11 +310,13 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   leaf edges, plus leaf points that light up as a ring spreads from the plant's middle (1.7s). Ready = solid outline.
   rAF loop only while live; reduced motion: no loop, a still outline redrawn by the color check. The CSS sweep line
   shows only until leaves are found (`.has-plant`).
-- Layout: `.view.scan { touch-action: pan-y }` (a double tap on the camera zoomed the page on iPhone and hid every
-  button). Phone sideways (iOS ignores the manifest's portrait lock): live camera fits the screen with controls in a
+- Layout: `.view.scan { touch-action: manipulation }` with `pan-y` on its parts and `pan-x pan-y` on the results
+  sheet (1.15.14; a double tap on the camera zoomed the page on iPhone and hid every button, and pan-y on the whole
+  view also stopped the reference photos swiping sideways in WebKit). Phone sideways (iOS ignores the manifest's portrait lock): live camera fits the screen with controls in a
   176px column on the right; the stage stops at that column so brackets and color check stay centered (audit A28).
 - Identify: POST https://my-api.plantnet.org/v2/identify/all?include-related-images=true&nb-results=3&lang=en&api-key=…
-  multipart `images` (JPEG ≤1280px q0.8) + `organs=auto`. 15s timeout (AbortController). 404 = no match, 429 =
+  multipart `images` (JPEG ≤1280px q0.8) + `organs=auto`. 15s timeout (AbortController), +5s per extra photo
+  (1.15.14; "Sending N photos to Pl@ntNet…"). 404 = no match, 429 =
   "Try again tomorrow", 401/403 = unavailable; never retried automatically. Offline, no key, or "Not now": a
   friendly note; the color check and "Add as a new plant" (with the photo) still work.
 - Results sheet: top 3 with common + botanical name, confidence bar, reference image (referrerpolicy no-referrer),
@@ -323,7 +325,9 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
 - Credit "Plant ID by Pl@ntNet" in the results, the scanner and Settings → About.
 - Results sheet closes by swiping down (touch drag from scrollTop 0, `sheetDrag`), the X, or tapping the dimmed
   backdrop; the page behind never scrolls (backdrop touch-action none, overscroll-behavior contain). After closing,
-  "Show matches again" reopens it (`scan.lastSheet`); Retake clears it.
+  "Show matches again" reopens it (`scan.lastSheet`); Retake clears it. While open, everything behind it is inert
+  (incl. the skip link and tab bar, `sheetOutside`) and Escape closes it from anywhere. The drag locks a direction
+  after 8px, so sideways swipes stay with the photo strip.
 - Choosing a match sets `draft.fromScan = {name, sci, score, how}`: Add plant shows an "Identified by your scan"
   card (photo, names, `careSummary()` of what was filled in, a low-confidence line under 30%, Save plant /
   Scan again) in place of the scan button, and the species
@@ -394,6 +398,13 @@ REAL_PLANTNET=1 npx playwright test -g "real call"  # one real Pl@ntNet request 
   "changed in another window". `DB.pending` counts as busy, and a reload that overlapped a save retries.
 - Edit drafts (`ws-plant-draft`) are rebased on the plant when Edit opens: fields she didn't change follow the
   stored plant, and Save deletes only photos this edit replaced. Edit opens on the step holding `state.focusField`.
+  A draft brought back from storage with real changes shows "Your unsaved changes from <day> are still here · Start
+  over" (`restoredNote`); drafts older than 14 days (`DRAFT_MAX_AGE`, `savedAt`) are dropped.
+- Backup (1.15.14): a missing or unreadable photo no longer stops it. It is left out, the dialog names it ("The backup
+  has everything else"), and links to photo records that no longer exist are cleared (`repairMissingPhotos`).
+- "Check soil" plants (`checkSoilFirst`) never look late: no droopy pot, no red card status, "Check soil" in the
+  Plant Doctor picker. Today re-renders at 5:00, 12:00, 17:00, 20:00 (sky) and midnight while open, and retries a
+  minute later if she is mid-task (`scheduleMidnight`, `skyNow`).
   Leaving a finished sheet (Save, Cancel) uses `goReplace()`, so Back never reopens it.
 
 ## Manual test (one pass, Playwright, iPhone 13 emulation)

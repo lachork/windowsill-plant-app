@@ -360,7 +360,10 @@ test('A28 sideways phone: the camera fits the screen and the shutter, status and
     if (width > height) expect(g.stage.x + g.box.x0 + g.box.side).toBeLessThanOrEqual(g.panel.x);
   }
   // A double tap on the camera (to focus) must not zoom the page on iPhone.
-  expect(await page.locator('.view.scan').evaluate(el => getComputedStyle(el).touchAction)).toBe('pan-y');
+  // (1.15.14: the stage and controls pan up and down only; the view allows pans + pinch but never double-tap zoom.)
+  expect(await page.locator('.scan-stage').evaluate(el => getComputedStyle(el).touchAction)).toBe('pan-y');
+  expect(await page.locator('.view.scan').evaluate(el => getComputedStyle(el).touchAction)).toBe('manipulation');
+  expect(await page.locator('.scan-sheet').evaluate(el => getComputedStyle(el).touchAction)).toBe('pan-x pan-y');
 });
 
 test('A29 the scan animation traces the leaves it found; reduced motion keeps a still outline', async ({ page, errors }) => {
@@ -549,4 +552,74 @@ test('A39 "Repotted" is only filled in for the last month; a new greeting does n
   await setTime(page, '2027-06-10T12:01');
   await page.evaluate(() => refreshIfNewDay());
   await expect(search).toBeFocused();
+});
+
+/* ---------- 1.15.14 improvements ---------- */
+
+test('A40 an edit brought back from an earlier visit says so and can start over; drafts older than 14 days are dropped', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const [id] = await seed(page, [{ name: 'Calathea', room: 'Hall', acquiredDate: '2027-06-01' }]);
+  await page.evaluate(id => { location.hash = '#/edit/' + id; }, id);
+  await page.fill('#f-name', 'Calathea two');
+  await page.evaluate(id => { location.hash = '#/plant/' + id; }, id);
+  await page.waitForSelector('.detail-head');
+  await page.reload(); await page.waitForSelector('main .view');                 // a new visit: the draft comes from storage
+  await page.evaluate(id => { location.hash = '#/edit/' + id; }, id);
+  await expect(page.locator('.draft-note')).toContainText('unsaved changes');
+  await expect(page.locator('#f-name')).toHaveValue('Calathea two');
+  await page.click('.draft-note button');
+  await expect(page.locator('#f-name')).toHaveValue('Calathea');
+  await expect(page.locator('.draft-note')).toHaveCount(0);
+  // An old draft (15 days) is forgotten.
+  await page.evaluate(id => localStorage.setItem('ws-plant-draft', JSON.stringify({ for: id, name: 'Stale', room: '', notes: '', savedAt: Date.now() - 15 * 864e5 })), id);
+  await page.evaluate(() => { location.hash = '#/plants'; });
+  await page.reload(); await page.waitForSelector('main .view');
+  await page.evaluate(id => { location.hash = '#/edit/' + id; }, id);
+  await expect(page.locator('#f-name')).toHaveValue('Calathea');
+  expect(await page.evaluate(() => localStorage.getItem('ws-plant-draft') === null || !JSON.parse(localStorage.getItem('ws-plant-draft')).name.startsWith('Stale'))).toBe(true);
+});
+
+test('A41 "Check soil" plants never look late; first-day plants are not "new"; winter-pace copy; a cleared date keeps the old one', async ({ page, errors }) => {
+  await boot(page, { time: '2027-01-10T09:00' });
+  await page.evaluate(() => { state.settings.winterMode = 'on'; state.meta.firstUse = '2027-01-01'; });
+  const [unknown, day1] = await seed(page, [
+    { name: 'Too wet', waterEveryDays: 3, acquiredDate: '2026-12-01', log: [{ type: 'water', date: '2026-12-20' }],
+      checkups: [{ id: 'c1', date: '2026-12-25', symptoms: ['yellow'], answers: { soil: 'wet' }, topCause: 'overwater', ranked: ['overwater', 'rootrot', 'lowlight'], checklistDone: [], followUp: null, outcome: null }] },
+    { name: 'Day one', waterEveryDays: 7, acquiredDate: '2027-01-01', log: [{ type: 'water', date: '2027-01-09' }] }]);
+  const r = await page.evaluate(([a, b]) => ({ late: daysUntil(byId(a)) < 0 && wetHold(byId(a)), droop: potMarkup(byId(a)).includes('#9aa37a'), newPlant: 'newPlant' in doctorFlags(byId(b)) }), [unknown, day1]);
+  expect(r).toEqual({ late: true, droop: false, newPlant: false });
+  await page.evaluate(() => { location.hash = '#/plants'; });
+  await expect(page.locator('.card-due.overdue')).toHaveCount(0);
+  // Winter pace set to always on: the suggestion doesn't mention "the rest of the year".
+  await page.evaluate(b => { const p = byId(b); p.log = ['2026-12-01', '2026-12-05', '2026-12-09', '2026-12-13', '2026-12-17'].map(date => ({ type: 'water', date })); }, day1);
+  await page.evaluate(b => { location.hash = '#/plant/' + b; }, day1);
+  await page.waitForSelector('.detail-head');
+  expect(await page.evaluate(() => document.body.textContent.includes('the rest of the year'))).toBe(false);
+  // Clearing "Date acquired" while editing keeps the date she had.
+  await page.evaluate(b => { location.hash = '#/edit/' + b; }, day1);
+  await page.waitForSelector('#f-name');
+  await page.evaluate(() => { const i = document.getElementById('f-acq'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.click('.sheet-head button[type="submit"]');
+  await expect(page.locator('#toast')).toContainText('Saved');
+  expect(await page.evaluate(b => byId(b).acquiredDate, day1)).toBe('2027-01-01');
+});
+
+test('A42 Today changes its sky at 8 pm while open; the scan results sheet closes with Escape from anywhere and blocks the skip link', async ({ page, context, errors }) => {
+  await boot(page, { time: '2027-06-10T19:59' });
+  await seed(page, [{ name: 'Fern', acquiredDate: '2027-06-01' }]);
+  await expect(page.locator('.sill')).toHaveClass(/dusk/);
+  await page.clock.fastForward('02:00');
+  await expect(page.locator('.sill')).toHaveClass(/night/);
+  // Scanner sheet
+  await page.route('**/config.js', r => r.fulfill({ contentType: 'text/javascript', body: "const PLANTNET_KEY='test-key-1234567890';" }));
+  await page.route('https://my-api.plantnet.org/**', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ results: [{ score: .8, species: { scientificNameWithoutAuthor: 'Epipremnum aureum', commonNames: ['Golden pothos'] } }] }) }));
+  await page.evaluate(() => { state.meta.plantnetConsent = true; location.hash = '#/scan'; });
+  await page.setInputFiles('#scan-file', { name: 'leaf.png', mimeType: 'image/png', buffer: Buffer.from(PNG.split(',')[1], 'base64') });
+  await page.getByRole('button', { name: 'Identify plant', exact: true }).click();
+  await page.waitForSelector('.scan-sheet.open');
+  expect(await page.evaluate(() => document.querySelector('.skip-link').inert)).toBe(true);
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.scan-sheet')).not.toHaveClass(/open/);
+  expect(await page.evaluate(() => document.querySelector('.skip-link').inert)).toBe(false);
 });
