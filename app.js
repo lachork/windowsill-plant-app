@@ -1121,7 +1121,7 @@ function onHashChange() {
     target.animate([
       { transform: 'translate(' + x + 'px,' + y + 'px) scale(' + origin.width / dest.width + ')' },
       { transform: 'none' }
-    ], { duration: 380, easing: 'cubic-bezier(.2,.8,.22,1)' });
+    ], { duration: 260, easing: 'cubic-bezier(.2,.8,.22,1)' });
   }
   const step = document.querySelector('.doctor .doc-step');
   if (step) step.classList.add(b === 2 ? 'show-choices' : 'show-picker');
@@ -3324,8 +3324,13 @@ function docShell(step, title, sub) {
   const current = step - (4 - total);
   const label = 'Step ' + current + ' of ' + total;
   const wrap = h('div', { class: 'view doctor' });
+  // 1.19.1: a back arrow top left (Logan). Steps 2-4 go back a step (the questions step back one question first,
+  // via wrap.onBack); step 1 has one only when she came here from somewhere else in her current area.
+  const showBack = current > 1 || (state.section !== 'doctor' && canGoBack());
   const head = h('header', { class: 'page-head doc-head' },
     h('div', { class: 'doc-top' },
+      showBack ? h('button', { type: 'button', class: 'icon-btn doc-back', 'aria-label': 'Back',
+        onclick: () => wrap.onBack ? wrap.onBack() : canGoBack() ? history.back() : goReplace(sectionHome()) }, icon('back')) : null,
       h('div', { class: 'doc-progress', role: 'progressbar', 'aria-label': 'Check-up progress', 'aria-valuemin': '1', 'aria-valuemax': String(total), 'aria-valuenow': String(current), 'aria-valuetext': label },
         Array.from({ length: total }, (_, i) => h('span', { class: i < current ? 'on' : '' }))),
       step === 3 ? null : h('p', { class: 'doc-step-label', text: label }),
@@ -3380,7 +3385,7 @@ function docPick() {
     };
     if (p && !reduceMotion()) {
       list.classList.add('choosing');
-      setTimeout(advance, 155);
+      setTimeout(advance, 60); // 1.19.1: was 155ms, Logan found the glide slow to start
     } else advance();
   };
   const search = h('input', { type: 'search', class: 'doc-search', placeholder: 'Search by name, species or room', 'aria-label': 'Search by name, species or room' });
@@ -3555,6 +3560,7 @@ function docAsk() {
   };
   let timer = null;
   const forward = () => { clearTimeout(timer); if (st.qi < st.qs.length - 1) { st.qi++; draw('fwd'); } else finishCheckup(); };
+  wrap.onBack = () => back();
   const back = () => { clearTimeout(timer); if (st.qi > 0) { st.qi--; draw('back'); } else if (st.resumed) { st.resumed = false; history.replaceState(history.state, '', '#/doctor/see'); render(); } else history.back(); };
   const choose = (q, v, btn) => {
     if (st.answers[q.key] !== v) delete st.fromLog[q.key];

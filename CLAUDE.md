@@ -180,6 +180,8 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
 - Backup nudge card on Today: plants exist and lastBackup is 30+ days old, or never and firstUse is 14+ days ago.
 
 ## Plant check-up (v1.10, the "Plant doctor" tab; replaced the flat symptom list)
+- Header (1.19.1): a back arrow top left on steps 2-4 (questions step back one at a time) and on step 1 when opened from
+  another area; the plant glide on step 1 -> 2 starts after 60ms and takes 260ms (Logan found it slow).
 - Routes: `#/doctor` (1 which plant: searchable grid in batches of 12 + "Check another plant") → `#/doctor/see` (2 up to 3 of 14
   symptom tiles) → `#/doctor/ask` (3: 2–4 questions, one card at a time) → `#/doctor/result` (4). `#/doctor/plant/<id>`
   starts for a plant (plant detail "Something wrong?", or the color-check link with `state.doctorPreset`) and

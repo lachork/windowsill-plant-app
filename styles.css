@@ -787,11 +787,15 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .intro, .scan-backdrop { bottom: calc(0px - var(--ios-gap, 0px)); }
 
 /* ---------- v1.8 Plant check-up (#/doctor/…) ---------- */
-.doc-top { display: grid; grid-template-columns: 1fr auto; align-items: center; row-gap: 4px; }
+.doc-top { display: grid; grid-template-columns: auto 1fr auto; align-items: center; row-gap: 4px; column-gap: 6px; }
+.doc-back { grid-column: 1; grid-row: 1; margin-inline-start: -10px; }
+.doc-top .doc-step-label { grid-column: 2; grid-row: 1; }
+.doc-top .doc-restart { grid-row: 1; }
+.doc-top .doc-progress { grid-row: 2; margin-bottom: 10px; }
 .doc-progress { grid-column: 1 / -1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
 .doc-progress span { height: 5px; border-radius: 999px; background: var(--line); }
 .doc-progress span.on { background: var(--green-ink); }
-.doc-restart { grid-column: 2; padding-inline-end: 0; font-size: .9375rem; }
+.doc-restart { grid-column: 3; padding-inline-end: 0; font-size: .9375rem; }
 .doc-restart.reserved { visibility: hidden; } /* Keep the progress bar and title in place between steps. */
 .doc-step-label { margin: 0; font-size: .8125rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .doc-head h1 { margin-top: 2px; }
