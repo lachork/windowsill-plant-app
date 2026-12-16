@@ -357,7 +357,7 @@ input.sr-only:focus-visible + label.btn { outline: 3px solid var(--blue); outlin
   --delta: calc(var(--glass-front) - var(--glass-tail));
   --stretch: min(.24, max(var(--delta), calc(-1 * var(--delta))));
   transform: translateX(calc((var(--glass-front) + var(--glass-tail)) * 50%))
-    scaleX(calc(.92 + var(--stretch))) scaleY(calc(1 - var(--stretch) * .3));
+    scaleX(calc(1.12 + var(--stretch))) scaleY(calc(1 - var(--stretch) * .3));
 }
 .tabbar a {
   grid-row: 1; min-width: 0; min-height: var(--tabbar-h); display: flex; flex-direction: column;
@@ -368,7 +368,10 @@ input.sr-only:focus-visible + label.btn { outline: 3px solid var(--blue); outlin
 .tabbar a:first-child { grid-column: 1; }
 .tabbar a[aria-current="page"] { color: var(--green-ink); }
 .tabbar a[aria-current="page"] .ico svg { stroke-width: 2.2; }
-@media (max-width: 374px) { .tabbar a { font-size: .75rem; letter-spacing: -.015em; } }
+@media (max-width: 374px) {
+  .tabbar a { font-size: .75rem; letter-spacing: -.015em; }
+  .tabbar { padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); } /* room for the bubble around Plant doctor */
+}
 .tabbar a:focus-visible { outline-offset: -3px; border-radius: 20px; }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .tabbar {
