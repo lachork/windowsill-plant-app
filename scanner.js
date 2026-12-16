@@ -479,6 +479,9 @@ function releaseShots() {
   scan.photos = [];
   scan.shot = scan.color = scan.shotURL = null;
 }
+/* Organ labels (1.18): Pl@ntNet takes one organ per image, in image order (leaf, flower, fruit, bark or auto). The label
+ * lives on the photo itself, so removing, retaking or adding photos never shifts it to another one. */
+const ORGANS = { auto: 'Auto', leaf: 'Leaf', flower: 'Flower', fruit: 'Fruit', bark: 'Bark' };
 function reviewPhotos(index = 0) {
   const E = scan.els;
   invalidateScan();
@@ -498,10 +501,22 @@ function reviewPhotos(index = 0) {
   const thumbs = h('div', { class: 'scan-thumbs' });
   scan.photos.forEach((photo, i) => {
     photo.url ||= URL.createObjectURL(photo.blob);
-    thumbs.append(h('button', { type: 'button', 'aria-label': 'Preview photo ' + (i + 1),
+    const organ = photo.organ && photo.organ !== 'auto' ? ORGANS[photo.organ] : '';
+    thumbs.append(h('button', { type: 'button', 'aria-label': 'Preview photo ' + (i + 1) + (organ ? ', ' + organ.toLowerCase() : ''),
       'aria-pressed': String(i === index), onclick: () => reviewPhotos(i) },
-      h('img', { src: photo.url, alt: '' })));
+      h('img', { src: photo.url, alt: '' }), organ ? h('span', { class: 'thumb-organ', 'aria-hidden': 'true', text: organ }) : null));
   });
+  const organs = health ? null : h('div', { class: 'organ-pick', role: 'group', 'aria-label': 'This photo shows' },
+    h('span', { class: 'organ-label', 'aria-hidden': 'true', text: 'This photo shows' }),
+    h('div', { class: 'organ-opts' }, Object.entries(ORGANS).map(([key, text]) => h('button', { type: 'button', class: 'chip',
+      'aria-pressed': String((active.organ || 'auto') === key), text,
+      onclick: e => {
+        active.organ = key;
+        organs.querySelectorAll('.chip').forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget)));
+        const t = thumbs.children[index], tag = t.querySelector('.thumb-organ');
+        t.setAttribute('aria-label', 'Preview photo ' + (index + 1) + (key === 'auto' ? '' : ', ' + text.toLowerCase()));
+        if (key === 'auto') tag?.remove(); else if (tag) tag.textContent = text; else t.append(h('span', { class: 'thumb-organ', 'aria-hidden': 'true', text }));
+      } }))));
   scan.shotURL = active.url;
   E.shotImg.src = active.url;
   if (health) drawMeter(active.c);
@@ -515,7 +530,7 @@ function reviewPhotos(index = 0) {
     scanButton('Retake', () => { remove(); if (scan.photos.length) collectMore(); else startCamera(); }, 'ghost'),
     !health && scan.photos.length < 5 ? scanButton('Add photo', collectMore, 'ghost') : null,
     scanButton('Remove', remove, 'ghost'));
-  E.review.replaceChildren(thumbs, controls,
+  E.review.replaceChildren(thumbs, organs || '', controls,
     scanButton(health ? 'Save color check' : 'Identify plant', () => health ? saveHealth(active.c) : identifyFlow(), 'primary'),
     !health ? h('small', { text: 'Pl@ntNet receives all selected photos. The preview becomes your plant photo.' }) : null);
   keepFocus(E.review.querySelector('.primary'));
@@ -610,7 +625,7 @@ async function requestMatches(token) {
   }
   if (token !== scan.revision) return;
   showSheet({ loading: Math.max(1, scan.photos.length) });
-  const r = await identify(scan.photos.map(x => x.blob));
+  const r = await identify(scan.photos);
   if (token !== scan.revision) return;
   if (scan.phase !== 'captured' || !scan.els) return;
   if (r.kind === 'ok') showSheet({ matches: r.matches });
@@ -626,9 +641,9 @@ const IDENTIFY_TIMEOUT = 15000;
 async function identify(blob) { // one request, never retried automatically
   const fd = new FormData();
   const images = Array.isArray(blob) ? blob : [blob];
-  images.forEach((image, i) => {
-    fd.append('images', image, 'plant-' + i + '.jpg');
-    fd.append('organs', 'auto');
+  images.forEach((image, i) => { // a photo object ({ blob, organ }) or a bare Blob; organs go in the same order as images
+    fd.append('images', image.blob || image, 'plant-' + i + '.jpg');
+    fd.append('organs', own(ORGANS, image.organ) ? image.organ : 'auto');
   });
   const q = new URLSearchParams({ 'include-related-images': 'true', 'nb-results': '3', lang: 'en', 'api-key': PLANTNET_KEY });
   // 15s for one photo, 5s more for each extra one: five photos on weak cellular took longer than 15s to upload (1.15.14).
@@ -801,7 +816,14 @@ function matchResults(matches) {
   const weak = matches[0].score < .3;
   const heading = weak ? 'No clear match' : near ? 'Two close matches' : matches[0].score >= .65 ? 'Likely match' : 'Possible match';
   const section = h('div', { class: 'matches' }, h('h2', { id: 'scan-res-h', text: heading }));
-  if (near || weak) section.append(h('p', { class: 'muted small', text: 'Compare the leaves or add another angle before choosing.' }));
+  if (near || weak) {
+    const used = new Set(scan.photos.map(x => x.organ || 'auto'));
+    const next = !used.has('flower') ? 'A flower, if it has one, tells close matches apart best.'
+      : !used.has('leaf') ? 'Try one leaf on its own against a plain background.'
+      : 'Try the whole plant from a step back, or the underside of a leaf.';
+    section.append(h('p', { class: 'muted small', text: 'Compare the photos below before choosing. What to photograph next: ' + next }),
+      scan.photos.length < 5 ? scanButton('Add another angle', () => { closeSheet(); collectMore(); }, 'secondary') : '');
+  }
   const featured = h('div', { class: 'featured-match' });
   const alternatives = h('details', { class: 'other-matches', open: near || weak },
     h('summary', null, 'Compare matches (' + matches.length + ')'));
@@ -831,7 +853,7 @@ function matchResults(matches) {
     section.querySelector('h2').textContent = index === 0 ? heading : 'Alternative match';
     featured.replaceChildren(card,
       h('p', { class: 'muted small', text: (m.lib ? 'Care guide' : 'General care') + ' · ' + LIGHT_LABEL[sp.light] + ' · Water about every ' + sp.waterEveryDays + ' days' }),
-      scanButton('Yes, that’s my plant', () => addFromScan(m), 'primary'));
+      scanButton('Yes, that’s my plant', () => scan.reid ? reidentify(byId(scan.reid), m) : addFromScan(m), 'primary'));
     alternatives.replaceChildren(alternatives.firstChild, ...matches.flatMap((item, i) => i === index ? [] : [cardFor(item, i, false)]));
     if (section.isConnected) {
       alternatives.open = false;
@@ -864,7 +886,8 @@ function showSheet({ loading, matches, note }) {
     kids.push(h('div', { class: 'btn-col' },
       note ? scanButton('Try again with these photos', identifyFlow, 'primary') : null,
       scanButton('Check plant health', checkScan),
-      scanButton(matches ? 'None of these · Add manually' : 'Add as a new plant', () => addFromScan(null)),
+      scan.reid ? scanButton('Keep it as it is', () => go('#/plant/' + encodeURIComponent(scan.reid)))
+        : scanButton(matches ? 'None of these · Add manually' : 'Add as a new plant', () => addFromScan(null)),
       scanButton('Save scan to history', e => saveScan(e.currentTarget), 'ghost'),
       scanButton('Review photos', () => closeSheet(false), 'ghost'),
       scanButton('Retake', retake, 'ghost'),
@@ -934,7 +957,9 @@ function viewScan(r) {
   const p = r.id ? byId(r.id) : null;
   if (r.id && !p) return notFound();
   scan.mode = p ? 'health' : 'identify'; scan.plantId = p ? p.id : null; scan.phase = 'idle';
-  const back = p ? `#/plant/${encodeURIComponent(p.id)}` : state.scanFrom === 'add' ? '#/add' : '#/plants';
+  const reid = !p && state.reidentify ? byId(state.reidentify) : null; // 1.18: Identify again, for a plant she has
+  scan.reid = reid ? reid.id : null;
+  const back = p ? `#/plant/${encodeURIComponent(p.id)}` : reid ? `#/plant/${encodeURIComponent(reid.id)}` : state.scanFrom === 'add' ? '#/add' : '#/plants';
   state.leave = leaveScan;
   scan.auto = true;
 
@@ -983,7 +1008,7 @@ function viewScan(r) {
     E.stage,
     E.header = h('header', { class: 'scan-head' },
       h('a', { class: 'icon-btn on-dark', href: back, 'aria-label': 'Close scanner' }, icon('close')),
-      h('h1', { text: p ? 'Color check · ' + p.name : 'Scan a plant' }),
+      h('h1', { text: p ? 'Color check · ' + p.name : reid ? 'Identify again · ' + reid.name : 'Scan a plant' }),
       p ? null : h('button', { type: 'button', class: 'scan-glass', onclick: openScanHistory }, 'History')),
     h('div', { class: 'scan-panel' },
       p ? h('div', { class: 'meter' }, E.meter, h('div', { class: 'meter-text' }, E.words, E.detail)) : null,

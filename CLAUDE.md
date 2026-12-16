@@ -64,6 +64,7 @@ plant = { id, name, speciesKey|null, room, light: "low"|"medium"|"bright indirec
           photo|null, thumb|null,             // LEGACY data URLs: only present if converting them failed
           log: [{ type: "water"|"feed"|"repot"|"mist"|"note", date: "YYYY-MM-DD", text?, tag? }],  // tag: MILESTONES key, notes only (1.17)
           archived?: { date, reason: "gifted"|"lost"|"stopped" },   // 1.17, absent = on the windowsill
+          idScore?: 0..1,                     // 1.18: match score of the scan that named it; cleared when she picks the species
           growth: [{ id, date, photo? }],     // max 30; id = photo record id (photo = legacy data URL fallback)
           snoozeUntil: "YYYY-MM-DD"|null,      // "Still damp": not due until this date; watering clears it
           suggestDismissedUntil: "YYYY-MM-DD"|null,  // "Keep" on a smart-schedule suggestion (60 days)
@@ -72,7 +73,8 @@ plant = { id, name, speciesKey|null, room, light: "low"|"medium"|"bright indirec
                            recheckUntil? }],   // soil checks she recorded (1.16), max 120, oldest dropped
           checkups: [{ id, date, symptoms: [DOC_SYMPTOMS keys ≤3], answers: { question: value }, fromLog: { question: true },
                        flags: { flag: sentence }, topCause, ranked: [3 CAUSES keys], checklistDone: ['cause:stepIndex'],
-                       followUp: date|null, outcome: 'better'|'same'|'worse'|null }] }  // 20 per plant, see below
+                       followUp: date|null, outcome: 'better'|'same'|'worse'|null,
+                       outcomes?: [{ date, outcome }] }] }  // 1.18: every answer, oldest first; 20 check-ups per plant, see below
 meta.settings = { winterMode: "auto"|"on"|"off", hemisphere: "north"|"south", reminderTime: "09:00",
                   calendarMode: "daily"|"plant" }
 meta.persistAsked = true            // navigator.storage.persist() requested once
@@ -203,7 +205,8 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
 - Result actions (plant only): Log what I did (note, prefilled with the ticked steps), Pause watering (snooze 3/5/7),
   Change watering schedule (`state.focusField = 'f-water'` then #/edit), Remind me to re-check (follow-up 3/7/14,
   default 7). Check-ups save on reaching the result (one record per session; going back and changing answers updates
-  it). Today shows "How's <name> doing?" on the follow-up date: Better closes it; Same/Worse saves the outcome and
+  it). Today shows "How's <name> doing?" on the follow-up date (1.18: with the first linked and latest photo, steps done and
+  earlier answers; `outcomes` keeps every answer, a new re-check never erases one): Better closes it; Same/Worse saves the outcome and
   reopens the result with the next cause in `ranked` highlighted ("Next most likely"). Plant detail lists check-ups.
 - Copy: warm and brief; lengths in inches only (test greps for metric lengths). Symptom art: flat two-tone inline SVG
   `<symbol>`s injected once (`ensureDocArt`, `#doc-art`), drawn with `<use>`.
@@ -356,6 +359,14 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   "Show matches again" reopens it (`scan.lastSheet`); Retake clears it. While open, everything behind it is inert
   (incl. the skip link and tab bar, `sheetOutside`) and Escape closes it from anywhere. The drag locks a direction
   after 8px, so sideways swipes stay with the photo strip.
+- Organ labels (1.18, `ORGANS`): each scan photo carries `organ` (auto/leaf/flower/fruit/bark, chips under the thumbnails),
+  sent as one `organs` value per image in image order (Pl@ntNet v2 /identify: up to 5 images, organs must match them).
+  Close or weak matches add "What to photograph next" (a flower, else one leaf, else the whole plant) and Add another angle.
+- Weak IDs (1.18, `WEAK_ID` 0.3, `weakId()`): a plant named by a scan under 30% never says "safe" for pets (petText, the
+  Care tab, the sitter sheet); picking the species by hand clears `idScore`.
+- Identify again (1.18, plant More -> `state.reidentify` -> #/scan, `reidentify(p, m)`): compares now/new species, botanical
+  name, water interval and pets; only species/sci/idScore change unless she ticks "Also use its care schedule". Log
+  dates, due dates, photos and check-ups stay; a note tagged `identified` goes in History; Undo restores all.
 - Choosing a match sets `draft.fromScan = {name, sci, score, how}`: Add plant shows an "Identified by your scan"
   card (photo, names, `careSummary()` of what was filled in, a low-confidence line under 30%, Save plant /
   Scan again) in place of the scan button, and the species
