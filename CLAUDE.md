@@ -251,6 +251,9 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
 - On installed iPhones, main scrolls inside a two-row grid. Use appScroller() for page scroll operations.
   Keep tabs in the second row. setupPhoneLayout() measures the cold-launch shortfall against the layout
   viewport only. Fixed overlays still subtract --ios-gap. See audit A25 and bottom-tabs.spec.js.
+- Keyboard (1.15.12): while a text field has focus, layout() never SHRINKS the shell (iOS 26 reports a keyboard-short
+  innerHeight and pans the page to the field; a shrunk shell left most of the screen blank when typing a room). A width
+  change (rotation) still re-measures. On focusout it scrolls the document back to 0 and re-measures (0/150/400ms).
 - Today rows (`li.row`) are a grid: [thumb + text (min-width 0)] [button, never shrinks]; "Still damp"
   (`.row-extra`) sits in row 2 under the text column. Names clamp to 2 lines; rooms (`.row-room`) are one line
   with ellipsis and wrap below the status when both don't fit. Cards: name 2 lines, room 1 line.

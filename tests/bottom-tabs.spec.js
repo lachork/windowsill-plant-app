@@ -193,3 +193,39 @@ test('control highlights and Doctor progress remain centered at phone widths @we
     expect(await page.locator('.collection').evaluate(el => el.getAnimations().length)).toBe(0);
   }
 });
+
+test('installed iPhone keeps the screen filled while typing a room (iOS 26 keyboard) @webkit', async ({ page, errors }) => {
+  await installed(page);
+  const [id] = await page.evaluate(() => state.plants.map(p => p.id));
+  await page.evaluate(id => go('#/edit/' + id), id);
+  await page.getByRole('button', { name: 'Customize' }).click();
+  const shell = () => page.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue('--shell-height')));
+  const full = await shell();
+  expect(full).toBe(664);
+  await page.locator('#f-room').focus();
+  // The keyboard comes up: iOS reports a short window and pans the page up to the field.
+  await page.setViewportSize({ width: 390, height: 380 });
+  await page.waitForTimeout(250);
+  expect(await shell()).toBe(full);
+  await page.evaluate(() => scrollTo(0, 300));
+  // Nothing on screen is blank page background: the form covers the whole visible area.
+  expect(await page.evaluate(() => [60, 200, 370].every(y => document.elementFromPoint(195, y)?.closest('main')))).toBe(true);
+  await page.locator('#f-room').fill('Sunroom');
+  // Rotating while typing still re-measures.
+  await page.setViewportSize({ width: 844, height: 300 });
+  await page.waitForTimeout(250);
+  expect(await shell()).toBe(300);
+  await page.setViewportSize({ width: 390, height: 380 });
+  await page.waitForTimeout(250);
+  // The keyboard goes away: back to the full screen, no leftover pan, form intact.
+  await page.locator('#f-room').blur();
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.waitForTimeout(500);
+  expect(await shell()).toBe(full);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  expect(await page.evaluate(() => document.querySelector('.sheet-head').getBoundingClientRect().top)).toBe(0);
+  await page.getByRole('button', { name: 'Save' }).first().click();
+  await expect(page.locator('.tabbar')).toBeVisible();
+  expect(await geometry(page)).toEqual([0, 0, 0, true]);
+  expect(await page.evaluate(id => state.plants.find(p => p.id === id).room, id)).toBe('Sunroom');
+});
