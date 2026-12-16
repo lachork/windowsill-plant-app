@@ -1,50 +1,69 @@
 /* Windowsill styles — mobile first (390px), light + dark */
-@font-face { font-family: 'Outfit'; src: url('./fonts/Outfit-latin.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+/* 1.19 Morning window: Fraunces (SIL OFL, subset to latin; SOFT 50, WONK 0) for titles and numbers, Nunito Sans for the rest. */
+@font-face { font-family: 'Fraunces'; src: url('./fonts/Fraunces-latin.woff2') format('woff2'); font-weight: 400 700; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Fraunces'; src: url('./fonts/Fraunces-Italic-latin.woff2') format('woff2'); font-weight: 400 600; font-style: italic; font-display: swap; }
 @font-face { font-family: 'Nunito Sans'; src: url('./fonts/NunitoSans-latin.woff2') format('woff2'); font-weight: 200 1000; font-display: swap; }
 
 :root {
-  --green: #17452c;
-  --green-ink: #17452c;
-  --green-soft: #e7f0ea;
-  --terra: #c8643b;
-  --terra-ink: #a74b26;
-  --blue: #2f80ed;
-  --blue-ink: #1d64c4;
-  --bg: #ffffff;
-  --surface: #f3f7f4;
-  --card: #ffffff;
-  --line: #dbe5de;
-  --text: #17261c;
-  --muted: #536459;
-  --late: #b4441d;
+  /* 1.19 "Morning window": colors taken from the app icon (sky glass, green bars, clay pot, cream sill). */
+  --green: #1f4a33;
+  --green-ink: #1f4a33;
+  --green-soft: #e6ebdc;
+  --terra: #c0603a;
+  --terra-ink: #9a4524;
+  --terra-soft: #f6e6dc;
+  --blue: #2c6b9a;        /* water: Water buttons, progress, focus */
+  --blue-ink: #245d88;
+  --glass: #dbe9f1;       /* sky glass: water card, plant windows */
+  --glass-2: #c6dcea;
+  --bg: #f8f4ec;          /* paper */
+  --surface: #efe9dd;     /* linen */
+  --card: #fffdf8;
+  --line: #e3dacb;        /* hairline */
+  --ledge: #d8ccb6;       /* 3px edge under cards you act on */
+  --sill: #f3e7cf;        /* cream sill */
+  --sill-edge: #e6d3b0;
+  --text: #1f2620;
+  --muted: #5d6458;
+  --late: #a9461f;
   --danger: #b3261e;
-  --shadow: 0 1px 2px rgba(23, 69, 44, .08), 0 4px 14px rgba(23, 69, 44, .07);
-  --radius: 16px;
+  --shadow: none;
+  --radius: 14px;
   --tabbar-h: 56px; /* 1.18.2: a tad bigger (was 52) */
   /* Space under the tab row (1.18.1). Native iPhone tabs sit inside the home-indicator
      band, between the rounded corners, not above it: keep 18px of the 34px inset clear
      for the home indicator and let the row use the rest. 0 on phones without one. */
   --tab-foot: max(0px, calc(env(safe-area-inset-bottom, 0px) - 18px));
-  --head: 'Outfit', ui-rounded, system-ui, sans-serif;
+  --display: 'Fraunces', ui-serif, Georgia, serif;
+  --head: 'Nunito Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;  /* labels, buttons, names */
   --body: 'Nunito Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --green-ink: #8fd1a8;
-    --green-soft: #1b3226;
-    --terra: #e0855d;
-    --terra-ink: #f0a07c;
-    --blue-ink: #7fb4ff;
-    --bg: #0f1a14;
-    --surface: #15231b;
-    --card: #17271e;
-    --line: #2a3f32;
-    --text: #e8f0ea;
-    --muted: #a7bbad;
-    --late: #ff9f7a;
+    /* "Evening window": night glass, lamp-cream text, a wooden sill. */
+    --green: #2f6a4a;
+    --green-ink: #a9d3b4;
+    --green-soft: #1f2b23;
+    --terra: #e08f67;
+    --terra-ink: #eaa47f;
+    --terra-soft: #33231b;
+    --blue: #2b6896;
+    --blue-ink: #93c3e8;
+    --glass: #1b2a35;
+    --glass-2: #22384a;
+    --bg: #111613;
+    --surface: #1b221d;
+    --card: #171e19;
+    --line: #2a342d;
+    --ledge: #333f36;
+    --sill: #4a4236;
+    --sill-edge: #5b5141;
+    --text: #ece6d8;
+    --muted: #a8ad9f;
+    --late: #f0a07c;
     --danger: #ff8a80;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .4);
+    --shadow: none;
   }
 }
 
@@ -92,13 +111,13 @@ body.is-sheet .tabbar { display: none; }
 .btn.small { min-height: 44px; padding: 8px 14px; font-size: .9375rem; }
 .btn.wide { width: 100%; }
 .btn.primary { background: var(--green); color: #fff; }
-@media (prefers-color-scheme: dark) { .btn.primary { background: #2c7a4b; } }
+@media (prefers-color-scheme: dark) { .btn.primary { background: #2f6a4a; } }
 .btn.secondary { background: var(--card); color: var(--green-ink); border-color: var(--line); }
 .btn.ghost { background: transparent; color: var(--text); border-color: var(--line); }
 .btn.danger { background: var(--danger); color: #fff; }
 @media (prefers-color-scheme: dark) { .btn.danger { color: #2a0b08; } }
 .btn.danger-outline { background: transparent; color: var(--danger); border-color: currentColor; }
-.btn.water { background: #2472dc; color: #fff; font-size: 1.1875rem; min-height: 48px; padding: 8px 18px 8px 14px; flex: none; }
+.btn.water { background: var(--blue); color: #fff; font-size: 1.1875rem; min-height: 48px; padding: 8px 18px 8px 14px; flex: none; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 .btn:active:not(:disabled) { transform: translateY(1px); }
 .link-btn { background: none; border: 0; color: var(--blue-ink); font: 600 1rem var(--body); text-decoration: underline; text-underline-offset: 3px; min-height: 44px; padding: 8px 4px; cursor: pointer; }
@@ -202,7 +221,7 @@ body.is-sheet .tabbar { display: none; }
 .chip { flex: none; min-height: 40px; padding: 6px 16px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--card); color: var(--text); font: 600 .9375rem var(--body); cursor: pointer; position: relative; }
 .chip::after { content: ''; position: absolute; inset: -3px 0; } /* 44px hit area */
 .chip[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: #fff; }
-@media (prefers-color-scheme: dark) { .chip[aria-pressed="true"] { background: #2c7a4b; border-color: #2c7a4b; } }
+@media (prefers-color-scheme: dark) { .chip[aria-pressed="true"] { background: #2f6a4a; border-color: #2f6a4a; } }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 4px 16px; }
 @media (min-width: 520px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .grid-empty { grid-column: 1 / -1; }
@@ -236,7 +255,7 @@ body.is-sheet .tabbar { display: none; }
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 68px; padding: 8px 4px;
   border-radius: 14px; border: 1.5px solid var(--line); background: var(--card); color: var(--green-ink); font: 600 .875rem var(--head); cursor: pointer;
 }
-.action.primary-action { grid-column: 1 / -1; flex-direction: row; min-height: 52px; background: #2f80ed; border-color: #2f80ed; color: #fff; font-size: 1.1875rem; font-weight: 700; }
+.action.primary-action { grid-column: 1 / -1; flex-direction: row; min-height: 52px; background: var(--blue); border-color: var(--blue); color: #fff; font-size: 1.1875rem; font-weight: 700; }
 .care { margin: 0; display: grid; gap: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .care-row { padding: 10px 14px; border-top: 1px solid var(--line); }
 .care-row:first-child { border-top: 0; }
@@ -254,7 +273,7 @@ body.is-sheet .tabbar { display: none; }
 .tl-item { display: flex; gap: 12px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .tl-dot { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--surface); color: var(--green-ink); flex: none; }
 .tl-dot .ico { width: 18px; height: 18px; }
-.tl-water .tl-dot { background: #e3efff; color: #1d64c4; }
+.tl-water .tl-dot { background: var(--glass); color: var(--blue-ink); }
 @media (prefers-color-scheme: dark) { .tl-water .tl-dot { background: #16304f; color: #8fc0ff; } }
 .tl-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tl-type { font-weight: 700; }
@@ -326,7 +345,7 @@ input.sr-only:focus-visible + label.btn { outline: 3px solid var(--blue); outlin
 .symptoms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 4px; }
 .symptom { min-height: 56px; padding: 8px 12px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--card); color: var(--text); font: 600 1rem var(--head); text-align: left; cursor: pointer; }
 .symptom[aria-pressed="true"] { background: var(--green); color: #fff; border-color: var(--green); }
-@media (prefers-color-scheme: dark) { .symptom[aria-pressed="true"] { background: #2c7a4b; border-color: #2c7a4b; } }
+@media (prefers-color-scheme: dark) { .symptom[aria-pressed="true"] { background: #2f6a4a; border-color: #2f6a4a; } }
 .context { background: var(--green-soft); border-radius: 12px; padding: 10px 12px; }
 .callout { border-left: 4px solid var(--blue); background: var(--surface); border-radius: 0 12px 12px 0; padding: 10px 12px; margin-bottom: 12px; }
 .callout p { margin: 4px 0 0; }
@@ -441,7 +460,7 @@ dialog::backdrop { background: rgba(10, 20, 14, .55); }
 .choices { display: grid; gap: 8px; }
 .choice { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); cursor: pointer; min-height: 48px; }
 .choice input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: var(--green); }
-@media (prefers-color-scheme: dark) { .choice input { accent-color: #2c7a4b; } }
+@media (prefers-color-scheme: dark) { .choice input { accent-color: #2f6a4a; } }
 .choice:has(input:checked) { border-color: var(--green-ink); background: var(--green-soft); }
 dialog .seg { margin-top: 12px; }
 dialog select.input, dialog input.input { margin-bottom: 4px; }
@@ -509,8 +528,8 @@ body::before { /* sits under the black-translucent iOS status bar so it never sh
 .intro .ispark { transform-box: fill-box; transform-origin: 50% 50%; opacity: 0; animation: ispark 720ms ease-out 2810ms both; }
 /* Wordmark */
 .intro-word { position: absolute; left: 0; right: 0; bottom: calc(38% + 150px); text-align: center; color: #fff; pointer-events: none; }
-.iw-t { margin: 0; font: 700 34px/1.1 'Outfit', sans-serif; letter-spacing: -.01em; animation: iword 680ms var(--in) 2550ms both; }
-.iw-s { margin: 6px 0 0; font: 600 15px/1.3 'Outfit', sans-serif; color: #c7dccd; letter-spacing: .04em; animation: iword 680ms var(--in) 2720ms both; }
+.iw-t { margin: 0; font: 600 36px/1.1 'Fraunces', serif; letter-spacing: -.01em; animation: iword 680ms var(--in) 2550ms both; }
+.iw-s { margin: 6px 0 0; font: italic 500 16px/1.3 'Fraunces', serif; color: #c7dccd; letter-spacing: .04em; animation: iword 680ms var(--in) 2720ms both; }
 @keyframes isun { from { transform: translate(-45%, -12%) rotate(-28deg); opacity: 0; } to { transform: rotate(-28deg); opacity: 1; } }
 @keyframes iledge { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes idropin { 0% { transform: translateY(-28px); opacity: 0; } 70% { transform: translateY(1.5px); opacity: 1; } 100% { transform: translateY(0); opacity: 1; } }
@@ -640,11 +659,11 @@ body.is-scan main { padding-bottom: 0; }
 .cal-days { display: grid; grid-template-rows: repeat(7, 1fr); font-size: .8125rem; color: var(--muted); line-height: 1; align-items: center; }
 .cal-grid { flex: 1; display: block; }
 .cal-grid svg { width: 100%; height: auto; display: block; }
-.cal-w { fill: #2f80ed; } .cal-f { fill: var(--terra); } .cal-f-ring { stroke: var(--terra); }
+.cal-w { fill: var(--blue); } .cal-f { fill: var(--terra); } .cal-f-ring { stroke: var(--terra); }
 .cal-n { fill: var(--line); } .cal-today { fill: none; stroke: var(--green); stroke-width: 2; }
 .cal-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 8px; }
 .lg { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
-.lg-w { background: #2f80ed; } .lg-f { background: var(--terra); margin-left: 6px; }
+.lg-w { background: var(--blue); } .lg-f { background: var(--terra); margin-left: 6px; }
 
 .sitter-list { list-style: none; margin: 8px 0 0; padding: 0 16px; }
 .sitter-item { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); break-inside: avoid; }
@@ -694,7 +713,7 @@ body.sheet-open { overflow: hidden; }
 .plan-opts { display: flex; flex-wrap: wrap; gap: 6px; }
 .plan-opt { min-height: 44px; padding: 8px 14px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--card); color: var(--text); font: 600 .9375rem var(--body); cursor: pointer; }
 .plan-opt[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: #fff; }
-@media (prefers-color-scheme: dark) { .plan-opt[aria-pressed="true"] { background: #2c7a4b; border-color: #2c7a4b; } }
+@media (prefers-color-scheme: dark) { .plan-opt[aria-pressed="true"] { background: #2f6a4a; border-color: #2f6a4a; } }
 .plan-why { margin: 4px 0 0; font-size: .9375rem; }
 .chosen-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .chosen-row .chosen { margin: 0; }
@@ -867,7 +886,7 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
   .urg-today { background: #3a2118; border-color: #7a3f27; color: #ffd9c8; }
   .urg-week { background: #16263b; border-color: #2d4d78; color: #d4e5ff; }
   .urg-watch { border-color: #2f5a40; }
-  .urg-watch .pill-urg { background: #2c7a4b; border-color: #2c7a4b; }
+  .urg-watch .pill-urg { background: #2f6a4a; border-color: #2f6a4a; }
   .res-top .pill-conf { background: rgba(0, 0, 0, .25); color: inherit; border-color: transparent; }
 }
 .why { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
@@ -1104,7 +1123,7 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .collection .card-due { display: flex; align-items: center; gap: 6px; font-weight: 700; color: var(--green-ink); overflow-wrap: anywhere; }
 .collection .card-due::before { content: ''; width: 8px; height: 8px; flex: none; border-radius: 50%; background: #379566; }
 .collection .overdue::before { background: #dc4949; }
-.collection .due::before { background: #3186ed; }
+.collection .due::before { background: var(--blue); }
 .collection .attention::before { background: #dc842a; }
 .plant-more { position: absolute; top: 1px; right: 1px; background: none; border: none; color: var(--text); }
 .plant-more::before { content: ''; position: absolute; inset: 7px; background: color-mix(in srgb, var(--card) 86%, transparent); backdrop-filter: blur(10px); }
@@ -1183,10 +1202,10 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 #profile-panel :is(button, input, a, summary, select) { scroll-margin-top: calc(62px + env(safe-area-inset-top)); }
 #profile-panel > .section:first-child, #profile-panel > div > .section:first-child { padding-top: 4px; }
 .stat { border-radius: 17px; padding: 11px 10px; display: flex; flex-direction: column; gap: 4px; color: var(--green-ink); background: var(--green-soft); overflow-wrap: anywhere; }
-.stat-water { color: #14569a; background: #e8f3ff; }
+.stat-water { color: var(--blue-ink); background: var(--glass); }
 .stat-today { color: #815315; background: #fff3d9; }
 .stat .ico { width: 17px; height: 17px; }
-.stat progress { width: 100%; height: 6px; border: 0; accent-color: #2874cb; }
+.stat progress { width: 100%; height: 6px; border: 0; accent-color: var(--blue); }
 /* 1.15.13 Overview: one water card, quiet facts, round tools, Plant Doctor as a row */
 .profile-stats { margin-top: 4px; }
 .water-card { border-radius: 20px; padding: 12px 14px 14px; gap: 0; }
@@ -1195,7 +1214,7 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .water-card small { font-size: .9rem; line-height: 1.3; }
 .water-card progress { margin-top: 8px; }
 .water-row { display: flex; gap: 8px; margin-top: 12px; }
-.water-row .primary-action { flex: 1; min-width: 0; min-height: 48px; font-size: 1.06rem; background: #1965c5; border-color: #1965c5; }
+.water-row .primary-action { flex: 1; min-width: 0; min-height: 48px; font-size: 1.06rem; background: var(--blue); border-color: var(--blue); }
 .water-row .still-damp { min-height: 48px; padding-inline: 16px; }
 .profile-facts { margin: 18px 16px 0; border-top: 1px solid var(--line); }
 .fact-row, .doctor-row, .history-row { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 8px 2px; border-bottom: 1px solid var(--line); color: var(--green-ink); }
@@ -1490,3 +1509,199 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 
 /* Plant cards show recovery as the Recovering tag, not also a badge on the pot (1.18.4). */
 .plant-item .pot-recovery { display: none; }
+
+/* ======================================================================================
+   1.19 "Morning window" style. The app borrows its icon: sky glass behind green window bars,
+   a clay pot on a cream sill. Paper background, hairlines and a 3px ledge under anything you
+   act on (no floating shadows), 12px rectangles for buttons (pills only for the tab bubble and
+   the shelf name bubble), Fraunces for titles and numbers, italic clay labels instead of caps.
+   Layout and sizes are unchanged; this block only restyles.
+   ====================================================================================== */
+body::before { background: var(--green); }
+
+/* The window: sky glass, two bars, a cream sill along the bottom. --win-sill = where the sill starts. */
+:root {
+  --win-bar: #ffffff8c; --win-top: #e4eff5; --win-bottom: #cfe2ec; --win-sun: #fff6dc;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --win-bar: #ffffff1c; --win-top: #1d3140; --win-bottom: #253c4c; --win-sun: #3b5a7240; }
+}
+.window-bg, .collection .card-pot, .collection .plant-item:nth-child(n) .card-pot, .detail-top:not(.has-photo), .add-preview, .welcome-art {
+  --win-sill: 82%; --win-x: 50%; --win-y: 40%; --win-w: 1.5px;
+  background:
+    linear-gradient(90deg, transparent calc(var(--win-x) - var(--win-w)), var(--win-bar) calc(var(--win-x) - var(--win-w)), var(--win-bar) calc(var(--win-x) + var(--win-w)), transparent calc(var(--win-x) + var(--win-w))) 0 0 / 100% var(--win-sill) no-repeat,
+    linear-gradient(transparent calc(var(--win-y) - var(--win-w)), var(--win-bar) calc(var(--win-y) - var(--win-w)), var(--win-bar) calc(var(--win-y) + var(--win-w)), transparent calc(var(--win-y) + var(--win-w))) 0 0 / 100% var(--win-sill) no-repeat,
+    linear-gradient(transparent var(--win-sill), var(--sill-edge) var(--win-sill), var(--sill-edge) calc(var(--win-sill) + 4%), var(--sill) calc(var(--win-sill) + 4%)),
+    radial-gradient(80% 60% at 78% 8%, var(--win-sun), transparent 60%),
+    linear-gradient(var(--win-top), var(--win-bottom) var(--win-sill));
+}
+.detail-top:not(.has-photo) { --win-sill: 86%; --win-y: 45%; --win-w: 2px; }
+.add-preview { --win-sill: 84%; border-radius: 14px; }
+.add-preview .potwrap { transform: translateY(-9%); }
+.welcome-art { --win-sill: 80%; border-radius: 14px; place-items: end center; }
+.welcome-art .potwrap { margin-bottom: 9%; }
+
+
+/* Type */
+h1, h2, .greet, .detail-head h1, .water-card strong, .care-ring, .dialog-title, .scan-result-name, .empty h2, .match-name,
+.cause h3, .sitter-name, .note-h, .stat strong {
+  font-family: var(--display); font-optical-sizing: auto; letter-spacing: -.012em;
+}
+h1 { font-weight: 600; }
+h2 { font-weight: 600; color: var(--text); }
+h3 { font-family: var(--head); font-weight: 800; }
+.sill-head h1.greet { font-weight: 600; letter-spacing: -.02em; }
+.page-head h1 { font-size: 2rem; }
+.section-head h2, .section > h2 { font-size: 1.35rem; }
+.row-name, .card-name, .doc-plant-name, .fact-row strong, .doctor-row strong, .history-row strong, .pref-list strong, .tl-type {
+  font-family: var(--head); font-weight: 800; letter-spacing: -.005em;
+}
+/* Small labels: italic serif in clay, sentence case (was ALL CAPS) */
+.doc-step-label, .res-kicker, .pref-group h2, .care dt, .day-label, .water-card .stat-label, .scan-result-kicker, .plan-label, .small-h {
+  font: italic 500 1rem/1.3 var(--display); text-transform: none; letter-spacing: 0; color: var(--terra-ink);
+}
+.water-card .stat-label .ico { display: none; }
+.pref-group h2 { margin-left: 2px; }
+
+/* Buttons: one rounded-rectangle shape */
+.btn { border-radius: 12px; font-family: var(--head); font-weight: 800; letter-spacing: -.005em; }
+.btn.water, .water-row .primary-action, .action.primary-action { background: var(--blue); border-color: var(--blue); color: #fff; border-radius: 12px; }
+.btn.secondary, .btn.ghost, .water-row .still-damp { background: var(--card); border: 1.5px solid var(--ledge); color: var(--text); }
+.btn.feed { background: var(--terra); color: #fff; border-radius: 12px; }
+@media (prefers-color-scheme: dark) {
+  .btn.feed { background: #b4572f; color: #fff; }
+}
+.link-btn { color: var(--blue-ink); text-decoration-thickness: 1px; }
+.icon-btn { border-radius: 12px; }
+
+/* Surfaces: flat card, hairline, ledge */
+.row, .plant-item .card, .pref-list, .care, .sym-tile, .doc-plant, .note-card, .notice, .cause, .doc-follow, .install-banner, .sitter-item, .match {
+  box-shadow: none; border: 1px solid var(--line); border-bottom: 3px solid var(--ledge); border-radius: 14px; background: var(--card);
+}
+.care-swipe { box-shadow: none; border-radius: 14px; }
+.today .calm, .calm { background: var(--green-soft); border-radius: 14px; }
+.hint { background: var(--surface); }
+.note-card { background: var(--terra-soft); border-color: #ecd3c3; border-bottom-color: #dfbca6; color: var(--text); }
+.note-h { font-style: italic; font-weight: 500; color: var(--terra-ink); }
+.notice { color: var(--text); }
+@media (prefers-color-scheme: dark) {
+  .note-card { border-color: #3d2b21; border-bottom-color: #4d3628; }
+}
+.input { border-radius: 12px; background: var(--card); border-color: var(--line); }
+dialog { border-radius: 18px; background: var(--card); }
+.toast { border-radius: 12px; background: #1f2620; }
+@media (prefers-color-scheme: dark) { .toast { background: #ece6d8; color: #1f2620; } .toast-btn { color: #245d88; } }
+
+/* Small pot thumbnails sit in a bit of window light, on a sill */
+.thumb-pot { background: linear-gradient(transparent 80%, var(--sill-edge) 80%, var(--sill-edge) 84%, var(--sill) 84%), linear-gradient(var(--glass), var(--glass-2) 80%); }
+
+/* Today band: clearer window bars, and the icon's cream sill */
+.sill::before { border: 3px solid rgba(255, 255, 255, .13); border-radius: 6px;
+  background:
+    linear-gradient(90deg, transparent calc(50% - 1.5px), rgba(255, 255, 255, .13) calc(50% - 1.5px), rgba(255, 255, 255, .13) calc(50% + 1.5px), transparent calc(50% + 1.5px)),
+    radial-gradient(120% 70% at 80% 0%, rgba(255, 236, 190, .12), transparent 60%); }
+.ledge { height: 12px; background: linear-gradient(#f6ecd8 0 4px, #e3d3b5 4px); box-shadow: 0 3px 0 #00000014; }
+@media (prefers-color-scheme: dark) { .ledge { background: linear-gradient(#5b5141 0 4px, #463e31 4px); } }
+.shelf-bubble { border-radius: 999px; background: #fffaf0; color: #1f2620; }
+
+/* Empty states: the green circle becomes a window */
+.empty-art { border-radius: 18px; width: 200px; height: 190px; border: 6px solid var(--green); border-bottom: 0;
+  background:
+    linear-gradient(90deg, transparent calc(50% - 2px), var(--green) calc(50% - 2px), var(--green) calc(50% + 2px), transparent calc(50% + 2px)) 0 0 / 100% 84% no-repeat,
+    linear-gradient(transparent calc(42% - 2px), var(--green) calc(42% - 2px), var(--green) calc(42% + 2px), transparent calc(42% + 2px)) 0 0 / 100% 84% no-repeat,
+    linear-gradient(transparent 84%, var(--sill-edge) 84%, var(--sill-edge) 88%, var(--sill) 88%),
+    linear-gradient(#e4eff5, #cfe2ec 84%);
+  border-radius: 14px 14px 4px 4px; }
+@media (prefers-color-scheme: dark) { .empty-art { background:
+    linear-gradient(90deg, transparent calc(50% - 2px), var(--green) calc(50% - 2px), var(--green) calc(50% + 2px), transparent calc(50% + 2px)) 0 0 / 100% 84% no-repeat,
+    linear-gradient(transparent calc(42% - 2px), var(--green) calc(42% - 2px), var(--green) calc(42% + 2px), transparent calc(42% + 2px)) 0 0 / 100% 84% no-repeat,
+    linear-gradient(transparent 84%, var(--sill-edge) 84%, var(--sill-edge) 88%, var(--sill) 88%),
+    linear-gradient(#1d3140, #253c4c 84%); } }
+.empty-art .potwrap.big { margin-bottom: 6%; }
+
+/* Plants: every card is a little window with the pot on its sill */
+.collection .card-pot, .collection .plant-item:nth-child(n) .card-pot {
+  align-items: flex-end;
+}
+.collection .grid:not(.compact-list) .potwrap { transform: translateY(-15%); }
+.collection .compact-list .potwrap { transform: translateY(-13%); }
+.collection .card-due::before { width: 7px; height: 7px; }
+.chip, .room-strip .chip { border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); font-family: var(--head); font-weight: 700; }
+.chip[aria-pressed="true"], .room-strip .chip[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
+.marked, .recovering { border-radius: 8px; }
+
+/* Plant page: the hero is the window; sections switch with an underline */
+.detail-top:not(.has-photo)::after { display: none; }
+.detail-top:not(.has-photo) .detail-pot .potwrap { top: 4px; }
+.detail-top:not(.has-photo) .detail-bar .icon-btn { background: #fffdf8d9; color: #1f4a33; border: 1px solid #0000000f; }
+@media (prefers-color-scheme: dark) {
+  .detail-top:not(.has-photo) .detail-bar .icon-btn { background: #111613cc; color: var(--text); border-color: #ffffff1a; }
+}
+.detail-bar .icon-btn { border-radius: 999px; }
+.detail-head h1 { font-size: 2rem; font-weight: 600; }
+.profile-tabs { background: color-mix(in srgb, var(--bg) 92%, transparent); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; margin: 10px 0 14px; padding: 0 16px; }
+.profile-tabs::before { inset: auto auto -1px 16px; height: 3px; width: calc((100% - 32px)/3); border-radius: 3px 3px 0 0; background: var(--terra); box-shadow: none; }
+.profile-tabs button { font: 700 1rem var(--head); border-radius: 0; }
+.profile-tabs [aria-selected=true] { color: var(--text); }
+.water-card, .stat-water { background: var(--glass); color: var(--text); border-radius: 14px; border-bottom: 3px solid var(--glass-2); }
+.water-card strong { font-size: 1.6rem; font-weight: 600; color: var(--blue-ink); }
+.water-card small { color: var(--muted); }
+.stat progress { accent-color: var(--blue); }
+.profile-tools > .action, .profile-tools .profile-more > summary { background: var(--card); border: 1px solid var(--line); border-bottom: 3px solid var(--ledge); border-radius: 14px; color: var(--text); font-family: var(--head); font-weight: 700; }
+.profile-tools > .action .ico, .profile-tools .profile-more > summary .ico { color: var(--green-ink); }
+.profile-tools .profile-more[open] > summary { background: var(--green); color: #fff; border-color: var(--green); }
+.profile-tools .profile-more[open] > summary .ico { color: #fff; }
+.fact-row, .doctor-row, .history-row { color: var(--text); }
+.fact-row > .ico, .doctor-row > .ico, .history-row > .ico { color: var(--terra-ink); }
+.action { border-radius: 14px; font-family: var(--head); font-weight: 700; }
+.tl-dot { background: var(--surface); }
+
+/* Add and edit: the step switch is an underline too */
+.add-progress { background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 0; gap: 0; }
+.add-step { border-radius: 0; color: var(--muted); font-family: var(--head); font-weight: 700; position: relative; }
+.add-step[aria-current=step] { background: transparent; box-shadow: none; color: var(--text); }
+.add-progress { position: relative; isolation: isolate; }
+.add-progress::before { content: ''; position: absolute; inset: auto auto -1px 0; width: calc(100% / 3); height: 3px; border-radius: 3px 3px 0 0;
+  background: var(--terra); box-shadow: none; z-index: 1; pointer-events: none; }
+.add-progress:has(:nth-child(2)[aria-current])::before { transform: translateX(100%); }
+.add-progress:has(:nth-child(3)[aria-current])::before { transform: translateX(200%); }
+@supports not selector(:has(a)) { .add-step[aria-current=step] { box-shadow: inset 0 -3px var(--terra); } }
+details.why { padding-left: 0; }
+.seg-opt span, .plan-opt, .choice, .add-rooms .chip { border-radius: 10px; }
+.species-opt[aria-pressed="true"] { background: var(--green-soft); }
+
+/* Plant doctor + Settings */
+.sym-tile { border-width: 1px; border-bottom-width: 3px; }
+.sym-tile[aria-pressed="true"], .doc-plant[aria-pressed="true"] { border-color: var(--green-ink); background: var(--green-soft); }
+.doc-plant { border-width: 1px; border-bottom-width: 3px; }
+.pref-icon { background: var(--terra-soft); color: var(--terra-ink); border-radius: 10px; }
+.pref-list summary:active, .pref-link:active { background: var(--surface); }
+
+/* Icons: a soft fill on one part of each new icon */
+.ico svg .duo { fill: currentColor; fill-opacity: .14; }
+
+/* Tab bar: same layout and bubble, warm linen glass instead of mint */
+.tabbar { --glass-fill: linear-gradient(165deg, #ffffffd0, #ffffff20 50%, #e7d8bd55), #efe6d4;
+  --glass-rim: inset 0 1px 1px #fff, inset 0 -1px 2px #a7865a33, 0 1px 4px #4a361a1c; }
+.tab-glass { border-color: #c9b48f55; }
+.tabbar a { font-family: var(--head); font-weight: 700; }
+.tabbar a[aria-current="page"] { color: var(--text); }
+.tabbar a[aria-current="page"] .ico { color: var(--terra-ink); }
+.tabbar a[aria-current="page"] .ico svg .duo { fill: var(--terra); fill-opacity: .3; }
+@media (prefers-color-scheme: dark) {
+  .tabbar { --glass-fill: linear-gradient(165deg, #fff3dc1e, #0000 50%, #e0b48a1c), #26241e;
+    --glass-rim: inset 0 1px 1px #fff1d830, inset 0 -1px 2px #0008, 0 1px 5px #0005; }
+  .tab-glass { border-color: #ffffff14; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .tab-glass { background: var(--surface); border-color: var(--text); box-shadow: none; }
+}
+
+/* Press feedback */
+@media (prefers-reduced-motion: no-preference) {
+  .btn, .plant-item .card, .sym-tile, .doc-follow { transition: transform .12s ease-out; }
+  .btn:active:not(:disabled), .plant-item .card:active, .doc-follow:active { transform: scale(.97); }
+  .profile-tabs::before { transition: transform .26s cubic-bezier(.22,.78,.24,1); }
+}
+.layout-toggle { border-radius: 12px; }
+.view.scan .btn { border-radius: 12px; }

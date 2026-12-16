@@ -19,7 +19,8 @@ scanner.js            plant scanner: camera, overlay, on-device color check, cap
 config.js             PLANTNET_KEY ('YOUR_KEY' = plant ID off; the color check still works)
 manifest.webmanifest  relative paths (start_url/scope "./") so it works under the Pages subpath
 sw.js                 cache-first app shell; CACHE_VERSION constant (bump every deploy!)
-fonts/                self-hosted Outfit + Nunito Sans (latin, variable woff2)
+fonts/                self-hosted Fraunces (+ italic) + Nunito Sans (latin, variable woff2; Fraunces subset with fontTools:
+                      WONK 0, SOFT 50, wght 400-700, opsz 9-72; Outfit was dropped in 1.19)
 icons/                icon-192, icon-512, icon-maskable-512, apple-touch-icon (180)
 icons/splash/         iPhone launch screens (plain #17452c PNGs, 11 portrait sizes), listed in sw.js SHELL
 tools/make_intro.py   regenerates the static launch-intro markup in index.html
@@ -44,16 +45,29 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   respect prefers-reduced-motion (intro becomes a 250ms fade; gauge jumps; no sweep; the leaf trace stands still). Animate transform/opacity only.
 - 44px minimum tap targets; 16px body; nothing under 13px; sentence-case labels; no horizontal scroll at 360px.
 
-## Design
-- Feel: friendly, calm, everyday. Not a dashboard.
-- Colors: white bg; deep green `#17452c` dominant; terracotta `#c8643b` supporting; water blue `#2f80ed` for
-  Water buttons and due badges. Dark mode: bg `#0f1a14`, text `#e8f0ea`, accents tuned (CSS vars in `:root`).
-- Type: Outfit 600/700 for headings and numbers; Nunito Sans body.
-- Signature: Today screen's "windowsill" band (green, window panes, ledge). Each plant = SVG terracotta pot
+## Design ("Morning window", 1.19; Logan found the 1.18 look generic and "AI-made")
+- Feel: friendly, calm, everyday. Not a dashboard. Everything borrows the app icon: sky glass behind green window
+  bars, a clay pot on a cream sill. Direction doc: claude.ai/artifact/QeePCNXZy7Se7NnLh5hZr2.
+- Colors (CSS vars in `:root`, dark = "evening window"): paper `--bg` #f8f4ec (not white), `--card` #fffdf8, linen
+  `--surface`, hairline `--line` + `--ledge` (the 3px bottom edge), forest `--green` #1f4a33, clay `--terra` #c0603a
+  (labels, active tab, list icons, Feed), sky `--glass`, water `--blue` #2c6b9a (Water buttons, progress), cream
+  `--sill`. Use the vars; don't add new hard-coded colors.
+- Type: Fraunces (`--display`) for titles, the greeting, big numbers and the intro wordmark; Nunito Sans (`--head` /
+  `--body`) for everything you tap, names in lists at 800. Small labels ("Step 2 of 4", settings groups, "Water")
+  are Fraunces italic in clay, sentence case: no ALL CAPS.
+- Shapes: buttons are 12px rectangles; filter chips 10px; cards and lists 14px with a 1px hairline and a 3px ledge,
+  no drop shadows. Pills only for the tab bubble and the shelf name bubble. Section switches (plant page
+  Overview/Care/History, Add/Edit steps) are underlines with a clay bar.
+- Windows: plant cards, the plant hero (no photo), the add/edit preview, the Plants welcome and the empty Today art
+  share one background (`--win-*` vars, `.window-bg`): glass, two bars, cream sill. Small pot thumbnails get glass
+  and a sill without bars.
+- Icons: inline SVG, 2px stroke; newer ones mark one part `class="duo"` for a soft fill (the active tab fills it in clay).
+- Signature: Today screen's "windowsill" band (green, window panes, cream ledge since 1.19). Each plant = SVG terracotta pot
   (`potMarkup()`), leaf shape from the species' `shape` (fan/tall/round/spiky/trail). The pill on the pot is
   the schedule gauge (time until the next soil check, not a measurement): full right after watering, drains. Due → blue drop badge.
   Overdue → droopy, desaturated leaves. Shelf scrolls horizontally with scroll-snap.
-- Bottom tab bar: Today, Plants, Plant doctor, Settings (safe-area padding). Add/edit is a full-screen sheet.
+- Bottom tab bar: Today, Plants, Plant doctor, Settings (safe-area padding), warm linen bubble. Add/edit is a full-screen sheet.
+- Press feedback: buttons and cards scale to .97 (transform only, none under reduced motion).
 
 ## Data model (IndexedDB `windowsill` v2: stores `plants` keyPath id, `meta` key/value, `photos` keyPath id + index plantId)
 ```
@@ -239,7 +253,7 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   0–1110 sunbeam slides in; 0–770 ledge draws left→right (scaleX); 510/710/920 pots drop (720ms, 1.5px settle),
   leaves unfold from the middle out; 1620 Water: drop falls into the left pot, gauge fills 1960–2680; 1870 Check:
   brackets snap in (scale 1.15→1), 2140–2860 one water-blue scan line, 2650 check badge pops; 2120 Grow: new leaf
-  grows (scaleY from its base), 2810 sparkle twinkles once; 2550 wordmark "Windowsill" (Outfit 700 34px) + 2720
+  grows (scaleY from its base), 2810 sparkle twinkles once; 2550 wordmark "Windowsill" (Fraunces 600 36px) + 2720
   "Water · Check · Grow" rise in; 3230–3930 morph (app.js, 700ms).
 - Morph (`runIntro()`, one ease-in-out `cubic-bezier(.65,0,.35,1)`, timed from the sunbeam animation's startTime):
   background scales into the real `.sill`, ledge fades early, wordmark and brackets fade out first, intro pots fly

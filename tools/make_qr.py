@@ -28,20 +28,20 @@ card = f'''<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Windowsill – scan to install</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-@font-face {{ font-family: Outfit; src: url('../fonts/Outfit-latin.woff2') format('woff2'); font-weight: 100 900; }}
+@font-face {{ font-family: Fraunces; src: url('../fonts/Fraunces-latin.woff2') format('woff2'); font-weight: 400 700; }}
 @font-face {{ font-family: 'Nunito Sans'; src: url('../fonts/NunitoSans-latin.woff2') format('woff2'); font-weight: 200 1000; }}
 @page {{ size: A4 portrait; margin: 0; }}
 * {{ box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
 body {{ margin: 0; font-family: 'Nunito Sans', system-ui, sans-serif; color: #17261c; background: #eef3ef; }}
 .page {{ width: 210mm; min-height: 297mm; margin: 0 auto; background: #fff; display: flex; flex-direction: column; align-items: center; }}
 .band {{ width: 100%; background: #17452c; color: #fff; text-align: center; padding: 18mm 10mm 0; }}
-.band h1 {{ font-family: Outfit, sans-serif; font-size: 48pt; margin: 0 0 4mm; letter-spacing: -.01em; }}
+.band h1 {{ font-family: Fraunces, serif; font-size: 48pt; margin: 0 0 4mm; letter-spacing: -.01em; }}
 .band p {{ margin: 0 0 6mm; font-size: 15pt; color: #cfe3d5; }}
 .ledge {{ width: 100%; height: 6mm; background: #0e2f1d; border-top: 1.2mm solid #2a6a45; }}
 .qr {{ margin: 16mm 0 8mm; padding: 6mm; border: 1mm solid #17452c; border-radius: 8mm; }}
 .qr img {{ width: 95mm; height: 95mm; display: block; image-rendering: pixelated; }}
 .lines {{ text-align: center; font-size: 18pt; line-height: 1.5; }}
-.lines strong {{ font-family: Outfit, sans-serif; font-size: 22pt; color: #17452c; display: block; }}
+.lines strong {{ font-family: Fraunces, serif; font-size: 22pt; color: #17452c; display: block; }}
 .url {{ margin-top: 10mm; font-size: 11pt; color: #536459; word-break: break-all; padding: 0 20mm; text-align: center; }}
 @media screen {{ .page {{ margin: 8mm auto; box-shadow: 0 4px 24px rgba(0,0,0,.12); }} }}
 </style></head>
