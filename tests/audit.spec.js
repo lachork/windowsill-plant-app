@@ -379,7 +379,7 @@ test('A29 the scan animation traces the leaves it found; reduced motion keeps a 
   await page.click('.scan-start button');
   await expect(page.locator('.scan-stage')).toHaveClass(/has-plant/);
   await expect(page.locator('.scan-sweep')).toHaveCSS('opacity', '0');   // the old line hands over to the trace
-  const lit = () => page.evaluate(() => { const c = scan.els.trace, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 0; return n; });
+  const lit = () => page.evaluate(() => { const c = scan.els.trace; if (!c.width || !c.height) return 0; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 0; return n; });
   expect(await lit()).toBeGreaterThan(2000);
   expect(await page.evaluate(() => scan.traceRaf > 0)).toBe(true);
   // Only leaves count: the terracotta pot (rows 21–23, columns 6–18 of the bracket grid here) is not traced.
