@@ -411,5 +411,15 @@ v1.4 checks (scanner):
 If a new file is added, also add it to `SHELL` in `sw.js` so it works offline.
 QR code / printable card: `python tools/make_qr.py <live-url> qr` (needs `pip install qrcode pillow`).
 
+## Preview builds (iPhone testing before merge)
+- `preview/` (README there): any open PR can be installed on Logan's iPhone as a second app, "WS Preview", at
+  https://lachork.github.io/windowsill-preview/ (repo lachork/windowsill-preview, its workflow = `preview/deploy-workflow.yml`).
+  It shows the newest-updated open PR labeled `preview` (checked every 10 minutes), or a PR number run by hand.
+- `preview/build.py` keeps it apart from the live app on the same origin: DB/channel `windowsill-preview`,
+  storage keys `wsp-*`, caches `wspreview-*`, its own SW scope. It fails loudly if a patch no longer matches.
+- `preview/debug.js`: the "PR n" tab opens live scanner readings (light, leaves, motion, detail vs their limits),
+  device info (orientation, safe-area insets, --ios-gap, bottom menu position) and a rotation log. Preview only.
+- Nothing in `preview/` is loaded by the live app, and the live deploy is unchanged (merge `main` = deploy).
+
 ## Out of scope for v1
 Server push notifications, accounts/cloud sync, plant ID from photos, sharing between people.

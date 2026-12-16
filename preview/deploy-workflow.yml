@@ -1,0 +1,121 @@
+# Lives in lachork/windowsill-preview as .github/workflows/deploy.yml (copy kept in windowsill-plant-app/preview/).
+# Builds one open pull request of lachork/windowsill-plant-app into the "Windowsill Preview" app at
+# https://lachork.github.io/windowsill-preview/ . It only reads the app repo (public, no token needed) and only
+# deploys THIS repo's Pages site, so it can never change the live app.
+#
+# Which PR is shown:
+#   - Run workflow with a PR number: shows that PR and keeps following its new commits ("pinned").
+#   - Run workflow with the box empty: un-pins and shows the newest-updated open PR labeled "preview".
+#   - Every 10 minutes: redeploys only if the shown PR got new commits (or, when nothing is pinned, if another
+#     labeled PR is now the newest). A pinned PR that was merged or closed falls back to the label rule.
+name: Deploy preview
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'PR number to show (leave empty for the newest PR labeled "preview")'
+        required: false
+        default: ''
+  schedule:
+    - cron: '*/10 * * * *'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: preview-pages
+  cancel-in-progress: false
+
+env:
+  APP_REPO: lachork/windowsill-plant-app
+  SITE_URL: https://lachork.github.io/windowsill-preview/
+  TOOLS_FALLBACK_BRANCH: claude/iphone-preview
+
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    outputs:
+      pr: ${{ steps.pick.outputs.pr }}
+      sha: ${{ steps.pick.outputs.sha }}
+      pinned: ${{ steps.pick.outputs.pinned }}
+      deploy: ${{ steps.pick.outputs.deploy }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_PR: ${{ github.event.inputs.pr }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          cur=$(curl -fsS "${SITE_URL}preview.json?t=$(date +%s)" 2>/dev/null || echo '{}')
+          cur_pr=$(jq -r '.pr // ""' <<<"$cur"); cur_sha=$(jq -r '.sha // ""' <<<"$cur"); cur_pinned=$(jq -r '.pinned // false' <<<"$cur")
+          echo "Showing now: PR ${cur_pr:-none} at ${cur_sha:-none} (pinned: $cur_pinned)"
+          open=$(gh api "repos/$APP_REPO/pulls?state=open&sort=updated&direction=desc&per_page=100")
+          pr=""; pinned=false
+          if [ -n "${INPUT_PR// /}" ]; then
+            pr=$(tr -dc '0-9' <<<"$INPUT_PR"); pinned=true
+          elif [ "$EVENT" = schedule ] && [ "$cur_pinned" = true ] && jq -e --arg n "$cur_pr" 'any(.[]; (.number|tostring) == $n)' <<<"$open" >/dev/null; then
+            pr=$cur_pr; pinned=true
+          else
+            pr=$(jq -r '[.[] | select(any(.labels[]; .name == "preview"))][0].number // ""' <<<"$open")
+          fi
+          if [ -z "$pr" ]; then
+            echo "::notice::No PR to show. Add the label \"preview\" to a PR, or run this workflow with a PR number."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          info=$(gh api "repos/$APP_REPO/pulls/$pr")
+          state=$(jq -r .state <<<"$info"); sha=$(jq -r .head.sha <<<"$info")
+          if [ "$state" != open ] && [ "$EVENT" != workflow_dispatch ]; then echo "deploy=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          deploy=true
+          if [ "$EVENT" = schedule ] && [ "$pr" = "$cur_pr" ] && [ "$sha" = "$cur_sha" ]; then deploy=false; echo "Up to date."; fi
+          echo "Picked PR $pr at $sha (pinned: $pinned, deploy: $deploy)"
+          { echo "pr=$pr"; echo "sha=$sha"; echo "pinned=$pinned"; echo "deploy=$deploy"; } >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: pick
+    if: needs.pick.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Get the PR's files and the preview tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.pick.outputs.pr }}
+          SHA: ${{ needs.pick.outputs.sha }}
+        run: |
+          set -euo pipefail
+          git init -q app && cd app
+          git remote add origin "https://github.com/$APP_REPO"
+          git fetch -q --depth 1 origin "pull/$PR/head" && git checkout -q FETCH_HEAD
+          [ "$(git rev-parse HEAD)" = "$SHA" ] || echo "::warning::PR moved since it was picked; building $(git rev-parse --short HEAD)"
+          echo "BUILT_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          # Tools: the PR's own preview/ if it has one, else main's, else the branch that added them.
+          mkdir -p ../tools
+          if [ -f preview/build.py ]; then cp -r preview ../tools/; else
+            for ref in main "$TOOLS_FALLBACK_BRANCH"; do
+              if git fetch -q --depth 1 origin "$ref" 2>/dev/null && git cat-file -e FETCH_HEAD:preview/build.py 2>/dev/null; then
+                git archive FETCH_HEAD preview | tar -x -C ../tools; echo "Preview tools from $ref"; break; fi
+            done
+          fi
+          [ -f ../tools/preview/build.py ] || { echo "::error::preview/build.py not found"; exit 1; }
+          git checkout -q "$BUILT_SHA" 2>/dev/null || true
+          cd .. && mkdir _site && git -C app archive HEAD | tar -x -C _site
+          gh api "repos/$APP_REPO/pulls/$PR" --jq .title > title.txt
+      - name: Build the preview
+        env:
+          PR: ${{ needs.pick.outputs.pr }}
+          PINNED: ${{ needs.pick.outputs.pinned }}
+        run: |
+          set -euo pipefail
+          pip install --quiet pillow
+          flag=""; [ "$PINNED" = true ] && flag="--pinned"
+          python3 tools/preview/build.py _site --pr "$PR" --sha "$BUILT_SHA" --title "$(cat title.txt)" --tools tools/preview $flag
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
