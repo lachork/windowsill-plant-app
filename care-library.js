@@ -835,3 +835,28 @@ function diagnose({ symptoms = [], answers = {}, flags = {}, fromLog = {} }) {
   if (top.key === 'underwater' && answers.soil !== 'dry') top.conf = 'Possible'; // never sure about thirst until the soil was checked
   return ranked;
 }
+
+/* ---------- Care plan for this plant (1.15.9) ----------
+ * Guide intervals are for a medium plant in a medium pot in the light the species likes. A photo can't show pot
+ * size, plant size or age (no scale, no depth, and Pl@ntNet only names the species), so she picks those with one
+ * tap and these small, conservative rules adjust the starting schedule. Pure: unit-tested in Node. */
+const CARE_LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
+const POT_WATER = { Small: 0.8, Medium: 1, Large: 1.25 };      // small pots dry out faster, big ones hold water longer
+function tuneCare(sp, { potSize = '', plantStage = 'medium', light } = {}) {
+  const why = [];
+  let water = sp.waterEveryDays, gentle = false;
+  const pot = POT_WATER[potSize] || 1;
+  if (pot !== 1) { water *= pot; why.push(pot < 1 ? 'a small pot dries out faster' : 'a large pot stays damp longer'); }
+  const steps = CARE_LIGHTS.indexOf(light) - CARE_LIGHTS.indexOf(sp.light);
+  if (CARE_LIGHTS.includes(light) && steps !== 0) {
+    if (steps < 0) { water *= 1 - 0.2 * steps; gentle = true; why.push('less light means slower drying and slower growth'); }
+    else { water *= 1 - 0.1 * steps; why.push('more light dries the soil sooner'); }
+  }
+  if (plantStage === 'small') { gentle = true; why.push('a young plant needs gentler feeding'); }
+  const feed = sp.feedEveryDays && sp.feedEveryDays * (gentle ? 1.5 : 1);  // feed less often, never stacked
+  return {
+    waterEveryDays: Math.min(90, Math.max(1, Math.round(water))),
+    feedEveryDays: feed ? Math.min(180, Math.max(1, Math.round(feed))) : null,
+    why
+  };
+}

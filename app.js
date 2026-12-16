@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.15.8';
+const APP_VERSION = '1.15.9';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -2119,9 +2119,9 @@ function withYou(p) {
 function careSummary(fs, d) {
   const sp = CARE_BY_KEY[d.speciesKey];
   const sched = `water about every ${plural(Number(d.waterEveryDays), 'day')}${d.feedEveryDays ? `, feed every ${plural(Number(d.feedEveryDays), 'day')}` : ''}, ${LIGHT_LABEL[d.light].toLowerCase().replace(/^bright, indirect$/, 'bright, indirect light')}`;
-  if (!sp || fs.how === 'species') return `Care filled in from the care guide: ${sched}.`;
-  if (fs.how === 'general') return `Care filled in with basic houseplant care: ${sched}. Adjust it as you get to know the plant.`;
-  return `It isn’t in the care guide by name, so it gets general ${sp.groupLabel.toLowerCase()} care: ${sched}.`;
+  if (!sp || fs.how === 'species') return `Your schedule is ready, based on the care guide: ${sched}.`;
+  if (fs.how === 'general') return `Your schedule is ready, based on basic houseplant care: ${sched}. Adjust it as you get to know the plant.`;
+  return `It isn’t in the care guide by name, so your schedule uses general ${sp.groupLabel.toLowerCase()} care: ${sched}.`;
 }
 function waterAmount(p) { const sp = CARE_BY_KEY[p.speciesKey]; return sp && sp.amount ? sp.amount : 'Water slowly until it runs out of the bottom, then empty the saucer.'; }
 /* Plant-sitter sheet (1.15.8): ONE projection feeds the on-screen preview, Print and Share as a file, so what she
@@ -2272,6 +2272,12 @@ function viewEdit(r) {
   const draft = state.draft && state.draft.for === (editing ? editing.id : 'new') ? state.draft : readPlantDraft(editing ? editing.id : 'new') || { for: editing ? editing.id : 'new', ...src, lastWatered: '', waterChoice: 'unknown', speciesChosen: !!editing };
   state.draft = draft;
   if (editing) draft.original ||= editSnapshot(editing);
+  const planFor = () => { const sp = CARE_BY_KEY[draft.speciesKey]; return sp ? tuneCare(sp, draft) : null; };
+  if (!editing && draft.fromScan) { // a scan fills in guide care: fit it to the pot, size and light she already chose
+    const sp = CARE_BY_KEY[draft.speciesKey], plan = planFor();
+    if (sp && String(draft.waterEveryDays) === String(sp.waterEveryDays) && String(draft.feedEveryDays ?? '') === String(sp.feedEveryDays ?? ''))
+      Object.assign(draft, { waterEveryDays: plan.waterEveryDays, feedEveryDays: plan.feedEveryDays });
+  }
   draft.previewId ||= editing?.id || uid();
   const preview = h('div', { class: 'add-preview', 'aria-hidden': 'true' });
   function wateringDate(today) {
@@ -2295,9 +2301,32 @@ function viewEdit(r) {
   const spList = h('div', { id: 'species-list', class: 'species-list', role: 'group', 'aria-label': 'Species' });
   const spChosen = h('p', { class: 'chosen', 'aria-live': 'polite' });
   const nameI = inp('f-name', { type: 'text', maxlength: 40, value: draft.name, autocomplete: 'off', autocapitalize: 'words', oninput: e => { draft.name = e.target.value; } });
-  const waterI = inp('f-water', { type: 'number', inputmode: 'numeric', min: 1, max: 90, value: draft.waterEveryDays, oninput: e => { draft.waterEveryDays = e.target.value; } });
-  const feedI = inp('f-feed', { type: 'number', inputmode: 'numeric', min: 1, max: 180, value: draft.feedEveryDays ?? '', placeholder: 'Leave empty to skip', oninput: e => { draft.feedEveryDays = e.target.value; } });
-  const lightS = h('select', { id: 'f-light', class: 'input', onchange: e => { draft.light = e.target.value; } }, LIGHTS.map(l => h('option', { value: l, selected: draft.light === l }, LIGHT_LABEL[l])));
+  const waterI = inp('f-water', { type: 'number', inputmode: 'numeric', min: 1, max: 90, value: draft.waterEveryDays, oninput: e => { draft.waterEveryDays = e.target.value; syncPlan(); } });
+  const feedI = inp('f-feed', { type: 'number', inputmode: 'numeric', min: 1, max: 180, value: draft.feedEveryDays ?? '', placeholder: 'Leave empty to skip', oninput: e => { draft.feedEveryDays = e.target.value; syncPlan(); } });
+  const lightS = h('select', { id: 'f-light', class: 'input', onchange: e => setCare('light', e.target.value) }, LIGHTS.map(l => h('option', { value: l, selected: draft.light === l }, LIGHT_LABEL[l])));
+  // Care plan (1.15.9): guide care fitted to pot size, plant size and light (tuneCare). A number she typed is kept.
+  const setCare = (key, value) => {
+    const before = planFor();
+    draft[key] = value;
+    const after = planFor();
+    if (before && after) {
+      if (String(draft.waterEveryDays) === String(before.waterEveryDays)) { draft.waterEveryDays = after.waterEveryDays; waterI.value = after.waterEveryDays; }
+      if (String(draft.feedEveryDays ?? '') === String(before.feedEveryDays ?? '')) { draft.feedEveryDays = after.feedEveryDays; feedI.value = after.feedEveryDays ?? ''; }
+    }
+    syncPlan(); updatePreview(); persistPlantDraft(draft);
+  };
+  const planWhy = [h('p', { class: 'plan-why' }), h('p', { class: 'help plan-why' })];
+  const careText = h('p', { class: 'scan-result-care', 'aria-live': 'polite' });
+  function syncPlan() {
+    potS.value = draft.potSize || ''; stageS.value = draft.plantStage || 'medium'; lightS.value = draft.light;
+    form.querySelectorAll('.plan-opt').forEach(b => b.setAttribute('aria-pressed', String((draft[b.dataset.key] || (b.dataset.key === 'plantStage' ? 'medium' : '')) === b.dataset.value)));
+    if (fs) careText.textContent = careSummary(fs, draft);
+    const plan = planFor();
+    const own = plan && (String(draft.waterEveryDays) !== String(plan.waterEveryDays) || String(draft.feedEveryDays ?? '') !== String(plan.feedEveryDays ?? ''));
+    const text = !plan ? '' : own ? 'Using the numbers you set. The suggestion for this plant is water every ' + plural(plan.waterEveryDays, 'day') + (plan.feedEveryDays ? ', feed every ' + plural(plan.feedEveryDays, 'day') : '') + '.'
+      : plan.why.length ? 'Adjusted because ' + plan.why.join(', and ') + '.' : '';
+    planWhy.forEach(el => { el.textContent = text; el.hidden = !text; });
+  }
   const drawSpecies = () => {
     const q = spSearch.value.trim().toLowerCase();
     const matches = CARE_LIBRARY.filter(s => !s.generic && (!q || [s.name, s.botanical, ...(s.aliases || []), ...(s.botanicalSynonyms || [])].some(x => x.toLowerCase().includes(q))));
@@ -2313,8 +2342,10 @@ function viewEdit(r) {
     if (draft.fromScan) { draft.fromScan = null; draft.sci = null; scanCard?.remove(); }
     const sp = CARE_BY_KEY[key];
     if (sp) {
-      draft.waterEveryDays = sp.waterEveryDays; draft.feedEveryDays = sp.feedEveryDays; draft.light = sp.light;
-      waterI.value = sp.waterEveryDays; feedI.value = sp.feedEveryDays; lightS.value = sp.light;
+      draft.light = sp.light;
+      const plan = tuneCare(sp, draft);
+      draft.waterEveryDays = plan.waterEveryDays; draft.feedEveryDays = plan.feedEveryDays;
+      waterI.value = plan.waterEveryDays; feedI.value = plan.feedEveryDays ?? ''; syncPlan();
       if (!draft.name.trim()) { draft.name = sp.name.replace(/ \(.*\)$/, ''); nameI.value = draft.name; }
     }
     drawSpecies();
@@ -2333,13 +2364,24 @@ function viewEdit(r) {
   const chooseSpecies = h('button', { type: 'button', class: 'btn secondary', onclick: () => { spPicker.hidden = false; chooseSpecies.hidden = true; spSearch.focus(); } }, icon('search'), draft.speciesChosen ? 'Change species' : 'Plant library');
   const knownSpecies = CARE_BY_KEY[draft.speciesKey];
   const carePet = h('p', { class: 'hint', text: knownSpecies ? petText(knownSpecies) : 'Pet safety depends on the species.' });
+  const planPick = (label, key, options) => h('div', { class: 'plan-pick', role: 'group', 'aria-label': label },
+    h('span', { class: 'plan-label', 'aria-hidden': 'true', text: label }),
+    h('div', { class: 'plan-opts' }, Object.entries(options).map(([value, text]) =>
+      h('button', { type: 'button', class: 'plan-opt', 'data-key': key, 'data-value': value, 'aria-pressed': 'false', onclick: () => setCare(key, value) }, text))));
   const scanCard = !fs ? null : h('div', { class: 'scan-result' },
     draft.newPhoto ? h('img', { class: 'scan-result-img', src: draft.newPhoto.url, alt: '', decoding: 'async' }) : null,
     h('div', { class: 'scan-result-text' },
       h('p', { class: 'scan-result-kicker', text: 'Selected from your scan' }),
       h('h2', { class: 'scan-result-name', text: fs.name }),
       h('p', { class: 'match-sci' }, h('i', { text: fs.sci }), ` · ${Math.round(fs.score * 100)}% match score`)),
-    h('p', { class: 'scan-result-care', text: careSummary(fs, draft) }),
+    careText,
+    h('div', { class: 'plan' },
+      h('h3', { class: 'plan-h', text: 'Fit the schedule to your plant' }),
+      h('p', { class: 'plan-help', text: 'A photo can’t show how big the pot is or how old the plant is. Tap what fits and the schedule updates.' }),
+      planPick('Pot size', 'potSize', { Small: 'Small', Medium: 'Medium', Large: 'Large' }),
+      planPick('Plant size', 'plantStage', { small: 'Young', medium: 'Medium', mature: 'Mature' }),
+      planPick('Light where it lives', 'light', { low: 'Low', medium: 'Medium', 'bright indirect': 'Bright', direct: 'Direct sun' }),
+      planWhy[0]),
     fs.score < 0.3 ? h('p', { class: 'scan-result-next', text: 'This was a weak match. If this looks wrong, tap Scan again in good light.' }) : null,
     h('p', { class: 'scan-result-next', text: 'Add a room if you like, then tap Save.' }),
     h('div', { class: 'scan-result-btns' },
@@ -2376,7 +2418,9 @@ function viewEdit(r) {
     h('div', { class: 'swatches' }, Object.keys(POT_COLORS).map(c => h('label', { class: 'swatch' },
       h('input', { type: 'radio', name: 'potcolor', value: c, checked: (draft.potColor || 'terracotta') === c, onchange: () => { draft.potColor = c; } }),
       h('span', { class: 'sw-dot', style: `background:${POT_COLORS[c][0]}` }), h('span', { class: 'sw-label', text: POT_COLOR_LABEL[c] })))));
-  const potS = h('select', { id: 'f-pot', class: 'input', onchange: e => { draft.potSize = e.target.value; } }, POT_SIZES.map(s => h('option', { value: s, selected: draft.potSize === s }, POT_SIZE_LABEL[s])));
+  const potS = h('select', { id: 'f-pot', class: 'input', onchange: e => setCare('potSize', e.target.value) }, POT_SIZES.map(s => h('option', { value: s, selected: draft.potSize === s }, POT_SIZE_LABEL[s])));
+  const stageS = h('select', { id: 'f-stage', class: 'input', onchange: e => setCare('plantStage', e.target.value) },
+    Object.entries(PLANT_STAGES).map(([value, text]) => h('option', { value, text, selected: value === (draft.plantStage || 'medium') })));
   const notesI = h('textarea', { id: 'f-notes', class: 'input', rows: 3, maxlength: 500, value: draft.notes, oninput: e => { draft.notes = e.target.value; } });
 
   const close = () => { clearPlantDraft(); go(editing ? `#/plant/${encodeURIComponent(editing.id)}` : (history.length > 1 ? '#/plants' : '#/today')); };
@@ -2470,13 +2514,14 @@ function viewEdit(r) {
           h('input', { type: 'file', accept: 'image/*', id: 'f-lib', class: 'sr-only', onchange: onPhoto }),
           h('label', { for: 'f-lib', class: 'btn secondary small' }, icon('image'), 'Choose photo'))),
       h('details', { class: 'add-options' }, h('summary', { text: 'Pot and plant details' }), potColorF,
-        optionSelect('Pot style', 'potStyle', POT_STYLES, 'classic'), optionSelect('Growth stage', 'plantStage', PLANT_STAGES, 'medium'),
+        optionSelect('Pot style', 'potStyle', POT_STYLES, 'classic'), h('label', { class: 'add-select' }, 'Growth stage', stageS),
         field('f-pot', 'Pot size', potS), field('f-acq', 'Date acquired', acqI)),
       forward('Continue to care', 2)),
     h('section', { class: 'add-stage' }, heading('Set up care'),
       h('div', { class: 'two' },
         h('div', null, field('f-water', 'Water every (days)', waterI), adjust(waterI, 'watering interval', 90)),
         h('div', null, field('f-feed', 'Feed every (days)', feedI), adjust(feedI, 'feeding interval', 180))),
+      planWhy[1],
       editing ? null : field('f-water-choice', 'Last watered', choice, 'If you’re unsure, we’ll remind you to check the soil first.'),
       editing ? null : dateField,
       field('f-light', 'Light where it lives', lightS), carePet,
@@ -2521,6 +2566,7 @@ function viewEdit(r) {
   if (focus === 'f-species') { spPicker.hidden = false; chooseSpecies.hidden = true; }
   if (focus === 'f-name' && !editing) draft.speciesChosen = true;
   showStage(initial, false);
+  syncPlan();
   updatePreview();
   return h('div', { class: 'view sheet' }, form);
 }
