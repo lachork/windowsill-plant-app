@@ -62,7 +62,8 @@ plant = { id, name, speciesKey|null, room, light: "low"|"medium"|"bright indirec
           potColor: "terracotta"|"white"|"sage"|"blue" (POT_COLORS; default terracotta),
           notes, photoId|null, thumbId|null, sample (bool, example plants), sci: string|null (from a scan),
           photo|null, thumb|null,             // LEGACY data URLs: only present if converting them failed
-          log: [{ type: "water"|"feed"|"repot"|"mist"|"note", date: "YYYY-MM-DD", text? }],
+          log: [{ type: "water"|"feed"|"repot"|"mist"|"note", date: "YYYY-MM-DD", text?, tag? }],  // tag: MILESTONES key, notes only (1.17)
+          archived?: { date, reason: "gifted"|"lost"|"stopped" },   // 1.17, absent = on the windowsill
           growth: [{ id, date, photo? }],     // max 30; id = photo record id (photo = legacy data URL fallback)
           snoozeUntil: "YYYY-MM-DD"|null,      // "Still damp": not due until this date; watering clears it
           suggestDismissedUntil: "YYYY-MM-DD"|null,  // "Keep" on a smart-schedule suggestion (60 days)
@@ -124,6 +125,19 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   day (one per cycle; early checks don't count) suggest base + 2 days. Shown only when the rhythm suggestion isn't,
   with the dates; Update has Undo (`updateSchedule`), Keep hides suggestions for 60 days. Never changes anything itself.
 - Today sorts ties by name, then type, then id (stable). Water all lists the due plants it leaves out (`.left-out`).
+- History tab (1.17, `historyEvents(p)` -> `profileHistory`): one read-only timeline over log, observations, check-ups
+  (+ outcomes), color checks, growth photos and the archive date. The arrays stay the source of truth. Order: date desc,
+  then kind rank, then position (stable). Recovery photos show once, "Linked to the <date> check-up". Chips All / Care /
+  Photos / Doctor / Notes, a search box (patches the list, never re-renders the page) and Load more (20 at a time).
+  "Add" makes a note, a milestone (`MILESTONES`: new leaf, flowering, pruned, moved; stored as a note with `tag` and
+  the label as text, so older versions still read it) or a repot, backdated up to today. Editing keeps the tag.
+- Archive (1.17, `archivePlant` / `restorePlant` / `setArchived`, Undo on both): from More on the plant, the edit sheet
+  and the Plants long-press sheet. `activePlants()` feeds Today, the ring, the badge (`dueCount`), anniversaries, spring
+  repotting, the sitter sheet, the Plant Doctor picker and the calendar (.ics + signature). Plants hides archived plants
+  except under the Archived filter (shown only when one exists). Open follow-ups stay saved and come back on restore;
+  the restore dialog says when the next soil check is. A restored backup pulls a future archive date back to today.
+- Backup counts under Export backup (`backupCounts`). Care log CSV (`careCSV`/`exportCSV`, Settings): no photos, BOM +
+  CRLF, every cell quoted, cells starting with = + - @ tab or CR get a leading apostrophe; labeled "not a backup".
 - Older versions (before 1.16) drop `observations` when they load or restore a backup; nothing else changes.
 - Logging: `logAction(p, type, text?, date?)` — every log has Undo in the toast. "Different day?" backdates
   (max today). "Water all (N)" appears with 2+ due plants; one Undo reverts all. Watering clears snoozeUntil.

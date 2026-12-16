@@ -1426,3 +1426,14 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .why .link-btn { min-height: 44px; }
 .left-out { margin: 0 0 8px; }
 .left-out p { margin: 0 0 4px; }
+
+/* History, archive (1.17) */
+.collection .card-due.archived { color: var(--muted); }
+.collection .card-due.archived::before { background: var(--muted); }
+.history .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.history > .input { margin: 8px 0; }
+.history-kinds { margin: 0 0 8px; padding-inline: 0; }
+.history .tl-photo { width: 96px; height: 96px; object-fit: cover; border-radius: 10px; margin-top: 6px; display: block; }
+.history .tl-body .link-btn { padding-inline: 0; }
+.backup-counts { margin: 0; }
+.archived-card .primary-action { background: var(--green); border-color: var(--green); }
