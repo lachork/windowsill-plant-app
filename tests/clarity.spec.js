@@ -27,15 +27,17 @@ test('a plant opened from Today stays under Today, and Back returns there', asyn
   await expect(page).toHaveURL(/#\/today$/);
   await expect(tabOn(page)).toHaveAttribute('data-tab', 'today');
   // A tab tap still moves her
-  await page.click('[data-tab=plants]');
+  await page.click('[data-tab=settings]');
+  await expect(tabOn(page)).toHaveAttribute('data-tab', 'settings');
+  await page.click('[data-tab=today]');
   await page.locator('.card').first().click();
-  await expect(tabOn(page)).toHaveAttribute('data-tab', 'plants');
+  await expect(tabOn(page)).toHaveAttribute('data-tab', 'today');
   await page.goBack();
-  await expect(page).toHaveURL(/#\/plants$/);
+  await expect(page).toHaveURL(/#\/today$/);
   expect(errors).toEqual([]);
 });
 
-test('a check-up started on a plant stays under Plants and "Back to" returns to the plant page', async ({ page, errors }) => {
+test('a check-up started on a plant stays under Home and "Back to" returns to the plant page', async ({ page, errors }) => {
   await boot(page, { time: '2027-06-10T09:00' });
   const [id] = await seed(page, [PLANT]);
   await page.evaluate(() => { location.hash = '#/plants'; });
@@ -44,16 +46,16 @@ test('a check-up started on a plant stays under Plants and "Back to" returns to 
   const depth = await page.evaluate(() => history.length);
   await page.click('.doctor-row');
   await page.waitForSelector('.sym-tile');
-  await expect(tabOn(page)).toHaveAttribute('data-tab', 'plants');
+  await expect(tabOn(page)).toHaveAttribute('data-tab', 'today');
   await page.click('.sym-tile[data-key=yellow]');
   await page.click('.doc-next');
   await page.waitForSelector('.q-card');
   await page.evaluate(() => finishCheckup());
   await expect(page).toHaveURL(/#\/doctor\/result$/);
-  await expect(tabOn(page)).toHaveAttribute('data-tab', 'plants');
+  await expect(tabOn(page)).toHaveAttribute('data-tab', 'today');
   await page.getByRole('link', { name: 'Back to Monty' }).click();
   await expect(page).toHaveURL(new RegExp('#/plant/' + id + '$'));
-  await expect(tabOn(page)).toHaveAttribute('data-tab', 'plants');
+  await expect(tabOn(page)).toHaveAttribute('data-tab', 'today');
   await page.locator('.detail-bar a').first().click();
   await expect(page).toHaveURL(/#\/plants$/);
   expect(await page.evaluate(() => history.length)).toBeGreaterThanOrEqual(depth);

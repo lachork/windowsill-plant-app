@@ -782,6 +782,7 @@ input.sr-only:focus-visible + label.link-btn { outline: 3px solid #9cc6ff; outli
 main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywhere; }
 /* Long lists: let the browser skip layout/paint of rows that are off screen (perf, 100+ plants or years of history) */
 .rows > li, .timeline > li, .grid > .card { content-visibility: auto; contain-intrinsic-size: auto 72px; }
+.rows.compact > li { contain-intrinsic-size: auto 48px; } /* 1.20: Coming up rows sit above the plants on Home; a wrong guess moved the return position */
 
 /* iOS Home Screen launch bug (1.7.4): full-screen layers also reach the real bottom of the screen */
 .intro, .scan-backdrop { bottom: calc(0px - var(--ios-gap, 0px)); }

@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.19.1';
+const APP_VERSION = '1.20.0';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -1706,13 +1706,13 @@ function emptyState() {
     h('p', { class: 'muted', text: 'It then opens like a normal app and keeps your plants safe.' }),
     iosInstallSteps(),
     h('p', { class: 'muted small', text: "Plants added here in Safari won't appear in the installed app." }),
-    h('a', { class: 'btn secondary', href: '#/add' }, icon('plus'), 'Add your first plant'),
+    h('button', { type: 'button', class: 'btn secondary', onclick: addToCollection }, icon('plus'), 'Add your first plant'),
     h('button', { class: 'link-btn', type: 'button', onclick: loadExamples }, 'Try with example plants'));
   return h('div', { class: 'empty' },
     h('div', { class: 'empty-art' }, trustedSVG(potMarkup(demo), 'potwrap big')),
     h('h2', { text: 'Your windowsill is empty' }),
     h('p', { class: 'muted', text: 'Add the plants you have, and Windowsill will tell you who needs water and when.' }),
-    h('a', { class: 'btn primary', href: '#/add' }, icon('plus'), 'Add your first plant'),
+    h('button', { type: 'button', class: 'btn primary', onclick: addToCollection }, icon('plus'), 'Add your first plant'),
     h('button', { class: 'link-btn', type: 'button', onclick: loadExamples }, 'Try with example plants'));
 }
 

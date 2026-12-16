@@ -131,7 +131,7 @@ test('glass selection follows rapid changes without moving the menu and respects
   expect(await geometry(page)).toEqual([0, 0, 0, true]);
   expect(await page.locator('.tabbar').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.click('[data-tab=plants]');
+  await page.click('[data-tab=today]');
   await page.waitForSelector('.collection-add');
   expect(await position()).toBe(0);
   expect(await page.locator('.tabbar').evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
@@ -143,6 +143,7 @@ test('glass selection follows rapid changes without moving the menu and respects
 test('profile returns to the same position on Today and keeps the stat rows aligned @webkit', async ({ page }) => {
   await installed(page);
   await page.click('[data-tab=today]');
+  await expect(page).toHaveURL(/#\/today$/); // 1.20: #/plants is Home too, so .shelf is already there before the tab renders
   await page.waitForSelector('.shelf');
   const position = () => page.evaluate(() => [document.querySelector('main').scrollTop, document.querySelector('.shelf').scrollLeft]);
   await page.evaluate(() => {
@@ -160,9 +161,9 @@ test('profile returns to the same position on Today and keeps the stat rows alig
   await page.click('[aria-label="Back to Today"]');
   await page.waitForSelector('.shelf');
   expect(await position()).toEqual(before);
-  await page.click('[data-tab=plants]');
+  await page.click('[data-tab=today]');
   await page.locator('.card').first().click();
-  await expect(page.locator('.detail-bar a').first()).toHaveAttribute('href', '#/plants');
+  await expect(page.locator('.detail-bar a').first()).toHaveAttribute('href', '#/today'); // 1.20: Home holds the plants
 });
 
 test('control highlights and Doctor progress remain centered at phone widths @webkit', async ({ page }) => {
@@ -180,7 +181,7 @@ test('control highlights and Doctor progress remain centered at phone widths @we
   };
   for (const width of [360, 375, 390, 430]) {
     await page.setViewportSize({ width, height: 800 });
-    await page.click('[data-tab=plants]');
+    await page.click('[data-tab=today]');
     for (const b of await page.locator('.layout-toggle button').all()) {
       await b.click();
       await centered('.layout-toggle');
@@ -245,7 +246,7 @@ test('1.18.7: the tab bubble hugs each tab with even padding and never reaches a
   await installed(page);
   for (const width of [360, 390, 430]) {
     await page.setViewportSize({ width, height: 800 });
-    for (const t of ['today', 'plants', 'doctor', 'settings']) {
+    for (const t of ['today', 'doctor', 'settings']) {
       await page.click(`[data-tab=${t}]`);
       await expect(page.locator(`[data-tab=${t}]`)).toHaveAttribute('aria-current', 'page');
       await page.waitForFunction(() => !document.querySelector('.tab-glass').getAnimations().length);
@@ -258,7 +259,7 @@ test('1.18.7: the tab bubble hugs each tab with even padding and never reaches a
         return {
           left: own.left - g.left, right: g.right - own.right,
           prev: i > 0 ? g.left - label(links[i - 1]).right : 99,
-          next: i < 3 ? label(links[i + 1]).left - g.right : 99,
+          next: i < links.length - 1 ? label(links[i + 1]).left - g.right : 99,
           fits: g.left >= 0 && g.right <= innerWidth
         };
       });

@@ -66,10 +66,16 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   (`potMarkup()`), leaf shape from the species' `shape` (fan/tall/round/spiky/trail). The pill on the pot is
   the schedule gauge (time until the next soil check, not a measurement): full right after watering, drains. Due → blue drop badge.
   Overdue → droopy, desaturated leaves. Shelf scrolls horizontally with scroll-snap.
-- Bottom tab bar: Today, Plants, Plant doctor, Settings (safe-area padding), warm linen bubble. Add/edit is a full-screen sheet.
-- Stay in the area she is in (1.19.1, Logan): the selected tab changes only when she taps a tab or opens Today, Plants or
-  Settings themselves (`HUB_TABS`). A plant opened from Today stays under Today; a check-up started on a plant stays under
-  Plants. Each history entry stores `wsSection`, `wsDepth` and `wsPrev` (render() writes them with replaceState; never
+- Bottom tab bar (1.20): Home, Plant doctor, Settings (safe-area padding), warm linen bubble. Add/edit is a full-screen sheet.
+- Home (1.20, Logan: an empty Today looked unfinished): one screen = the Today content (greeting, windowsill band, care
+  to do, Coming up only when something is due within 7 days) followed by "Your plants" (`buildCollection`, the old Plants
+  view: search, filters, grid, Scan/Add). Nothing to do = one slim "all caught up" card (`.calm-slim`), so the plants
+  sit high. `#/plants` renders the same view (`views.plants = viewToday`) and scrolls to `#home-plants`; the Home tab
+  link is `#/today`. HUB section for both is 'today'. Coming up rows guess 48px for `content-visibility` so the
+  return position after Back stays put.
+- Stay in the area she is in (1.19.1, Logan): the selected tab changes only when she taps a tab or opens Home or
+  Settings themselves (`HUB_TABS`). A plant opened from Home stays under Home; a check-up started on a plant stays under
+  Home. Each history entry stores `wsSection`, `wsDepth` and `wsPrev` (render() writes them with replaceState; never
   `replaceState(null, …)`, pass `history.state`). Back arrows use `backLink()` (history.back() when there is a screen to
   return to, else `sectionHome()`); finishing an edit or scan uses `returnTo(hash)` so no duplicate entries pile up.
   Use `goReplace()` (it marks the replace) rather than `location.replace`. Fallbacks after a delete go to `sectionHome()`.

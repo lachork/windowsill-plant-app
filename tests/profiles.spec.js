@@ -35,7 +35,7 @@ test('profile overview, care actions, recovery plan and tab positions @webkit', 
   await expect(page.locator('.journal-day').nth(1)).toHaveText('Yesterday');
   await tab(page, 'Care');
   await expect.poll(() => page.locator('main').evaluate(el => el.scrollTop)).toBe(350);
-  await page.click('[data-tab=plants]');
+  await page.click('[data-tab=today]');
   await page.click('.card');
   await expect(page.locator('#profile-tab-1')).toHaveAttribute('aria-selected', 'true');
   expect(await page.locator('main').evaluate(el => el.scrollTop)).toBe(350);

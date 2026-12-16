@@ -14,7 +14,7 @@ test('empty collection has three working add paths @webkit', async ({ page, erro
   await expect(page).toHaveURL(/#\/scan/);
   await page.goBack();
   for (const [label, field] of [['Search plant library', '#f-species'], ['Add manually', '#f-name']]) {
-    await button(page, 'Add plant');
+    await button(page, 'Add your first plant'); // 1.20: Home's empty state opens the same three add paths
     await choose(page, label);
     await expect(page.locator(field)).toBeFocused();
     await page.goBack();
@@ -117,7 +117,7 @@ test('grid loads full photos lazily and list uses the smaller thumbnail @webkit'
   await expect(page.locator('.photo-prev img')).toBeVisible();
   await page.click('.sheet-head button[type=submit]');
   await expect(page.locator('.detail')).toBeVisible();
-  await page.click('[data-tab=plants]');
+  await page.click('[data-tab=today]');
   const photo = page.locator('.card-img');
   await expect(photo).toHaveAttribute('loading', 'lazy');
   await expect.poll(() => photo.evaluate(img => img.naturalWidth)).toBe(600);
@@ -169,5 +169,5 @@ test('profile and all edit steps expose the same confirmed deletion @webkit', as
   await page.click('.detail-bar a[href^="#/edit/"]');
   await page.click('.delete-plant');
   await page.locator('#dialog').getByRole('button', { name: 'Delete plant' }).click();
-  await expect(page.locator('.collection-welcome')).toBeVisible();
+  await expect(page.locator('.empty')).toBeVisible();
 });
