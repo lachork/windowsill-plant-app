@@ -376,12 +376,13 @@ async function saveHealth(c) {
   const save = scan.els?.review.querySelector('.primary');
   if (save?.disabled) return;
   if (save) save.disabled = true;
+  const message = healthSaveMessage(p, entry.date);
   try {
     const reading = plant => (plant.health || []).find(x => x.date === entry.date);
     const expected = JSON.stringify(reading(p));
     const saved = await savePlant(p, current => {
       if (JSON.stringify(reading(current)) !== expected) throw new DOMException('Color check changed', 'InvalidStateError');
-      return { ...current, health: (current.health || []).filter(x => x.date !== entry.date).concat(entry).slice(-24) };
+      return { ...current, health: (current.health || []).filter(x => x.date !== entry.date).concat(entry).slice(-MAX_HEALTH) };
     });
     const index = state.plants.indexOf(p);
     if (index >= 0) state.plants[index] = normalizePlant(saved);
@@ -394,7 +395,7 @@ async function saveHealth(c) {
     return;
   }
   if (token !== scan.revision) return;
-  toast(`Color check saved for ${p.name}`);
+  toast(message);
   go(`#/plant/${encodeURIComponent(p.id)}`);
 }
 

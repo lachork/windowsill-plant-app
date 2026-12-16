@@ -639,6 +639,12 @@ body.is-scan main { padding-bottom: 0; }
 .sitter-text { min-width: 0; overflow-wrap: anywhere; }
 .sitter-name { font-size: 1.125rem; margin: 0 0 2px; }
 .sitter-text p { margin: 2px 0; }
+.sitter-item.no-photo { grid-template-columns: minmax(0, 1fr); }
+.sitter-opts { border: 0; margin: 4px 0 8px; min-width: 0; }
+.sitter-opts legend { font-family: var(--head); font-weight: 600; font-size: 1.0625rem; padding: 0; margin-bottom: 4px; }
+.sitter-opts .check input:checked + span { color: inherit; text-decoration: none; }
+.sitter-opts .label { margin-top: 8px; }
+.sitter-note { margin: 0 0 4px; padding: 10px 12px; border-radius: 12px; background: var(--surface); overflow-wrap: anywhere; white-space: pre-line; }
 @media print {
   body { background: #fff; color: #000; }
   .tabbar, .toast-region, .update-banner, .no-print, .skip-link, #intro, body::before { display: none !important; }
