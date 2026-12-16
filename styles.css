@@ -566,6 +566,9 @@ body.is-scan main { padding-bottom: 0; }
 .scan-brackets { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .scan-sweep { position: absolute; overflow: hidden; pointer-events: none; opacity: 0; }
 .scan-stage.is-live .scan-sweep { opacity: 1; }
+.scan-trace { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.scan-stage.has-plant .scan-sweep { opacity: 0; transition: opacity .3s; }   /* leaves found: the trace takes over */
+.scan-stage.has-shot .scan-trace { display: none; }
 .scan-line { width: 100%; height: 100%; transform: translateY(-100%); will-change: transform;
   background: linear-gradient(to bottom, transparent 0, transparent 82%, rgba(94, 163, 255, .18) 92%, rgba(127, 180, 255, .9) 99.4%, transparent 100%); }
 .scan-stage.is-live .scan-line { animation: scan-sweep 1.6s cubic-bezier(.45, 0, .55, 1) infinite; }
@@ -1367,8 +1370,27 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
   .scan-review, .scan-panel, .scan-result-img, .matches { animation: smart-reveal .28s cubic-bezier(.2,.8,.25,1); }
   @keyframes smart-reveal { from { opacity: .4; transform: translateY(6px); } }
 }
-@media (max-height: 540px) {
-  .scan:not(:has(.has-shot)) { min-height: 540px; }
+/* The scanner never zooms: a double tap on the camera (people tap to focus) zoomed the page on iPhone, so the
+   camera filled the screen and every button was off screen. pan-y keeps scrolling in review and the sheet. */
+.view.scan { touch-action: pan-y; }
+/* Phone turned sideways (iOS ignores the manifest's portrait lock): the live camera fits the screen with the
+   controls in a column on the right. Before 1.15.10 the view was forced 540px tall, so the camera filled a 390px
+   screen and the shutter and status were below the edge. */
+@media (orientation: landscape) and (max-height: 540px) {
+  .view.scan:not(:has(.has-shot)) { height: var(--shell-height, 100dvh); min-height: 0; overflow: hidden; }
+  .scan:not(:has(.has-shot)) .scan-stage { width: auto; right: calc(176px + env(safe-area-inset-right)); }
+  .scan:not(:has(.has-shot)) .scan-head { padding-right: calc(184px + env(safe-area-inset-right)); background: none; }
+  .scan:not(:has(.has-shot)) .scan-panel { position: absolute; z-index: 1; top: 0; bottom: 0; right: 0; width: calc(176px + env(safe-area-inset-right));
+    margin: 0; padding: 12px calc(12px + env(safe-area-inset-right)) 12px 12px; align-content: center; justify-items: center;
+    background: #0a2018; }
+  .scan:not(:has(.has-shot)) .scan-actions { grid-template-columns: auto; grid-template-areas: "right" "shutter" "left"; justify-items: center; gap: 10px; }
+  .scan:not(:has(.has-shot)) .scan-actions > .shutter { grid-area: shutter; }
+  .scan:not(:has(.has-shot)) .scan-actions > .scan-side { grid-area: left; justify-self: center; }
+  .scan:not(:has(.has-shot)) .scan-actions > .scan-side.right { grid-area: right; justify-content: center; }
+  .scan:not(:has(.has-shot)) .scan-status { font-size: .875rem; padding: 7px 12px; }
+  .scan:not(:has(.has-shot)) .meter { flex-direction: column; gap: 4px; text-align: center; }
+  .scan:not(:has(.has-shot)) .meter-ring { width: 56px; height: 56px; }
+  .scan:not(:has(.has-shot)) .meter-detail, .scan:not(:has(.has-shot)) .scan-panel > small { display: none; }
 }
 #scan-file:focus + label { outline: 3px solid #9cc6ff; outline-offset: 3px; }
 .scan-gallery figure:last-child img { object-fit: contain; background: var(--green-soft); }
