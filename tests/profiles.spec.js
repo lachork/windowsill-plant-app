@@ -1,6 +1,8 @@
 const { test, expect, boot, seed, noHScroll } = require('./helpers');
 test.use({ timezoneId: 'America/New_York' });
 const tab = (page, name) => page.getByRole('tab', { name }).click();
+// 1.19.1: a history row opens a small sheet: Change date or details / Delete entry
+const entry = async (page, cls, choice) => { await page.click(cls + ' .tl-open'); await page.locator('.collection-sheet').getByRole('button', { name: choice }).click(); };
 async function setup(page) {
   await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
   await boot(page, { time: '2027-06-10T09:00' });
@@ -26,7 +28,7 @@ test('profile overview, care actions, recovery plan and tab positions @webkit', 
   await page.click('.primary-action');
   await expect(page.locator('.stat-water')).toContainText('In 7 days');
   await tab(page, 'Care');
-  await expect(page.locator('.care')).toContainText('Humidity');
+  await expect(page.locator('.care').last()).toContainText('Humidity');
   await page.locator('main').evaluate(el => el.scrollTop = 350);
   await tab(page, 'History');
   await expect(page.locator('.journal-day').first()).toHaveText('Today');
@@ -46,7 +48,7 @@ test('history edit, filter, failed save, reload and delete @webkit', async ({ pa
   await tab(page, 'History');
   await page.getByRole('button', { name: 'Show notes' }).click();
   await expect(page.locator('.tl-item')).toHaveCount(1);
-  await page.click('.tl-note button:first-of-type');
+  await entry(page, '.tl-note', 'Change date or details');
   await page.fill('dialog textarea', 'Another leaf');
   await page.fill('dialog input[type=date]', '2027-06-10');
   await page.click('dialog[open] .primary');
@@ -59,11 +61,11 @@ test('history edit, filter, failed save, reload and delete @webkit', async ({ pa
     const original = DB.putPlant;
     DB.putPlant = async () => { DB.putPlant = original; throw new Error('storage full'); };
   });
-  await page.click('.tl-water button:last-of-type');
+  await entry(page, '.tl-water', 'Delete entry');
   await page.click('dialog[open] .danger');
   await expect(page.locator('#toast')).toContainText('Couldn’t save');
   await expect(page.locator('.tl-water')).toHaveCount(1);
-  await page.click('.tl-water button:last-of-type');
+  await entry(page, '.tl-water', 'Delete entry');
   await page.click('dialog[open] .danger');
   await expect(page.locator('.tl-water')).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -151,11 +153,12 @@ test('long history expands on demand, shortcuts and accessible panels', async ({
   await expect(page.locator('.tl-item')).toHaveCount(20);
   await page.getByRole('button', { name: /Load more/ }).click();
   await expect(page.locator('.tl-item')).toHaveCount(40);
-  // 1.18.3: History = growth photos, the timeline, then leaf color. The 12-week grid lives on Care.
-  expect(await page.locator('#profile-panel h2').allTextContents()).toEqual(['Growth photos', 'History', 'Leaf color checks']);
-  await expect(page.locator('#h-checkups, #h-cal')).toHaveCount(0);
+  // 1.19.1: History = growth photos, the timeline, the 12-week grid, then leaf color. Care = her plant, then the guide.
+  expect(await page.locator('#profile-panel h2').allTextContents()).toEqual(['Growth photos', 'History', 'Last 12 weeks', 'Leaf color checks']);
+  await expect(page.locator('#h-checkups')).toHaveCount(0);
   await tab(page, 'Care');
-  await expect(page.locator('#h-cal')).toHaveText('Last 12 weeks');
+  await expect(page.locator('#h-cal')).toHaveCount(0);
+  expect(await page.locator('#profile-panel h2').allTextContents()).toEqual(['Your plant', 'Care guide']);
   expect(errors).toEqual([]);
 });
 
@@ -174,7 +177,7 @@ test('secondary care actions and correcting watering dates update the profile @w
   await page.click('.latest-activity button');
   await expect(page.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.tl-repot')).toHaveCount(1);
-  await page.click('.tl-water button:first-of-type');
+  await entry(page, '.tl-water', 'Change date or details');
   await page.fill('#dialog input[type=date]', '2027-06-09');
   await page.click('#dialog[open] .primary');
   await expect(page.locator('#toast')).toContainText('Entry updated');

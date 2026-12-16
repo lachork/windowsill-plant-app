@@ -24,13 +24,14 @@ const test = base.extend({
 
 /** Open the app. time: 'YYYY-MM-DDTHH:MM' wall time in the context's zone (tz must match test.use timezoneId).
  *  intro: false skips the launch intro (sessionStorage flag the app sets after an update reload). */
-async function boot(page, { time, tz = 'America/New_York', intro = false, hash = '' } = {}) {
+async function boot(page, { time, tz = 'America/New_York', intro = false, hash = '', tip = false } = {}) {
   if (time) await page.clock.install({ time: zoned(time, tz) });
   if (!intro) await page.addInitScript(() => { try { sessionStorage.setItem('ws-reloaded', String(Date.now())); } catch (e) {} });
   await page.goto('./' + hash);
   await page.waitForFunction(() => typeof state !== 'undefined' && state.ready !== false && document.querySelector('main .view'));
   if (intro) await page.waitForSelector('#intro', { state: 'detached', timeout: 10_000 });
   else await page.waitForFunction(() => !document.getElementById('intro'));
+  if (!tip) await page.evaluate(() => { state.meta.plantTipSeen = true; }); // 1.19.1 first-visit tip: its own test
 }
 
 /** Add plants. Each spec is passed through the app's own normalizePlant. Returns ids. */

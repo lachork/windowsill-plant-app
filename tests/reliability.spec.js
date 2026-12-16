@@ -13,7 +13,7 @@ test('a deleted plant stays deleted when a second window completes Doctor @webki
   await other.waitForSelector('.q-card');
   await page.evaluate(id => DB.deletePlantAndPhotos(id), id);
   await other.evaluate(() => finishCheckup());
-  await expect(other).toHaveURL(/#\/plants$/);
+  await expect(other).toHaveURL(/#\/doctor/); // 1.19.1: stays in Plant doctor
   await expect(other.locator('#toast')).toContainText('deleted');
   expect(await other.evaluate(() => DB.allPlants())).toEqual([]);
 });

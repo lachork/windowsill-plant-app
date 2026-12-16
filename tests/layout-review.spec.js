@@ -18,8 +18,8 @@ test('plant page: quiet Water until due, Feed in More out of season, one light r
   await expect(page.locator('.profile-facts')).not.toContainText('Office');
   await page.getByRole('tab', { name: 'Care' }).click();
   await expect(page.locator('.care dt', { hasText: /^Light/ })).toHaveCount(1);
-  await expect(page.locator('.care')).toContainText('Its spot: Bright, indirect');
-  await expect(page.locator('.care')).toContainText('Water every 12 days in winter (9 the rest of the year)');
+  await expect(page.locator('.care').first()).toContainText('Its spotBright, indirect');
+  await expect(page.locator('.care').first()).toContainText('Water every 12 days in winter (9 the rest of the year)');
   await page.evaluate(id => { location.hash = '#/plant/' + id; }, due);
   await page.getByRole('tab', { name: 'Overview' }).click();
   await expect(page.locator('.water-card .primary-action')).toBeVisible();

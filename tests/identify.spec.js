@@ -56,7 +56,7 @@ test('a weak match never says a plant is safe for pets', async ({ page, errors }
   const [id] = await seed(page, [{ name: 'Maybe', speciesKey: key, idScore: .2, acquiredDate: '2027-06-01' }]);
   await page.evaluate(id => { location.hash = '#/plant/' + id; }, id);
   await page.getByRole('tab', { name: 'Care' }).click();
-  await expect(page.locator('.care')).toContainText('not known until the species is confirmed');
+  await expect(page.locator('.care').last()).toContainText('not known until the species is confirmed');
   await page.evaluate(() => { location.hash = '#/sitter'; });
   await expect(page.locator('main')).toContainText('Keep away from pets (safety unknown).');
   // Choosing the species by hand confirms it
@@ -76,8 +76,8 @@ test('Identify again: compare, keep dates and follow-ups, History entry, Undo; n
   await page.route('**/my-api.plantnet.org/**', r => r.fulfill({ json: { results: [
     { score: .91, species: { scientificNameWithoutAuthor: 'Monstera deliciosa', commonNames: ['Swiss cheese plant'] } }] } }));
   await page.evaluate(id => { location.hash = '#/plant/' + id; }, id);
-  await page.locator('.profile-more summary').click();
-  await page.getByRole('button', { name: 'Identify again' }).click();
+  await page.getByRole('tab', { name: 'Care' }).click();
+  await page.getByRole('button', { name: 'Not right? Identify again' }).click();
   await expect(page.locator('h1')).toHaveText('Identify again · Leafy');
   await page.setInputFiles('#scan-file', photo);
   await click(page, 'Identify plant');

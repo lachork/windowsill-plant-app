@@ -69,7 +69,8 @@ test('Add to history: a milestone keeps its tag (and Undo works); editing a mile
   await page.locator('#dialog .btn.ghost').click();
   // Editing keeps the tag
   await page.evaluate(id => { const p = byId(id); p.log.push({ type: 'note', date: '2027-06-09', text: 'Moved', tag: 'moved' }); render(false); }, id);
-  await page.getByRole('button', { name: 'Edit Moved on Jun 9' }).click();
+  await page.getByRole('button', { name: 'Change or delete Moved on Jun 9' }).click();
+  await page.getByRole('button', { name: 'Change date or details' }).click();
   await page.locator('#dialog textarea').fill('Moved to the kitchen');
   await page.locator('#dialog button[type="submit"]').click();
   await expect(page.locator('#toast')).toContainText('Entry updated');
