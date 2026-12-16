@@ -56,6 +56,14 @@ test('installed iPhone handles rotation, safe area, keyboard-sized resizes and r
   // 1.18.1: the tab row sits inside the home-indicator band like native tabs, keeping 18px clear, with no divider line.
   expect(await page.locator('.tabbar').evaluate(el => getComputedStyle(el).paddingBottom)).toBe('16px');
   expect(await page.locator('.tabbar').evaluate(el => getComputedStyle(el).boxShadow)).toBe('none');
+  // 1.18.2: no blur edge either (WebKit drew it as a line), and the bar matches the page.
+  expect(await page.locator('.tabbar').evaluate(el => {
+    const cs = getComputedStyle(el);
+    return [cs.backdropFilter || cs.webkitBackdropFilter, cs.backgroundColor === getComputedStyle(document.body).backgroundColor];
+  })).toEqual(['none', true]);
+  await page.emulateMedia({ contrast: 'more' });
+  expect(await page.locator('.tabbar').evaluate(el => getComputedStyle(el).boxShadow)).toBe('none');
+  await page.emulateMedia({ contrast: null });
   await page.click('.collection-add');
   await page.getByText('Add manually', { exact: true }).click();
   await expect(page.locator('.tabbar')).toBeHidden();

@@ -391,7 +391,7 @@ input.sr-only:focus-visible + label.btn { outline: 3px solid var(--blue); outlin
   .tabbar a:active .ico { transform: scale(.86); }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .tabbar { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 -1px var(--line); }
+  .tabbar { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .tabbar::before { background: var(--green-soft); border-color: var(--green-ink); box-shadow: none; }
 }
 @media (forced-colors: active) {
@@ -982,6 +982,9 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
   .iphone-shell .tabbar {
     grid-row: 2; position: static; touch-action: manipulation;
     padding-bottom: var(--tab-foot);
+    /* 1.18.2: nothing scrolls behind the tabs here, so no blur. WebKit draws the
+       blur's top edge as a thin line, which read as a divider. Same color as the page. */
+    background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
   }
   .iphone-shell body:not(.is-sheet):not(.is-scan) main::after {
     content: ''; display: block; height: 24px;
