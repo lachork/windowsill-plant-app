@@ -318,6 +318,12 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   card (photo, names, `careSummary()` of what was filled in, a low-confidence line under 30%, Save plant /
   Scan again) in place of the scan button, and the species
   list is collapsed behind "Change". Picking another species removes the card. Test: pw/check5.js.
+- Care plan (1.15.9, `tuneCare(sp, {potSize, plantStage, light})` in care-library.js, pure): guide care is for a medium
+  plant in a medium pot in the species' light. The scan card asks Pot size / Plant size (Young, Medium, Mature) / Light
+  with one-tap chips (a photo can't show scale or age; Pl@ntNet only names the species). Small pot water ×0.8, large
+  ×1.25; each step darker ×1.2 water, brighter ×0.9; young or darker feeds ×1.5 (never stacked); clamp 1–90 / 1–180.
+  Choosing a species applies it too. A number she typed is kept (only values still equal to the previous plan move),
+  and "Using the numbers you set" says so. Test: tests/care-plan.spec.js.
 - Health check mode saves `{date, green, yellow, brown, pale}` to `p.health` (same day replaces, cap 24). Plant
   detail shows the latest, the change since the previous one (±5 points), and a check-up link (symptom
   preselected) when yellow or brown rose 10+ points.
