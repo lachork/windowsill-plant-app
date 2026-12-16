@@ -20,7 +20,7 @@
   --danger: #b3261e;
   --shadow: 0 1px 2px rgba(23, 69, 44, .08), 0 4px 14px rgba(23, 69, 44, .07);
   --radius: 16px;
-  --tabbar-h: 52px;
+  --tabbar-h: 56px; /* 1.18.2: a tad bigger (was 52) */
   /* Space under the tab row (1.18.1). Native iPhone tabs sit inside the home-indicator
      band, between the rounded corners, not above it: keep 18px of the 34px inset clear
      for the home indicator and let the row use the rest. 0 on phones without one. */
@@ -343,9 +343,9 @@ input.sr-only:focus-visible + label.btn { outline: 3px solid var(--blue); outlin
 @property --glass-tail { syntax: "<number>"; inherits: false; initial-value: 0; }
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: calc(0px - var(--ios-gap, 0px)); z-index: 10;
-  /* 1.18.1: tabs grouped in the middle (86px each, 16px+ from the sides) so the bar sits
+  /* 1.18.1: tabs grouped in the middle (92px each since 1.18.2, 16px+ from the sides) so the bar sits
      between the screen's rounded corners instead of reaching into them. */
-  display: grid; grid-template-columns: repeat(4, minmax(0, 86px)); justify-content: center;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 92px)); justify-content: center;
   background: var(--bg); isolation: isolate; /* no divider line: the tabs float (1.18.1) */
   padding: 0 max(16px, env(safe-area-inset-right)) var(--tab-foot) max(16px, env(safe-area-inset-left));
   --glass-fill: linear-gradient(165deg, #ffffffcf, #ffffff12 48%, #8bcba34a), #d9eee1;
@@ -360,17 +360,21 @@ input.sr-only:focus-visible + label.btn { outline: 3px solid var(--blue); outlin
   --delta: calc(var(--glass-front) - var(--glass-tail));
   --stretch: min(.24, max(var(--delta), calc(-1 * var(--delta))));
   transform: translateX(calc((var(--glass-front) + var(--glass-tail)) * 50%))
-    scaleX(calc(.92 + var(--stretch))) scaleY(calc(1 - var(--stretch) * .3));
+    scaleX(calc(1.12 + var(--stretch))) scaleY(calc(1 - var(--stretch) * .3));
 }
 .tabbar a {
   grid-row: 1; min-width: 0; min-height: var(--tabbar-h); display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 2px; z-index: 1;
-  color: var(--muted); text-decoration: none; font: 600 .8125rem var(--head); text-align: center; line-height: 1.1;
+  color: var(--muted); text-decoration: none; font: 600 .875rem var(--head); text-align: center; line-height: 1.1;
 }
+.tabbar a .ico { width: 25px; height: 25px; } /* 1.18.2: a tad bigger (was 22px / 13px labels) */
 .tabbar a:first-child { grid-column: 1; }
 .tabbar a[aria-current="page"] { color: var(--green-ink); }
 .tabbar a[aria-current="page"] .ico svg { stroke-width: 2.2; }
-@media (max-width: 374px) { .tabbar a { font-size: .75rem; letter-spacing: -.015em; } }
+@media (max-width: 374px) {
+  .tabbar a { font-size: .75rem; letter-spacing: -.015em; }
+  .tabbar { padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); } /* room for the bubble around Plant doctor */
+}
 .tabbar a:focus-visible { outline-offset: -3px; border-radius: 20px; }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .tabbar {
@@ -394,7 +398,7 @@ input.sr-only:focus-visible + label.btn { outline: 3px solid var(--blue); outlin
   .tabbar a:active .ico { transform: scale(.86); }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .tabbar { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 -1px var(--line); }
+  .tabbar { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .tabbar::before { background: var(--green-soft); border-color: var(--green-ink); box-shadow: none; }
 }
 @media (forced-colors: active) {
@@ -994,6 +998,9 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
   .iphone-shell .tabbar {
     grid-row: 2; position: static; touch-action: manipulation;
     padding-bottom: var(--tab-foot);
+    /* 1.18.2: nothing scrolls behind the tabs here, so no blur. WebKit draws the
+       blur's top edge as a thin line, which read as a divider. Same color as the page. */
+    background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
   }
   .iphone-shell body:not(.is-sheet):not(.is-scan) main::after {
     content: ''; display: block; height: 24px;
