@@ -22,9 +22,9 @@
   --radius: 16px;
   --tabbar-h: 52px;
   /* Space under the tab row (1.18.1). Native iPhone tabs sit inside the home-indicator
-     band, between the rounded corners, not above it: keep 22px of the 34px inset clear
+     band, between the rounded corners, not above it: keep 18px of the 34px inset clear
      for the home indicator and let the row use the rest. 0 on phones without one. */
-  --tab-foot: max(0px, calc(env(safe-area-inset-bottom, 0px) - 22px));
+  --tab-foot: max(0px, calc(env(safe-area-inset-bottom, 0px) - 18px));
   --head: 'Outfit', ui-rounded, system-ui, sans-serif;
   --body: 'Nunito Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   color-scheme: light dark;
@@ -343,7 +343,7 @@ input.sr-only:focus-visible + label.btn { outline: 3px solid var(--blue); outlin
   /* 1.18.1: tabs grouped in the middle (86px each, 16px+ from the sides) so the bar sits
      between the screen's rounded corners instead of reaching into them. */
   display: grid; grid-template-columns: repeat(4, minmax(0, 86px)); justify-content: center;
-  background: var(--bg); box-shadow: 0 -1px var(--line); isolation: isolate;
+  background: var(--bg); isolation: isolate; /* no divider line: the tabs float (1.18.1) */
   padding: 0 max(16px, env(safe-area-inset-right)) var(--tab-foot) max(16px, env(safe-area-inset-left));
   --glass-fill: linear-gradient(165deg, #ffffffcf, #ffffff12 48%, #8bcba34a), #d9eee1;
   --glass-rim: inset 0 1px 1px #fff, inset 0 -1px 2px #377b5540, 0 1px 5px #164b3021;
@@ -391,7 +391,7 @@ input.sr-only:focus-visible + label.btn { outline: 3px solid var(--blue); outlin
   .tabbar a:active .ico { transform: scale(.86); }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .tabbar { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .tabbar { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 -1px var(--line); }
   .tabbar::before { background: var(--green-soft); border-color: var(--green-ink); box-shadow: none; }
 }
 @media (forced-colors: active) {
@@ -969,7 +969,7 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
   }
   .iphone-shell body {
     --home-inset: env(safe-area-inset-bottom, 0px);
-    --tab-foot: max(0px, calc(var(--home-inset) - 22px));
+    --tab-foot: max(0px, calc(var(--home-inset) - 18px));
     --tabs-space: calc(var(--tabbar-h) + var(--tab-foot));
     position: relative; height: 100%;
     display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
