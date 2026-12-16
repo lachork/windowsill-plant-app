@@ -91,11 +91,11 @@ test('quick actions reach care, photo editor and doctor @webkit', async ({ page,
   await expect(page.getByText('Undo', { exact: true })).toBeVisible();
   await page.getByText('Undo', { exact: true }).click();
   await expect.poll(() => page.evaluate(() => state.plants[0].log.length)).toBe(0);
-  for (const [action, target] of [['Add photo', '#photo-select'], ['Edit plant', '#f-name'], ['Start check-up', '.doctor']]) {
+  for (const [action, target] of [['Add cover photo', '#photo-select'], ['Edit plant', '#f-name'], ['Start check-up', '.doctor']]) {
     await button(page, 'Actions for Pip');
     await choose(page, action);
     await expect(page.locator(target)).toBeVisible();
-    if (action === 'Add photo') await expect(page.locator(target)).toBeInViewport();
+    if (action === 'Add cover photo') await expect(page.locator(target)).toBeInViewport();
     await page.goBack();
   }
   expect(errors).toEqual([]);
@@ -106,7 +106,7 @@ test('grid loads full photos lazily and list uses the smaller thumbnail @webkit'
   await start(page);
   await seed(page, [{ name: 'Fern' }]);
   await button(page, 'Actions for Fern');
-  await choose(page, 'Add photo');
+  await choose(page, 'Add cover photo');
   const png = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 800; canvas.height = 640;
@@ -165,10 +165,9 @@ test('profile and all edit steps expose the same confirmed deletion @webkit', as
   await page.locator('#dialog').getByText('Cancel').click();
   await page.click('.sheet-head .link-btn');
   await page.click('.profile-more summary');
-  const firstRow = await page.locator('.profile-tools > .action').first().boundingBox();
-  const secondRow = await page.locator('.profile-more .delete-plant').boundingBox();
-  expect(secondRow.y).toBeGreaterThan(firstRow.y + firstRow.height);
-  await page.click('.profile-more .delete-plant');
+  await expect(page.locator('.profile-more .delete-plant, .profile-more .archive-plant')).toHaveCount(0); // 1.18.4: Edit and the card menu have them
+  await page.click('.detail-bar a[href^="#/edit/"]');
+  await page.click('.delete-plant');
   await page.locator('#dialog').getByRole('button', { name: 'Delete plant' }).click();
   await expect(page.locator('.collection-welcome')).toBeVisible();
 });

@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.18.3';
+const APP_VERSION = '1.18.4';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -1445,6 +1445,21 @@ function plantArtwork(wrap) {
   return { observer, draw };
 }
 
+/* The swipe hint shows on the first 3 days she has care to do, then stays away (1.18.4). */
+const SWIPE_TIP_DAYS = 3;
+function swipeTip() {
+  let days = [];
+  try { days = JSON.parse(localStorage.getItem('ws-swipe-tip')) || []; } catch (e) { /* storage off: keep showing it */ }
+  if (!Array.isArray(days)) days = [];
+  const t = todayKey();
+  if (!days.includes(t)) {
+    if (days.length >= SWIPE_TIP_DAYS) return null;
+    days.push(t);
+    try { localStorage.setItem('ws-swipe-tip', JSON.stringify(days)); } catch (e) { /* fine */ }
+  }
+  return h('p', { class: 'swipe-tip muted', text: 'Swipe right to log care or left to postpone.' });
+}
+
 function viewToday(previous) {
   const wrap = h('div', { class: 'view today' });
   if (!activePlants().length) {
@@ -1495,7 +1510,7 @@ function viewToday(previous) {
     h('p', { class: 'muted', text: 'Check the soil of these first:' }),
     h('ul', { class: 'bullets' }, leftOut.map(({ p }) => h('li', { text: `${p.name}: ${needsSoilCheck(p) ? 'last watering unknown' : 'too wet at its check-up'}` })))));
   if (pending.length) {
-    needs.append(h('p', { class: 'swipe-tip muted', text: 'Swipe right to log care or left to postpone.' }),
+    needs.append(swipeTip(),
       h('ul', { class: 'rows care-list' }, pending.map(task => task.c ? careTask(task, draw) : row(task.p, task.type, () => careTask(task, draw)))));
   } else {
     needs.append(h('div', { class: 'calm' }, icon('check'),
@@ -1733,7 +1748,7 @@ function plantActions(p) {
     ['Water', 'water', () => logAction(p, 'water')],
     ['Feed', 'feed', () => logAction(p, 'feed')],
     ['Start check-up', 'doctor', () => go('#/doctor/plant/' + id)],
-    [hasPhoto(p) ? 'Change photo' : 'Add photo', 'camera', () => { state.focusField = 'photo-select'; go('#/edit/' + id); }],
+    [hasPhoto(p) ? 'Change cover photo' : 'Add cover photo', 'camera', () => { state.focusField = 'photo-select'; go('#/edit/' + id); }],
     ['Edit plant', 'edit', () => go('#/edit/' + id)],
     [p.favorite ? 'Remove from favorites' : 'Add to favorites', 'heart', () => toggleFavorite(p)],
     p.archived ? ['Restore plant', 'plants', () => restorePlant(p)] : ['Archive plant', 'plants', () => archivePlant(p)],
@@ -1752,7 +1767,7 @@ function collectionCard({ p, d, recovery, needs }, draw) {
       h('span', { class: 'card-name', text: p.name }),
       h('span', { class: 'card-room', text: [p.room, p.sample ? 'Example' : ''].filter(Boolean).join(' · ') || CARE_BY_KEY[p.speciesKey]?.name || '' }),
       h('span', { class: 'card-due ' + status, text: p.archived ? ARCHIVE_REASONS[p.archived.reason] + ' · archived' : d > 0 && needs ? needs : dueText(d, p) }),
-      recovery ? h('span', { class: 'recovering' }, icon('doctor'), 'Recovering') : null),
+      recovery && !(d > 0 && needs === 'Check-up due') ? h('span', { class: 'recovering' }, icon('doctor'), 'Recovering') : null), // one signal (1.18.4)
     p.favorite ? h('span', { class: 'marked', 'aria-label': 'Favorite', role: 'img' }, icon('heart')) : null);
   const more = h('button', { type: 'button', class: 'plant-more', 'aria-label': 'Actions for ' + p.name,
     'aria-haspopup': 'dialog', onclick: () => plantActions(p) }, icon('more'));
@@ -2296,11 +2311,10 @@ function profileActions(p) {
   const more = h('details', { class: 'profile-more' },
     h('summary', { class: 'action' }, icon('more'), 'More'),
     h('div', null, growingSeason() ? null : act('feed', 'Feed'), act('repot', 'Repot'), h('button', { type: 'button', class: 'action', onclick: () => backdate(p) }, icon('calendar'), 'Different day?'),
-      h('button', { type: 'button', class: 'action', onclick: () => { state.reidentify = p.id; go('#/scan'); } }, icon('scan'), 'Identify again'),
-      archivePlantButton(p, 'action'), deletePlantButton(p, 'action')));
+      h('button', { type: 'button', class: 'action', onclick: () => { state.reidentify = p.id; go('#/scan'); } }, icon('scan'), 'Identify again')));
   return h('div', { class: 'profile-actions pad', role: 'group', 'aria-label': 'Log other care' },
     h('div', { class: 'profile-tools', style: '--tools:' + (growingSeason() ? 5 : 4) }, growingSeason() ? act('feed', 'Feed') : null, act('mist', 'Mist'), growthInput(p),
-      h('label', { class: 'action', for: 'growth-input' }, icon('camera'), 'Photo'), act('note', 'Note'), more));
+      h('label', { class: 'action', for: 'growth-input' }, icon('camera'), 'Growth photo'), act('note', 'Note'), more));
 }
 
 async function updateSchedule(p, days) {
@@ -2346,14 +2360,17 @@ function profileCare(p, sp) {
   const dl = h('dl', { class: 'care' });
   const row = (k, v) => dl.append(h('div', { class: 'care-row' }, h('dt', { text: k }), h('dd', null, v)));
   if (sp?.botanical || p.sci) row('Botanical name', sp?.botanical || p.sci);
-  row('Your schedule', `Water every ${plural(Number(p.waterEveryDays), 'day')}${winterActive() ? ` (${interval(p)} in winter)` : ''}${p.feedEveryDays ? `, feed every ${p.feedEveryDays} days in spring and summer` : ''}`);
+  row('Your schedule', (winterActive() && interval(p) !== Number(p.waterEveryDays)
+    ? `Water every ${plural(interval(p), 'day')} in winter (${p.waterEveryDays} the rest of the year)`
+    : `Water every ${plural(Number(p.waterEveryDays), 'day')}`) + (p.feedEveryDays ? `, feed every ${p.feedEveryDays} days in spring and summer` : ''));
   if (p.feedEveryDays) row('Next feed', growingSeason() ? (feedDays(p) <= 0 ? 'Due now' : fmtLong(nextFeed(p))) : 'Paused until the growing season');
-  row('Light here', LIGHT_LABEL[p.light] || 'Not set');
+  // One light row (1.18.4): her spot, then what the guide says.
+  row('Light', sp?.lightText ? h('span', { class: 'care-lines' }, h('span', { text: 'Its spot: ' + (LIGHT_LABEL[p.light] || 'not set') }), h('span', { text: sp.lightText }))
+    : LIGHT_LABEL[p.light] || 'Not set');
   row('Pot gauge', needsSoilCheck(p) ? 'Shows a question mark until a watering is logged.'
     : 'The blue bar shows time left until the next soil check. It is based on your schedule, not a soil measurement.');
   if (p.potSize) row('Pot', POT_SIZE_LABEL[p.potSize] || p.potSize);
   if (sp) {
-    row('Light', sp.lightText);
     row('Watering', sp.tip);
     row('Humidity', sp.humidity);
     row('Temperature', sp.temperature);
@@ -3183,7 +3200,8 @@ function docPick() {
     const batch = matches.slice(shown, shown + 12);
     const first = shown;
     for (const { p, days } of batch) {
-      const status = isSnoozed(p) ? 'Paused' : days < 0 ? (checkSoilFirst(p) ? 'Check soil' : 'Overdue') : p.room;
+      const status = p.checkups.some(c => c.followUp && !c.outcome && c.followUp <= todayKey()) ? 'Follow-up due'
+        : isSnoozed(p) ? 'Paused' : days < 0 ? (checkSoilFirst(p) ? 'Check soil' : 'Overdue') : p.room;
       list.append(h('li', null, h('button', { type: 'button', class: 'doc-plant', 'data-plant': p.id, 'aria-pressed': String(st.plantId === p.id), onclick: () => pick(p) },
         thumbEl(p, 'thumb doc-thumb'), h('span', { class: 'doc-plant-name', text: p.name }),
         h('span', { class: 'doc-plant-check', 'aria-hidden': 'true' }, icon('check')),
@@ -3211,11 +3229,17 @@ function docPick() {
     state.leave = () => observer.disconnect();
   }
   search.addEventListener('input', filter);
+  // Open follow-ups come first (1.18.4): continuing one is more likely than starting over.
+  const open = activePlants().flatMap(p => p.checkups.filter(c => c.followUp && !c.outcome).map(c => ({ p, c })))
+    .sort((a, b) => a.c.followUp.localeCompare(b.c.followUp));
+  const follow = open.map(({ p, c }) => h('button', { type: 'button', class: 'doc-follow', onclick: () => openCheckup(p, c) },
+    thumbEl(p, 'thumb'), h('span', { class: 'row-text' }, h('strong', { text: `Continue ${p.name}’s check-up` }),
+      h('small', { text: CAUSE_BY_KEY[c.topCause].title + ' · ' + (c.followUp <= todayKey() ? 'follow-up due' : 're-check ' + fmt(c.followUp)) })), icon('next')));
   body.append(h('div', { class: 'pad doc-tools' },
-    doctorResume(),
+    doctorResume(), ...follow,
     state.plants.some(p => p.checkups.length) ? h('a', { class: 'doc-history-link', href: '#/doctor/history' }, 'Check-up history', icon('next')) : null,
-    h('button', { type: 'button', class: 'btn secondary wide doc-none', onclick: () => pick(null) }, icon('search'), 'Check another plant'),
-    search, count), list, h('div', { class: 'pad' }, more));
+    search, h('div', { class: 'doc-count-row' }, count,
+      h('button', { type: 'button', class: 'link-btn doc-none', onclick: () => pick(null) }, 'Check another plant'))), list, h('div', { class: 'pad' }, more));
   filter();
   return wrap;
 }

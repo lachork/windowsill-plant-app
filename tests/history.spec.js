@@ -86,14 +86,15 @@ test('Archive leaves Today, the badge, the sitter sheet and the calendar; Plants
       checkups: [{ ...CHECKUP, outcome: null, outcomeDate: undefined, followUp: '2027-06-09' }] },
     { name: 'Stays', waterEveryDays: 7, acquiredDate: '2027-05-01', log: [{ type: 'water', date: '2027-05-20' }] }]);
   expect(await page.evaluate(() => dueCount())).toBe(3); // 2 waterings + the follow-up
-  await page.evaluate(id => { location.hash = '#/plant/' + id; }, gone);
-  await page.locator('.profile-more summary').click();
-  await page.getByRole('button', { name: 'Archive plant' }).click();
+  await page.evaluate(() => { location.hash = '#/plants'; });   // 1.18.4: Archive lives in the card menu and Edit, not More
+  await page.getByRole('button', { name: 'Actions for Gift fern' }).click();
+  await page.locator('.collection-sheet').getByRole('button', { name: 'Archive plant' }).click();
   await page.locator('#dialog button[type="submit"]').click();
   await expect(page.locator('#dlg-err')).toHaveText('Choose a reason.');
   await page.locator('#dialog input[value="gifted"]').check();
   await page.locator('#dialog button[type="submit"]').click();
   await expect(page.locator('#toast')).toContainText('Gift fern archived');
+  await page.evaluate(id => { location.hash = '#/plant/' + id; }, gone);
   await expect(page.locator('.archived-card')).toContainText('Gifted');
   expect(await page.evaluate(id => byId(id).archived, gone)).toEqual({ date: '2027-06-10', reason: 'gifted' });
   expect(await page.evaluate(() => [dueCount(), activePlants().map(p => p.name), icsSignature()].slice(0, 2))).toEqual([1, ['Stays']]);

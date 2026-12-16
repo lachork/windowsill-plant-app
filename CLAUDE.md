@@ -133,8 +133,8 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   Photos / Doctor / Notes, a search box (patches the list, never re-renders the page) and Load more (20 at a time).
   "Add" makes a note, a milestone (`MILESTONES`: new leaf, flowering, pruned, moved; stored as a note with `tag` and
   the label as text, so older versions still read it) or a repot, backdated up to today. Editing keeps the tag.
-- Archive (1.17, `archivePlant` / `restorePlant` / `setArchived`, Undo on both): from More on the plant, the edit sheet
-  and the Plants long-press sheet. `activePlants()` feeds Today, the ring, the badge (`dueCount`), anniversaries, spring
+- Archive (1.17, `archivePlant` / `restorePlant` / `setArchived`, Undo on both): from the edit sheet and the Plants
+  long-press sheet (1.18.4: no longer in the plant's More). `activePlants()` feeds Today, the ring, the badge (`dueCount`), anniversaries, spring
   repotting, the sitter sheet, the Plant Doctor picker and the calendar (.ics + signature). Plants hides archived plants
   except under the Archived filter (shown only when one exists). Open follow-ups stay saved and come back on restore;
   the restore dialog says when the next soil check is. A restored backup pulls a future archive date back to today.
@@ -301,6 +301,14 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   (`latestActivity`: the newest entry, "See full history" opens the History tab). History = growth photos, the
   timeline (check-ups carry "Re-check <date>" and a Review button; the separate Check-ups list and jump links are gone),
   then leaf color checks. "Last 12 weeks" moved to the Care tab.
+- 1.18.4 (same review): Care tab has one Light row ("Its spot: …" + the guide's line) and the schedule leads with
+  today's number ("every 12 days in winter (9 the rest of the year)"). Plant cards show recovery once (the Recovering
+  tag, or "Check-up due" on the day; no pot badge on cards). Archive and Delete live in Edit and the card menu, not in
+  More (More = Feed out of season, Repot, Different day?, Identify again, one row). The card menu says "Add/Change cover
+  photo"; the plant tile says "Growth photo". Plant Doctor step 1 starts with "Continue <name>'s check-up" cards for
+  open follow-ups (`.doc-follow`), marks those plants "Follow-up due", and "Check another plant" is a link next to the
+  count. The Today swipe hint shows on the first 3 days with care to do (`swipeTip`, localStorage `ws-swipe-tip`).
+  Test: tests/layout-review.spec.js.
 - Toast: top of screen; bottom in the add/edit sheet and on plant detail (top would cover Back/Edit), lifted
   above the update banner when that shows (`body.has-update`).
 - Coming back to the app (visibilitychange) only re-renders if the day changed (`state.renderedDay`), so focus and

@@ -1,0 +1,58 @@
+// 1.18.3 + 1.18.4: Logan's layout review. One place for each thing, and nothing loud when nothing is due.
+const { test, expect, boot, seed, setTime } = require('./helpers');
+test.use({ timezoneId: 'America/New_York' });
+const CHECKUP = { id: 'c1', date: '2027-06-01', symptoms: ['yellow'], topCause: 'overwater', ranked: ['overwater', 'rootrot', 'lowlight'], checklistDone: [] };
+
+test('plant page: quiet Water until due, Feed in More out of season, one light row on Care', async ({ page, errors }) => {
+  await boot(page, { time: '2027-12-10T09:00' });   // winter, feeding paused
+  const [fine, due] = await seed(page, [
+    { name: 'Fine', speciesKey: 'monstera', room: 'Office', light: 'bright indirect', waterEveryDays: 9, feedEveryDays: 30, acquiredDate: '2027-01-01', log: [{ type: 'water', date: '2027-12-08' }] },
+    { name: 'Due', waterEveryDays: 7, acquiredDate: '2027-01-01', log: [{ type: 'water', date: '2027-11-20' }] }]);
+  await page.evaluate(id => { location.hash = '#/plant/' + id; }, fine);
+  await expect(page.locator('.water-card .primary-action')).toHaveCount(0);
+  await page.locator('.water-early').click();
+  await expect(page.locator('#toast')).toContainText('Undo');
+  await expect(page.locator('.profile-tools > .action', { hasText: 'Feed' })).toHaveCount(0);
+  await page.click('.profile-more summary');
+  await expect(page.locator('.profile-more .action', { hasText: 'Feed' })).toBeVisible();
+  await expect(page.locator('.profile-facts')).not.toContainText('Office');
+  await page.getByRole('tab', { name: 'Care' }).click();
+  await expect(page.locator('.care dt', { hasText: /^Light/ })).toHaveCount(1);
+  await expect(page.locator('.care')).toContainText('Its spot: Bright, indirect');
+  await expect(page.locator('.care')).toContainText('Water every 12 days in winter (9 the rest of the year)');
+  await page.evaluate(id => { location.hash = '#/plant/' + id; }, due);
+  await page.getByRole('tab', { name: 'Overview' }).click();
+  await expect(page.locator('.water-card .primary-action')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('one recovery signal per card, open follow-ups lead the Plant Doctor picker', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  await seed(page, [
+    { name: 'Pip', waterEveryDays: 7, acquiredDate: '2027-01-01', log: [{ type: 'water', date: '2027-06-08' }], checkups: [{ ...CHECKUP, followUp: '2027-06-10' }] },
+    { name: 'Ivy', waterEveryDays: 7, acquiredDate: '2027-01-01', log: [{ type: 'water', date: '2027-06-08' }], checkups: [{ ...CHECKUP, id: 'c2', followUp: '2027-06-14' }] }]);
+  await page.evaluate(() => { location.hash = '#/plants'; });
+  const pip = page.locator('.plant-item', { hasText: 'Pip' }), ivy = page.locator('.plant-item', { hasText: 'Ivy' });
+  await expect(pip.locator('.card-due')).toHaveText('Check-up due');
+  await expect(pip.locator('.recovering')).toHaveCount(0);
+  await expect(ivy.locator('.recovering')).toBeVisible();
+  await expect(page.locator('.plant-item .pot-recovery').first()).toBeHidden();
+  await page.evaluate(() => { location.hash = '#/doctor'; });
+  await expect(page.locator('.doc-follow')).toHaveCount(2);
+  await expect(page.locator('.doc-follow').first()).toContainText('Continue Pip’s check-up');
+  await expect(page.locator('.doc-plant', { hasText: 'Pip' })).toContainText('Follow-up due');
+  await page.locator('.doc-follow').first().click();
+  await expect(page).toHaveURL(/#\/doctor\/result/);
+  expect(errors).toEqual([]);
+});
+
+test('the swipe hint shows on the first 3 days with care to do, then stays away', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  await seed(page, [{ name: 'Thirsty', waterEveryDays: 7, acquiredDate: '2027-01-01', log: [{ type: 'water', date: '2027-05-01' }] }]);
+  for (const day of ['10', '11', '12', '13']) {
+    await setTime(page, `2027-06-${day}T09:00`);
+    await page.evaluate(() => { state.renderedDay = null; render(false); });
+    await expect(page.locator('.swipe-tip')).toHaveCount(day === '13' ? 0 : 1);
+  }
+  expect(errors).toEqual([]);
+});
