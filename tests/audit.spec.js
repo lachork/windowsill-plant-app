@@ -254,3 +254,149 @@ test('A25b no correction in Safari, on Android or when the layout is right', asy
   expect(await page.evaluate(() => ({ gap: getComputedStyle(document.documentElement).getPropertyValue('--ios-gap').trim(), tab: Math.round(document.querySelector('.tabbar').getBoundingClientRect().bottom - innerHeight) })))
     .toEqual({ gap: '', tab: 0 });
 });
+
+// A fake back camera: a canvas stream of a dark-leaved plant in front of a bright window (the hardest case for the
+// old check), moved like a hand holds a phone. shake = random drift per frame in canvas px (480px wide, the bracket
+// square is about 300px of it, so 1 grid cell ≈ 9px); pan = a steady sideways swing.
+async function fakeCamera(page, { shake = 0, pan = 0 } = {}) {
+  await page.addInitScript(({ shake, pan }) => {
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - .5;
+    navigator.mediaDevices.getUserMedia = async () => {
+      const cv = document.createElement('canvas'); cv.width = 480; cv.height = 640;
+      const ctx = cv.getContext('2d');
+      let x = 0, y = 0, vx = 0, vy = 0, k = 0;
+      const draw = () => {
+        k++; vx = .8 * vx + rnd() * shake; vy = .8 * vy + rnd() * shake;
+        x = Math.max(-25, Math.min(25, .9 * x + vx)); y = Math.max(-25, Math.min(25, .9 * y + vy));
+        const ox = x + (pan ? 80 * Math.sin(k * pan / 10) : 0);
+        ctx.fillStyle = '#f4f1e8'; ctx.fillRect(0, 0, 480, 640);                   // bright window
+        ctx.fillStyle = '#b8643d'; ctx.fillRect(170 + ox, 420 + y, 140, 160);       // pot
+        for (let i = 0; i < 9; i++) {                                               // dark leaves
+          const a = -Math.PI / 2 + (i - 4) * .3;
+          ctx.save(); ctx.translate(240 + ox + Math.cos(a) * 110, 330 + y + Math.sin(a) * 120); ctx.rotate(a);
+          ctx.fillStyle = i % 2 ? '#1f5a2a' : '#2d7536'; ctx.beginPath(); ctx.ellipse(0, 0, 70, 30, 0, 0, 7); ctx.fill();
+          ctx.strokeStyle = '#7fbf6a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-60, 0); ctx.lineTo(60, 0); ctx.stroke();
+          ctx.restore();
+        }
+      };
+      draw(); setInterval(draw, 33);
+      return cv.captureStream(30);
+    };
+  }, { shake, pan });
+}
+
+test('A27 auto-capture works with a normal hand shake, not only on a tripod', async ({ page, errors }) => {
+  await fakeCamera(page, { shake: 2.5 });
+  await boot(page, { hash: '#/scan' });
+  await page.click('.scan-start button');
+  // Before 1.15.10 the scanner measured raw brightness change, so this dark-on-bright plant read as moving at every frame.
+  await page.waitForFunction(() => scan.phase === 'captured', null, { timeout: 8000 });
+  await expect(page.locator('.scan-review .primary')).toBeVisible();
+});
+
+test('A27b moving the phone still says Hold steady and never auto-captures', async ({ page, errors }) => {
+  await fakeCamera(page, { shake: 2, pan: 1 });
+  await boot(page, { hash: '#/scan' });
+  await page.click('.scan-start button');
+  await expect(page.locator('.scan-status')).toHaveText('Hold steady');
+  await page.waitForTimeout(3000);
+  expect(await page.evaluate(() => scan.phase)).toBe('live');
+});
+
+test('A27c motion is measured as camera shift, the same at any contrast; a wobble only slows the ring', async ({ page, errors }) => {
+  await boot(page, { hash: '#/scan' });
+  const r = await page.evaluate(() => {
+    // Leaf-like texture on the 96px crop, shifted by dx px (3px = one motion cell), at a given contrast.
+    const frame = (dx, contrast, light = 0) => {
+      const d = new Uint8ClampedArray(96 * 96 * 4);
+      for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) {
+        const u = x - dx, t = Math.sin(u / 5) * Math.cos(y / 7) + Math.sin((u + y) / 11);
+        const v = 128 + light + contrast * Math.tanh(2 * t), i = (y * 96 + x) * 4;
+        d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+      }
+      return grayOf(d);
+    };
+    const raw = (a, b) => a.reduce((s, x, i) => s + Math.abs(x - b[i]), 0) / a.length;
+    const out = {};
+    for (const [name, c] of [['soft', 25], ['harsh', 110]]) {
+      const a = frame(0, c), b = frame(1.5, c), far = frame(12, c);
+      out[name] = { shift: frameMotion(a, b).shift, raw: raw(a, b), farShift: frameMotion(a, far).shift + frameMotion(a, far).residual / 14 };
+    }
+    out.exposure = frameMotion(frame(0, 60), frame(0, 60, 18));          // auto exposure brightens the picture
+    let ms = 0; const ticks = [];
+    for (let i = 0; i < 12; i++) { ms = steadyStep(ms, 140, i !== 4); ticks.push(ms); }  // one wobble at tick 5
+    out.ticks = ticks; out.hysteresis = [motionStep({ shift: .9, residual: 2, moving: true }, { shift: .9, residual: 2 }).moving,
+      motionStep({ shift: .9, residual: 2, moving: false }, { shift: .9, residual: 2 }).moving];
+    return out;
+  });
+  expect(r.harsh.raw).toBeGreaterThan(6);                 // the old rule (raw change > 6) called this half-cell shake "moving"
+  for (const c of [r.soft, r.harsh]) { expect(c.shift).toBeGreaterThan(.3); expect(c.shift).toBeLessThan(.7); expect(c.farShift).toBeGreaterThan(1.1); }
+  expect(Math.abs(r.soft.shift - r.harsh.shift)).toBeLessThan(.15);
+  expect(r.exposure.shift).toBeLessThan(.05); expect(r.exposure.residual).toBeLessThan(1);
+  expect(r.ticks[3]).toBe(560); expect(r.ticks[4]).toBe(280); expect(r.ticks[11]).toBe(1000);   // slowed, not restarted
+  expect(r.hysteresis).toEqual([true, false]);
+});
+
+test('A28 sideways phone: the camera fits the screen and the shutter, status and Close stay visible; no zoom', async ({ page, errors }) => {
+  await fakeCamera(page, { shake: 2, pan: 1 });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'standalone', { get: () => true });
+    Object.defineProperty(Screen.prototype, 'height', { get: () => innerHeight });
+    Object.defineProperty(Screen.prototype, 'width', { get: () => innerWidth });
+  });
+  await boot(page, { hash: '#/scan' });
+  await page.click('.scan-start button');
+  await expect(page.locator('.scan-status')).toHaveText('Hold steady');
+  for (const [width, height] of [[844, 390], [667, 375], [390, 664]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(250);
+    for (const sel of ['.shutter', '.scan-status', '.scan-head .icon-btn', '.scan-auto', 'label[for="scan-file"]']) {
+      await expect(page.locator(sel), `${sel} at ${width}×${height}`).toBeInViewport({ ratio: 1 });
+      expect(await page.locator(sel).evaluate(el => { const b = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }), `${sel} uncovered`).toBe(true);
+    }
+    expect(await page.evaluate(() => document.querySelector('main').scrollHeight <= innerHeight + 1)).toBe(true);
+    // The brackets (and the color check that matches them) stay clear of the controls.
+    const g = await page.evaluate(() => ({ box: scan.box, stage: document.querySelector('.scan-stage').getBoundingClientRect().toJSON(), panel: document.querySelector('.scan-panel').getBoundingClientRect().toJSON() }));
+    if (width > height) expect(g.stage.x + g.box.x0 + g.box.side).toBeLessThanOrEqual(g.panel.x);
+  }
+  // A double tap on the camera (to focus) must not zoom the page on iPhone.
+  expect(await page.locator('.view.scan').evaluate(el => getComputedStyle(el).touchAction)).toBe('pan-y');
+});
+
+test('A29 the scan animation traces the leaves it found; reduced motion keeps a still outline', async ({ page, errors }) => {
+  await fakeCamera(page, { shake: 0 });
+  await boot(page, { hash: '#/scan' });
+  // Outline of a disc is one closed line around it.
+  const disc = await page.evaluate(() => {
+    const m = new Float32Array(MASK * MASK);
+    for (let y = 0; y < MASK; y++) for (let x = 0; x < MASK; x++) m[y * MASK + x] = Math.hypot(x - 11.5, y - 11.5) < 6 ? 1 : 0;
+    const lines = traceOutline(m), ln = lines[0], a = ln[0], b = ln[ln.length - 1];
+    return { n: lines.length, closed: Math.hypot(a[0] - b[0], a[1] - b[1]) < .01, r: ln.map(p => Math.hypot(p[0] - 12, p[1] - 12)) };
+  });
+  expect(disc.n).toBe(1); expect(disc.closed).toBe(true);
+  for (const r of disc.r) { expect(r).toBeGreaterThan(5); expect(r).toBeLessThan(7); }
+  await page.click('.scan-auto');                      // manual: keep it live
+  await page.click('.scan-start button');
+  await expect(page.locator('.scan-stage')).toHaveClass(/has-plant/);
+  await expect(page.locator('.scan-sweep')).toHaveCSS('opacity', '0');   // the old line hands over to the trace
+  const lit = () => page.evaluate(() => { const c = scan.els.trace; if (!c.width || !c.height) return 0; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 0; return n; });
+  expect(await lit()).toBeGreaterThan(2000);
+  expect(await page.evaluate(() => scan.traceRaf > 0)).toBe(true);
+  // Only leaves count: the terracotta pot (rows 21–23, columns 6–18 of the bracket grid here) is not traced.
+  expect(await page.evaluate(() => { let mx = 0; for (let y = 21; y < 24; y++) for (let x = 6; x < 19; x++) mx = Math.max(mx, scan.mask[y * MASK + x]); return mx; })).toBeLessThan(.1);
+  await page.click('.shutter');
+  expect(await page.evaluate(() => scan.traceRaf)).toBe(0);
+  expect(await lit()).toBe(0);
+});
+
+test('A29b reduced motion: a still outline, no animation loop', async ({ page, errors }) => {
+  await fakeCamera(page, { shake: 0 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await boot(page, { hash: '#/scan' });
+  await page.click('.scan-auto');
+  await page.click('.scan-start button');
+  await expect(page.locator('.scan-stage')).toHaveClass(/has-plant/);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => scan.traceRaf)).toBe(0);
+  expect(await page.evaluate(() => { const c = scan.els.trace, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 0; return n; })).toBeGreaterThan(2000);
+});

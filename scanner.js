@@ -1,7 +1,8 @@
 /* Windowsill plant scanner.
  * - Camera + live overlay (brackets on a canvas, CSS transform sweep).
  * - Live leaf COLOR CHECK, fully on-device: an estimate of green / yellow / brown / pale shares, never a diagnosis.
- * - Motion detection -> "Hold steady…" -> auto-capture after ~1s steady (plus a manual shutter).
+ * - Motion detection -> "Hold steady…" -> auto-capture after ~1s steady (plus a manual shutter). Motion is the
+ *   estimated camera shift between frames (normal hand shake is allowed), not raw pixel change.
  * - Identify via Pl@ntNet: the app's ONE network exception, only online and only after the user agreed.
  * Loaded before app.js; uses its helpers (h, icon, state, DB, toast, ask, go, …) at call time. */
 'use strict';
@@ -10,18 +11,31 @@ const PLANTNET_URL = 'https://my-api.plantnet.org/v2/identify/all';
 const plantnetReady = () => typeof PLANTNET_KEY === 'string' && PLANTNET_KEY.length > 10 && PLANTNET_KEY !== 'YOUR_KEY';
 const SCAN_SIZE = 96;          // color analysis canvas (center crop)
 const STEADY_MS = 1000;        // auto-capture after this long without motion
+const GRID = 32;
+const MASK = 24;               // plant outline grid for the trace overlay (4×4 pixel blocks of the crop)               // motion grid (GRID² luminance cells of the center crop)
+// Camera shift between two frames 140ms apart, in grid cells (1 cell = 1/32 of the bracket square, about 2% of the
+// picture width). A phone held by hand drifts 0.2–1 cell per frame and that still gives a sharp photo (1 cell per
+// 140ms is under 3px of blur at 1280px). Panning or walking is 1.5+. Hysteresis so the words don't flicker:
+// "Hold steady" from MOVE_ON, back to steady below MOVE_OFF. Residual = picture change the shift can't explain
+// (something moved in the frame, the phone turned), in luminance levels per cell; sensor noise is about 1–2.
+// Before 1.15.10 motion was the raw luminance change (> 6 = moving), which depends on contrast: a dark plant in
+// front of a bright window read as "moving" at the smallest hand tremor, so auto-capture rarely fired.
+const MOVE_ON = 1.1, MOVE_OFF = 0.8, CHANGE_ON = 14, CHANGE_OFF = 10;
 const MIN_PLANT = 0.12;        // below this share of plant-colored pixels: "Point at the leaves"
 
 const scan = {
   revision: 0, photos: [], cameraId: 0,
-  stream: null, timer: null, video: null, els: null, ema: null, prevGray: null, steadySince: 0, moving: false,
+  stream: null, timer: null, video: null, els: null, ema: null, prevGray: null, steadyMs: 0, lastTick: 0, motion: null, moving: false,
   shot: null, shotURL: null, color: null, phase: 'idle', mode: 'identify', plantId: null
 };
 
 /* ---------- Color analysis (shared by live frames, captured shots and chosen photos) ---------- */
-function analyzeColor(data) { // RGBA pixels of the SCAN_SIZE² center crop -> shares (0..1)
+function analyzeColor(data, mask) { // RGBA pixels of the SCAN_SIZE² center crop -> shares (0..1)
+  // mask (optional): Float32Array(MASK²) filled with the share of leaf pixels (yellow to green, hue ≥ 40°) in each
+  // block, for the trace overlay. Brown hues are left out there: a terracotta pot or a wooden shelf has them too.
   let plant = 0, green = 0, yellow = 0, brown = 0, pale = 0;
-  const n = data.length / 4;
+  const n = data.length / 4, bs = SCAN_SIZE / MASK;
+  if (mask) mask.fill(0);
   for (let i = 0; i < data.length; i += 4) {
     const r = data[i] / 255, g = data[i + 1] / 255, b = data[i + 2] / 255;
     const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
@@ -31,6 +45,7 @@ function analyzeColor(data) { // RGBA pixels of the SCAN_SIZE² center crop -> s
     if (hue < 0) hue += 360;
     if (hue < 15 || hue > 170) continue;
     plant++;
+    if (mask && hue >= 40) { const px = (i / 4) % SCAN_SIZE, py = (i / 4 / SCAN_SIZE) | 0; mask[((py / bs) | 0) * MASK + ((px / bs) | 0)] += 1 / (bs * bs); }
     if (s < 0.3 && v > 0.55) pale++;               // washed-out leaf color
     else if (hue >= 70) green++;
     else if (hue >= 40) yellow++;
@@ -41,12 +56,52 @@ function analyzeColor(data) { // RGBA pixels of the SCAN_SIZE² center crop -> s
   return { plant: plant / n, green: green / k, yellow: yellow / k, brown: brown / k, pale: pale / k };
 }
 function grayOf(data) { // 32×32 luminance for motion detection
-  const g = new Float32Array(32 * 32), step = SCAN_SIZE / 32;
+  const g = new Float32Array(GRID * GRID), step = SCAN_SIZE / GRID;
   for (let y = 0; y < SCAN_SIZE; y++) for (let x = 0; x < SCAN_SIZE; x++) {
     const i = (y * SCAN_SIZE + x) * 4;
-    g[((y / step) | 0) * 32 + ((x / step) | 0)] += (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / (step * step);
+    g[((y / step) | 0) * GRID + ((x / step) | 0)] += (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / (step * step);
   }
   return g;
+}
+/* How far the camera moved between two luminance grids. A global brightness change (auto exposure) is removed,
+ * then one Lucas–Kanade step estimates the shift (u, v) in cells; `residual` is what is left after undoing it.
+ * Pure: tests call it with synthetic frames. */
+function frameMotion(a, b) {
+  const n = GRID * GRID;
+  let off = 0;
+  for (let i = 0; i < n; i++) off += b[i] - a[i];
+  off /= n;
+  let sxx = 0, sxy = 0, syy = 0, sxt = 0, syt = 0, m = 0;
+  const ix = new Float32Array(n), iy = new Float32Array(n), it = new Float32Array(n);
+  for (let y = 1; y < GRID - 1; y++) for (let x = 1; x < GRID - 1; x++) {
+    const i = y * GRID + x;
+    const gx = (a[i + 1] - a[i - 1] + b[i + 1] - b[i - 1]) / 4, gy = (a[i + GRID] - a[i - GRID] + b[i + GRID] - b[i - GRID]) / 4;
+    const gt = b[i] - a[i] - off;
+    ix[i] = gx; iy[i] = gy; it[i] = gt;
+    sxx += gx * gx; sxy += gx * gy; syy += gy * gy; sxt += gx * gt; syt += gy * gt; m++;
+  }
+  const det = sxx * syy - sxy * sxy;
+  // A flat picture (wall, darkness) has no edges to track: treat it as no shift and let the residual speak.
+  const u = det > 1e-3 * (sxx + syy) ** 2 && det > 1 ? -(syy * sxt - sxy * syt) / det : 0;
+  const v = det > 1e-3 * (sxx + syy) ** 2 && det > 1 ? -(sxx * syt - sxy * sxt) / det : 0;
+  let res = 0;
+  for (let y = 1; y < GRID - 1; y++) for (let x = 1; x < GRID - 1; x++) { const i = y * GRID + x; res += Math.abs(it[i] + ix[i] * u + iy[i] * v); }
+  return { shift: Math.hypot(u, v), residual: res / m };
+}
+/* Smoothed motion -> moving or not, with hysteresis. Returns the new state object (pure). */
+function motionStep(prev, m) {
+  const a = 0.5;
+  const shift = prev ? prev.shift + a * (m.shift - prev.shift) : m.shift;
+  const residual = prev ? prev.residual + a * (m.residual - prev.residual) : m.residual;
+  const was = !!(prev && prev.moving);
+  const moving = was ? shift > MOVE_OFF || residual > CHANGE_OFF : shift > MOVE_ON || residual > CHANGE_ON;
+  return { shift, residual, moving };
+}
+/* Steady time toward auto-capture. A short wobble or a flickering hint takes time off instead of starting over,
+ * so a real hand (never perfectly still) still gets there. dt is capped so a stalled timer can't jump to 100%. */
+function steadyStep(ms, dt, ok) {
+  dt = Math.min(Math.max(dt, 0), 300);
+  return ok ? Math.min(STEADY_MS, ms + dt) : Math.max(0, ms - 2 * dt);
 }
 function colorWords(c) {
   if (!c || c.plant < MIN_PLANT) return 'Point at the leaves';
@@ -60,46 +115,56 @@ function cropCanvas() {
   if (!scan.crop) { scan.crop = document.createElement('canvas'); scan.crop.width = scan.crop.height = SCAN_SIZE; scan.cropCtx = scan.crop.getContext('2d', { willReadFrequently: true }); }
   return scan.cropCtx;
 }
-function analyzeSource(src, w, hh) { // center ~70% square of an image/video -> analysis + raw data
+function analyzeSource(src, w, hh, mask) { // center ~70% square of an image/video -> analysis + raw data
   // Match the centered brackets even when object-fit: cover crops a wide camera feed.
   const box = src === scan.video && scan.frame;
   const visible = box ? Math.min(box.width, box.height) / Math.max(box.width / w, box.height / hh) : Math.min(w, hh);
   const ctx = cropCanvas(), side = visible * .7;
   ctx.drawImage(src, (w - side) / 2, (hh - side) / 2, side, side, 0, 0, SCAN_SIZE, SCAN_SIZE);
   const data = ctx.getImageData(0, 0, SCAN_SIZE, SCAN_SIZE).data;
-  return { c: analyzeColor(data), data };
+  return { c: analyzeColor(data, mask), data };
 }
 
 /* ---------- Live loop: ~7 analyses a second ---------- */
 function tick() {
   const v = scan.video;
   if (!v || v.readyState < 2 || scan.phase !== 'live') return;
-  const { c, data } = analyzeSource(v, v.videoWidth, v.videoHeight);
+  const raw = scan.rawMask || (scan.rawMask = new Float32Array(MASK * MASK));
+  const { c, data } = analyzeSource(v, v.videoWidth, v.videoHeight, raw);
+  scan.mask = smoothMask(scan.mask, raw);
   const a = 0.35, e = scan.ema;                    // moving average: no flicker
   scan.ema = e ? Object.fromEntries(Object.keys(c).map(k => [k, e[k] + a * (c[k] - e[k])])) : c;
   const g = grayOf(data);
-  let diff = 0;
-  if (scan.prevGray) { for (let i = 0; i < g.length; i++) diff += Math.abs(g[i] - scan.prevGray[i]); diff /= g.length; }
+  if (scan.prevGray) scan.motion = motionStep(scan.motion, frameMotion(scan.prevGray, g));
   scan.prevGray = g;
-  const now = performance.now();
+  const now = performance.now(), dt = scan.lastTick ? now - scan.lastTick : 0;
+  scan.lastTick = now;
   let light = 0, detail = 0;
   for (let i = 0; i < g.length; i++) {
     light += g[i];
-    if (i % 32) detail += Math.abs(g[i] - g[i - 1]);
-    if (i >= 32) detail += Math.abs(g[i] - g[i - 32]);
+    if (i % GRID) detail += Math.abs(g[i] - g[i - 1]);
+    if (i >= GRID) detail += Math.abs(g[i] - g[i - GRID]);
   }
   const E = scan.els;
+  const moving = !scan.motion || scan.motion.moving;   // the first frame has nothing to compare with
   const hint = light / g.length < 46 ? 'Find a little more light' :
     scan.ema.plant < MIN_PLANT ? 'Center the leaves in the frame' :
-    diff > 6 ? 'Hold steady' : scan.ema.plant < MIN_PLANT * 1.5 ? 'Move a little closer' :
+    moving ? 'Hold steady' : scan.ema.plant < MIN_PLANT * 1.5 ? 'Move a little closer' :
     detail / g.length < 6 ? 'Check focus or move closer' : '';
   if (scan.mode === 'health') drawMeter(scan.ema);
   E.stage.classList.toggle('ready', !hint);
-  if (hint || !scan.auto) scan.steadySince = 0;
-  else if (!scan.steadySince) scan.steadySince = now;
-  const progress = scan.steadySince ? Math.min(1, (now - scan.steadySince) / STEADY_MS) : 0;
+  E.stage.classList.toggle('has-plant', scan.ema.plant >= MIN_PLANT);
+  if (reducedMotion()) drawTrace(now);           // no animation loop: the outline follows the camera ~7 times a second
+  scan.steadyMs = scan.auto ? steadyStep(scan.steadyMs, dt, !hint) : 0;
+  const progress = scan.steadyMs / STEADY_MS;
   E.shutter.style.setProperty('--progress', progress + 'turn');
   setStatus(hint || (scan.auto ? 'Hold still to capture' : 'Ready to capture'));
+  // Preview builds only (see the preview thread / preview/README.md): live readings next to their limits. No-op live.
+  if (window.wsDebugScan) window.wsDebugScan({ light: light / g.length, plant: scan.ema.plant, diff: scan.motion ? scan.motion.shift : null,
+    detail: detail / g.length, hint, progress, auto: scan.auto, mode: scan.mode,
+    limits: { light: 46, motion: MOVE_ON, detail: 6, plant: MIN_PLANT, closer: MIN_PLANT * 1.5 },
+    extra: { 'shift (cells)': scan.motion ? +scan.motion.shift.toFixed(2) : null, residual: scan.motion ? +scan.motion.residual.toFixed(1) : null,
+      moving: moving, 'steady ms': Math.round(scan.steadyMs) } });
   if (progress === 1) capture('auto');
 }
 
@@ -113,7 +178,8 @@ function stopCamera() {
     E.torch.setAttribute('aria-pressed', 'false');
     E.shutter.disabled = true;
     E.shutter.style.removeProperty('--progress');
-    E.stage.classList.remove('ready', 'is-live');
+    E.stage.classList.remove('ready', 'is-live', 'has-plant');
+    clearTrace();
     E.startBtn.disabled = false;
     E.startBtn.replaceChildren(icon('camera'), 'Start camera');
   }
@@ -144,9 +210,10 @@ async function startCameraInner(id) {
     const track = stream.getVideoTracks()[0];
     track.onended = () => { if (id === scan.cameraId) pauseCamera(); };
     E.torch.hidden = !track.getCapabilities?.().torch;
-    scan.phase = 'live'; scan.ema = null; scan.prevGray = null; scan.steadySince = 0;
+    scan.phase = 'live'; scan.ema = null; scan.prevGray = null; scan.mask = null; scan.motion = null; scan.steadyMs = 0; scan.lastTick = 0;
     E.stage.classList.add('is-live'); E.start.hidden = true; E.shutter.disabled = false;
     scan.timer = setInterval(tick, 140);
+    startTrace();
   } catch (e) {
     if (id !== scan.cameraId) return;
     stopCamera();
@@ -192,6 +259,121 @@ function drawBrackets() {
     ctx.beginPath(); ctx.moveTo(x + dx * L, y); ctx.lineTo(x + dx * 8, y); ctx.quadraticCurveTo(x, y, x, y + dy * 8); ctx.lineTo(x, y + dy * L); ctx.stroke();
   }
   E.sweep.style.cssText = `left:${x0}px;top:${y0}px;width:${side}px;height:${side}px`;
+  E.trace.width = cv.width; E.trace.height = cv.height;
+  scan.box = { x0, y0, side, dpr };
+  if (scan.phase === 'live') drawTrace(performance.now());
+}
+
+/* ---------- Plant trace: outlines the leaves the color check found and runs a scan wave across them ----------
+ * Canvas over the bracket square. The outline comes from the same plant mask as the color check (marching squares
+ * on a 24×24 grid, 50% plant), so it shows what is really being scanned. Motion: the outline is a dashed line that
+ * flows along the leaf edges, and a ring of light spreads out from the middle of the plant lighting up leaf points
+ * as it passes. Ready (steady, enough leaves): solid bright outline. Reduced motion: a static outline and points,
+ * redrawn by the color check only. The CSS sweep line shows only while no leaves are found. */
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function smoothMask(prev, raw) {
+  if (!prev || prev.length !== raw.length) return Float32Array.from(raw);
+  for (let i = 0; i < raw.length; i++) prev[i] += 0.5 * (raw[i] - prev[i]);
+  return prev;
+}
+/* Marching squares at level 0.5 on an N×N grid of block values -> polylines in grid units (block centers at i + .5).
+ * Segments are chained into lines so the dash pattern flows along an edge. Pure: tests call it. */
+function traceOutline(m, N = MASK, level = 0.5) {
+  const segs = [];
+  const at = (x, y) => m[y * N + x];
+  const lerp = (a, b) => (level - a) / (b - a);
+  for (let y = 0; y < N - 1; y++) for (let x = 0; x < N - 1; x++) {
+    const tl = at(x, y), tr = at(x + 1, y), br = at(x + 1, y + 1), bl = at(x, y + 1);
+    const code = (tl > level) << 3 | (tr > level) << 2 | (br > level) << 1 | (bl > level);
+    if (!code || code === 15) continue;
+    const T = [x + .5 + lerp(tl, tr), y + .5], R = [x + 1.5, y + .5 + lerp(tr, br)];
+    const B = [x + .5 + lerp(bl, br), y + 1.5], L = [x + .5, y + .5 + lerp(tl, bl)];
+    const add = (p, q) => segs.push([p, q]);
+    switch (code) {
+      case 1: case 14: add(L, B); break;
+      case 2: case 13: add(B, R); break;
+      case 3: case 12: add(L, R); break;
+      case 4: case 11: add(T, R); break;
+      case 6: case 9: add(T, B); break;
+      case 7: case 8: add(L, T); break;
+      case 5: add(L, T); add(B, R); break;
+      case 10: add(T, R); add(L, B); break;
+    }
+  }
+  const key = p => Math.round(p[0] * 64) + ',' + Math.round(p[1] * 64);
+  const ends = new Map();
+  segs.forEach((sg, i) => { for (const p of sg) { const k = key(p); (ends.get(k) || ends.set(k, []).get(k)).push(i); } });
+  const used = new Uint8Array(segs.length), lines = [];
+  const next = (p) => (ends.get(key(p)) || []).find(i => !used[i]);
+  for (let i = 0; i < segs.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const line = [segs[i][0], segs[i][1]];
+    for (const dir of [1, 0]) { // grow from the end, then from the start
+      for (;;) {
+        const tip = dir ? line[line.length - 1] : line[0], j = next(tip);
+        if (j === undefined) break;
+        used[j] = 1;
+        const [p, q] = segs[j], far = key(p) === key(tip) ? q : p;
+        dir ? line.push(far) : line.unshift(far);
+      }
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+function startTrace() {
+  cancelAnimationFrame(scan.traceRaf); scan.traceRaf = 0;
+  if (reducedMotion()) return;
+  const loop = t => { if (scan.phase !== 'live' || !scan.els) { scan.traceRaf = 0; return; } drawTrace(t); scan.traceRaf = requestAnimationFrame(loop); };
+  scan.traceRaf = requestAnimationFrame(loop);
+}
+function clearTrace() {
+  cancelAnimationFrame(scan.traceRaf); scan.traceRaf = 0;
+  const cv = scan.els?.trace; if (cv) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+}
+function drawTrace(t) {
+  const E = scan.els, m = scan.mask, box = scan.box;
+  if (!E || !box) return;
+  const cv = E.trace, ctx = cv.getContext('2d');
+  ctx.setTransform(box.dpr, 0, 0, box.dpr, 0, 0);
+  ctx.clearRect(0, 0, cv.width / box.dpr, cv.height / box.dpr);
+  if (!m || !scan.ema || scan.ema.plant < MIN_PLANT) return;
+  const still = reducedMotion(), ready = E.stage.classList.contains('ready');
+  const k = box.side / MASK, X = gx => box.x0 + gx * k, Y = gy => box.y0 + gy * k;
+  // Leaf points + the scan wave from the plant's middle.
+  let cx = 0, cy = 0, tot = 0;
+  for (let i = 0; i < m.length; i++) if (m[i] > 0.5) { cx += (i % MASK) * m[i]; cy += ((i / MASK) | 0) * m[i]; tot += m[i]; }
+  if (tot) { cx /= tot; cy /= tot; }
+  const PERIOD = 1700, reach = MASK * 0.85, wave = still ? -99 : ((t % PERIOD) / PERIOD) * reach, band = 2.2;
+  for (let i = 0; i < m.length; i++) {
+    if (m[i] <= 0.5) continue;
+    const gx = i % MASK, gy = (i / MASK) | 0;
+    const near = Math.max(0, 1 - Math.abs(Math.hypot(gx - cx, gy - cy) - wave) / band);
+    const glow = (ready ? 0.4 : 0.2) + (ready ? 0.6 : 0.8) * near;
+    ctx.fillStyle = `rgba(${near > .4 ? '214,255,226' : '126,255,175'},${glow.toFixed(2)})`;
+    const r = 1.1 + 1.7 * near;
+    ctx.beginPath(); ctx.arc(X(gx + .5), Y(gy + .5), r, 0, 6.2832); ctx.fill();
+  }
+  // Leaf outline: smooth curves through the midpoints of each traced line.
+  const lines = traceOutline(m);
+  ctx.beginPath();
+  for (const ln of lines) {
+    if (ln.length < 3) continue;
+    ctx.moveTo(X(ln[0][0]), Y(ln[0][1]));
+    for (let i = 1; i < ln.length - 1; i++) {
+      const mx = (ln[i][0] + ln[i + 1][0]) / 2, my = (ln[i][1] + ln[i + 1][1]) / 2;
+      ctx.quadraticCurveTo(X(ln[i][0]), Y(ln[i][1]), X(mx), Y(my));
+    }
+    ctx.lineTo(X(ln[ln.length - 1][0]), Y(ln[ln.length - 1][1]));
+  }
+  ctx.lineJoin = ctx.lineCap = 'round';
+  ctx.setLineDash([]);
+  ctx.strokeStyle = ready ? 'rgba(126,255,175,.35)' : 'rgba(126,255,175,.18)'; ctx.lineWidth = 8; ctx.stroke();
+  ctx.strokeStyle = ready ? '#b9ffd0' : 'rgba(150,255,190,.95)'; ctx.lineWidth = ready ? 3 : 2.5;
+  if (!ready && !still) { ctx.setLineDash([14, 9]); ctx.lineDashOffset = -t * 0.045; }
+  ctx.stroke();
+  ctx.setLineDash([]);
 }
 const RING_C = 2 * Math.PI * 40;
 function meterMarkup() {
@@ -709,7 +891,8 @@ function leaveScan() {
   stopCamera();
   releaseShots();
   document.body.classList.remove('sheet-open');
-  Object.assign(scan, { lastSheet: null, els: null, video: null, phase: 'idle', shot: null, shotURL: null, ema: null, prevGray: null });
+  clearTrace();
+  Object.assign(scan, { lastSheet: null, els: null, video: null, phase: 'idle', shot: null, shotURL: null, ema: null, prevGray: null, mask: null, box: null });
   if (scan.ro) { scan.ro.disconnect(); scan.ro = null; }
 }
 function viewScan(r) {
@@ -726,7 +909,7 @@ function viewScan(r) {
     review: h('div', { class: 'scan-review', hidden: true }),
     auto: h('button', { type: 'button', class: 'scan-glass scan-auto', 'aria-pressed': 'true', onclick: () => {
       scan.auto = !scan.auto;
-      scan.steadySince = 0;
+      scan.steadyMs = 0;
       E.auto.textContent = scan.auto ? 'Auto' : 'Manual';
       E.auto.setAttribute('aria-pressed', String(scan.auto));
     } }, 'Auto'),
@@ -734,6 +917,7 @@ function viewScan(r) {
       trustedSVG('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg>', 'ico')),
     stage: h('div', { class: 'scan-stage' }),
     brackets: h('canvas', { class: 'scan-brackets', 'aria-hidden': 'true' }),
+    trace: h('canvas', { class: 'scan-trace', 'aria-hidden': 'true' }),
     sweep: h('div', { class: 'scan-sweep', 'aria-hidden': 'true' }, h('div', { class: 'scan-line' })),
     flash: h('div', { class: 'scan-flash', 'aria-hidden': 'true' }),
     shotImg: h('img', { class: 'scan-shot', alt: 'The photo you took', decoding: 'async' }),
@@ -753,7 +937,7 @@ function viewScan(r) {
   sheetDrag(E.sheet);
   scan.video = video;
   E.start.append(E.startBtn, E.startMsg);
-  E.stage.append(video, E.shotImg, E.brackets, E.sweep, E.flash, E.start);
+  E.stage.append(video, E.shotImg, E.trace, E.brackets, E.sweep, E.flash, E.start);
   const fileI = h('input', { type: 'file', accept: 'image/*', multiple: !p, id: 'scan-file', class: 'sr-only',
     onchange: () => { const files = Array.from(fileI.files); fileI.value = ''; fromFiles(files); } });
   E.actions = h('div', { class: 'scan-actions' },

@@ -41,7 +41,7 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   Never `toISOString()` for "today"; parse `YYYY-MM-DD` as a local date.
 - No emoji as icons; inline SVG only (`ICONS` map in app.js).
 - Animations: the launch intro, the soil gauge refill (`.gauge-fill` transition) and the scanner overlay. All
-  respect prefers-reduced-motion (intro becomes a 250ms fade; gauge jumps; no sweep). Animate transform/opacity only.
+  respect prefers-reduced-motion (intro becomes a 250ms fade; gauge jumps; no sweep; the leaf trace stands still). Animate transform/opacity only.
 - 44px minimum tap targets; 16px body; nothing under 13px; sentence-case labels; no horizontal scroll at 360px.
 
 ## Design
@@ -290,7 +290,19 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   hue 15–170°. Pale: s < 0.3 & v > 0.55; green: hue ≥ 70; yellow: 40–70 (or 15–40 bright); brown: 15–40 with v < 0.65.
   Moving average (alpha 0.35). Words: "Point at the leaves" (< 12% plant), "Lots of brown" (≥ 20%), "Some
   yellowing" (yellow ≥ 15% or yellow+brown ≥ 20%), else "Mostly healthy color". Always "estimate", never "diagnosis".
-- Motion: 32×32 luminance mean abs diff > 6 = moving ("Hold steady…"); steady 1s with enough plant = auto-capture.
+- Motion (1.15.10, `frameMotion`/`motionStep`/`steadyStep`): 32×32 luminance grids 140ms apart -> exposure change
+  removed -> one Lucas–Kanade step = camera shift in cells (1 cell ≈ 2% of the picture) + residual. Smoothed, with
+  hysteresis: "Hold steady" above 1.1 cells or residual 14, steady again below 0.8 / 10. Steady time adds up to 1s
+  (auto-capture) and a wobble takes off 2× its time instead of restarting. The old rule (raw luminance change > 6)
+  depended on contrast: a dark plant against a window never counted as still in a hand (audit A27).
+- Trace overlay (1.15.10, `.scan-trace` canvas, `drawTrace`): leaf mask (24×24 blocks, hue ≥ 40° only, so a terracotta
+  pot or shelf isn't traced) -> marching-squares outline (`traceOutline`) drawn as a dashed line flowing along the
+  leaf edges, plus leaf points that light up as a ring spreads from the plant's middle (1.7s). Ready = solid outline.
+  rAF loop only while live; reduced motion: no loop, a still outline redrawn by the color check. The CSS sweep line
+  shows only until leaves are found (`.has-plant`).
+- Layout: `.view.scan { touch-action: pan-y }` (a double tap on the camera zoomed the page on iPhone and hid every
+  button). Phone sideways (iOS ignores the manifest's portrait lock): live camera fits the screen with controls in a
+  176px column on the right; the stage stops at that column so brackets and color check stay centered (audit A28).
 - Identify: POST https://my-api.plantnet.org/v2/identify/all?include-related-images=true&nb-results=3&lang=en&api-key=…
   multipart `images` (JPEG ≤1280px q0.8) + `organs=auto`. 15s timeout (AbortController). 404 = no match, 429 =
   "Try again tomorrow", 401/403 = unavailable; never retried automatically. Offline, no key, or "Not now": a
@@ -416,6 +428,16 @@ v1.4 checks (scanner):
    Toasts appear at the top of the screen (bottom in the add/edit sheet) so they never cover Water buttons.
 If a new file is added, also add it to `SHELL` in `sw.js` so it works offline.
 QR code / printable card: `python tools/make_qr.py <live-url> qr` (needs `pip install qrcode pillow`).
+
+## Preview builds (iPhone testing before merge)
+- `preview/` (README there): any open PR can be installed on Logan's iPhone as a second app, "WS Preview", at
+  https://lachork.github.io/windowsill-preview/ (repo lachork/windowsill-preview, its workflow = `preview/deploy-workflow.yml`).
+  It shows the newest-updated open PR labeled `preview` (checked every 10 minutes), or a PR number run by hand.
+- `preview/build.py` keeps it apart from the live app on the same origin: DB/channel `windowsill-preview`,
+  storage keys `wsp-*`, caches `wspreview-*`, its own SW scope. It fails loudly if a patch no longer matches.
+- `preview/debug.js`: the "PR n" tab opens live scanner readings (light, leaves, motion, detail vs their limits),
+  device info (orientation, safe-area insets, --ios-gap, bottom menu position) and a rotation log. Preview only.
+- Nothing in `preview/` is loaded by the live app, and the live deploy is unchanged (merge `main` = deploy).
 
 ## Out of scope for v1
 Server push notifications, accounts/cloud sync, plant ID from photos, sharing between people.
