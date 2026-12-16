@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.18.7';
+const APP_VERSION = '1.19.0';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -80,14 +80,14 @@ const ICONS = {
   list: '<path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/>',
   sort: '<path d="M4 7h4m4 0h8M4 17h8m4 0h4"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/>',
   more: '<path stroke-width="3" d="M5 12h.1M12 12h.1M19 12h.1"/>',
-  today: '<path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/><circle cx="12" cy="12" r="4"/>',
-  plants: '<path d="M12 21v-8"/><path d="M12 13c0-4 3-7 7-7 0 4-3 7-7 7Z"/><path d="M12 15c0-3.3-2.7-6-6-6 0 3.3 2.7 6 6 6Z"/><path d="M8 21h8"/>',
-  doctor: '<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z"/>',
-  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
-  water: '<path d="M12 3s-6 6.6-6 11a6 6 0 0 0 12 0c0-4.4-6-11-6-11Z"/>',
-  feed: '<path d="M7 21h10l-1-9H8Z"/><path d="M12 12V8"/><path d="M12 8c0-2.5 2-4 4.5-4C16.5 6.5 14.5 8 12 8Z"/>',
+  today: '<rect class="duo" x="5" y="3" width="14" height="14.5" rx="1.5"/><path d="M12 3v14.5M5 10h14M3 20.5h18"/>',
+  plants: '<path class="duo" d="M7 14h10l-1.3 7H8.3Z"/><path d="M6 14h12M12 14V9"/><path d="M12 9c0-3 2-5 5-5 0 3-2 5-5 5ZM12 11c0-2.5-1.8-4.5-4.5-4.5 0 2.5 1.8 4.5 4.5 4.5Z"/>',
+  doctor: '<path class="duo" d="M4 20C4 11 10 4 20 4c0 10-7 16-16 16Z"/><path d="M4 20l7-7"/><path d="M14.5 9v5M12 11.5h5"/>',
+  settings: '<path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle class="duo" cx="15" cy="7" r="2.5"/><circle class="duo" cx="9" cy="17" r="2.5"/>',
+  water: '<path class="duo" d="M12 3s-6 6.6-6 11a6 6 0 0 0 12 0c0-4.4-6-11-6-11Z"/><path d="M9.3 14.3a2.7 2.7 0 0 0 2.7 2.7"/>',
+  feed: '<path class="duo" d="M7 21h10l-1-9H8Z"/><path d="M12 12V8"/><path d="M12 8c0-2.5 2-4 4.5-4C16.5 6.5 14.5 8 12 8Z"/>',
   mist: '<path d="M4 14h.01M8 10h.01M8 18h.01M12 14h.01M16 10h.01M16 18h.01M20 14h.01"/><path d="M4 6h16"/>',
-  repot: '<path d="M5 9h14l-1.5 12h-11Z"/><path d="M3 9h18"/><path d="M12 9V3M9 6l3-3 3 3"/>',
+  repot: '<path class="duo" d="M5 9h14l-1.5 12h-11Z"/><path d="M3 9h18"/><path d="M12 9V3M9 6l3-3 3 3"/>',
   note: '<path d="M4 20h4L19 9l-4-4L4 16Z"/><path d="M13.5 6.5l4 4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   back: '<path d="M15 18l-6-6 6-6"/>',
@@ -104,8 +104,8 @@ const ICONS = {
   upload: '<path d="M12 20V9M8 13l4-4 4 4"/><path d="M5 4h14"/>',
   scan: '<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M12 16v-5"/><path d="M12 11c0-2 1.6-3.5 3.5-3.5 0 2-1.6 3.5-3.5 3.5ZM12 13c0-1.7-1.3-3-3-3 0 1.7 1.3 3 3 3Z"/>',
   print: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
-  heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/>',
-  calendar: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>'
+  heart: '<path class="duo" d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/>',
+  calendar: '<rect class="duo" x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>'
 };
 const iconCache = new Map(); // icons repeat on every row: parse each once, clone after (measured 2.5x faster)
 function icon(name, cls = 'ico') {
