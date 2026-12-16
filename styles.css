@@ -1437,3 +1437,23 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .history .tl-body .link-btn { padding-inline: 0; }
 .backup-counts { margin: 0; }
 .archived-card .primary-action { background: var(--green); border-color: var(--green); }
+
+/* Identify again, organ labels, follow-up photos (1.18) */
+.scan-thumbs button { display: grid; justify-items: center; gap: 2px; }
+.thumb-organ { font-size: .8125rem; line-height: 1.1; color: #d4e6dc; font-weight: 700; }
+.organ-pick { display: grid; gap: 6px; }
+.organ-label { font-size: .875rem; font-weight: 700; color: #d4e6dc; }
+.organ-opts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.organ-opts .chip { min-height: 44px; padding: 6px 14px; background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.28); color: #fff; }
+.organ-opts .chip::after { display: none; }
+.organ-opts .chip[aria-pressed="true"] { background: #d0f7d9; border-color: #d0f7d9; color: #103d27; }
+.reid-compare { margin: 8px 0 12px; display: grid; gap: 10px; }
+.reid-row dt { font-weight: 700; }
+.reid-row dd { margin: 2px 0 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.reid-new { color: var(--green-ink); font-weight: 700; }
+.organ-opts .chip { transition: none; }
+.fu-photos { display: flex; gap: 8px; margin: 8px 0; }
+.fu-photos figure { margin: 0; }
+.fu-photo { width: 96px; height: 96px; object-fit: cover; border-radius: 10px; display: block; }
+.fu-photos figcaption { font-size: .8125rem; color: var(--muted); margin-top: 2px; }
+.fu-facts:empty { display: none; }

@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.17.0';
+const APP_VERSION = '1.18.0';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -25,7 +25,8 @@ const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect
 const LOG_LABEL = { water: 'Watered', feed: 'Fed', repot: 'Repotted', mist: 'Misted', note: 'Note' };
 const MILESTONES = { newLeaf: 'New leaf', flowering: 'Flowering', pruned: 'Pruned', moved: 'Moved' }; // 1.17: a note with a tag (older versions see a note)
 const ARCHIVE_REASONS = { gifted: 'Gifted', lost: 'Lost', stopped: 'No longer tracking' };            // 1.17: p.archived = { date, reason }
-const logTitle = e => e.type === 'note' && e.tag ? MILESTONES[e.tag] : LOG_LABEL[e.type];
+const TAG_LABEL = { ...MILESTONES, identified: 'Identified again' }; // 1.18: "identified" is written by Identify again only
+const logTitle = e => e.type === 'note' && e.tag ? TAG_LABEL[e.tag] : LOG_LABEL[e.type];
 const POT_SIZES = ['', 'Small', 'Medium', 'Large'];
 const POT_COLORS = { // [pot, rim, overdue pot, overdue rim]
   terracotta: ['#c8643b', '#b0532d', '#b48a76', '#a67a66'], white: ['#efebe4', '#d8d1c6', '#d4cfc7', '#c3bdb3'],
@@ -1099,6 +1100,7 @@ function render(moveFocus = true, changedPlants = null) {
     state.draft = null;
   }
   if (r.name !== 'scan' && r.name !== 'add') state.scanFrom = null;
+  if (r.name !== 'scan') state.reidentify = null;
   const main = $('#main');
   const scroller = appScroller();
   const currentTop = scroller === window ? window.scrollY : main.scrollTop;
@@ -1662,6 +1664,44 @@ async function setArchived(p, value, msg) {
   } });
   return true;
 }
+/* Identify again (1.18): a new scan for a plant she has. Shows current and proposed values side by side; the species
+ * changes, the plant (log, photos, due dates, follow-ups) stays. The new care schedule is opt-in, because it moves the
+ * next watering. A dated "Identified again" entry goes in History, and Undo puts everything back. */
+async function reidentify(p, m) {
+  if (!p) return;
+  const sp = m.care.sp, old = CARE_BY_KEY[p.speciesKey];
+  const oldName = old && !old.generic ? old.name : p.sci || (old ? old.groupLabel : 'Not identified');
+  const newName = m.lib ? m.lib.name : m.common || m.sci;
+  const plan = tuneCare(sp, { potSize: p.potSize, plantStage: p.plantStage, light: p.light });
+  const rowFor = (label, now, next) => h('div', { class: 'reid-row' }, h('dt', { text: label }),
+    h('dd', null, h('span', { text: 'Now: ' + now }), h('span', { class: 'reid-new', text: 'New: ' + next })));
+  const useCare = h('input', { type: 'checkbox', id: 'reid-care' });
+  const res = await ask({ title: `Update ${p.name}?`, content: [
+    h('dl', { class: 'reid-compare' },
+      rowFor('Species', oldName, newName), rowFor('Botanical', p.sci || old?.botanical || 'Not set', m.sci),
+      rowFor('Water every', plural(p.waterEveryDays, 'day'), plural(plan.waterEveryDays, 'day')),
+      rowFor('Pets', old ? petText(old, p.idScore) : 'Not known', petText(sp, m.score))),
+    m.score < WEAK_ID ? h('p', { class: 'scan-note', text: 'This is a weak match. Check the photos before you update.' }) : null,
+    h('label', { class: 'choice', for: 'reid-care' }, useCare, h('span', { text: 'Also use its care schedule. This changes the next watering date.' })),
+    h('p', { class: 'muted small', text: 'Its name, photos, history, watering dates and check-ups stay as they are.' })],
+    collect: () => ({ care: useCare.checked }), confirmLabel: 'Update plant' });
+  if (!res) return;
+  const keys = ['speciesKey', 'sci', 'idScore', 'waterEveryDays', 'feedEveryDays', 'log'];
+  const prev = Object.fromEntries(keys.map(k => [k, p[k]]));
+  const entry = { type: 'note', date: todayKey(), text: `Was ${oldName}, now ${newName}.`, tag: 'identified' };
+  Object.assign(p, { speciesKey: sp.key, sci: m.sci, idScore: m.score, log: [...p.log, entry] },
+    res.care ? { waterEveryDays: plan.waterEveryDays, feedEveryDays: plan.feedEveryDays } : {});
+  const restore = vals => { for (const k of keys) if (vals[k] === undefined) delete p[k]; else p[k] = vals[k]; };
+  try { await savePlant(p); } catch (e) { restore(prev); saveFailed(e); return; }
+  updateBadge();
+  goReplace('#/plant/' + encodeURIComponent(p.id));
+  toast(`${p.name} is now ${newName}`, { label: 'Undo', fn: async () => {
+    const cur = Object.fromEntries(keys.map(k => [k, p[k]]));
+    restore(prev);
+    try { await savePlant(p); } catch (e) { restore(cur); saveFailed(e); return; }
+    render(false); updateBadge(); toast('Undone');
+  } });
+}
 async function archivePlant(p) {
   const group = h('div', { class: 'choices', role: 'radiogroup', 'aria-label': 'Why are you archiving it?' },
     Object.entries(ARCHIVE_REASONS).map(([value, text]) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'archive', value }), h('span', { text }))));
@@ -2074,8 +2114,8 @@ function historyEvents(p) {
   p.checkups.forEach((c, i) => {
     add(c.date, 'doctor', 3, i, CAUSE_BY_KEY[c.topCause]?.title || 'Check-up',
       { text: c.symptoms.map(k => DOC_SYMPTOM[k]?.label).filter(Boolean).join(', '), checkup: c, glyph: 'doctor' });
-    if (c.outcome && isKey(c.outcomeDate)) add(c.outcomeDate, 'doctor', 3, i + .5, 'Update: ' + OUTCOME_LABEL[c.outcome],
-      { text: 'After the ' + fmt(c.date) + ' check-up', checkup: c, glyph: 'doctor' });
+    (c.outcomes || []).forEach((o, j) => add(o.date, 'doctor', 3, i + (j + 1) / 100, 'Update: ' + OUTCOME_LABEL[o.outcome],
+      { text: 'After the ' + fmt(c.date) + ' check-up', checkup: c, glyph: 'doctor' }));
   });
   p.health.forEach((x, i) => add(x.date, 'doctor', 4, i, 'Leaf color check', { text: `${x.green}% green, ${x.yellow}% yellow, ${x.brown}% brown`, glyph: 'scan' }));
   p.growth.forEach((g, i) => { // a recovery photo shows once, here, with its check-up
@@ -2288,6 +2328,7 @@ function profileActions(p) {
   const more = h('details', { class: 'profile-more' },
     h('summary', { class: 'action' }, icon('more'), 'More'),
     h('div', null, act('repot', 'Repot'), h('button', { type: 'button', class: 'action', onclick: () => backdate(p) }, icon('calendar'), 'Different day?'),
+      h('button', { type: 'button', class: 'action', onclick: () => { state.reidentify = p.id; go('#/scan'); } }, icon('scan'), 'Identify again'),
       archivePlantButton(p, 'action'), deletePlantButton(p, 'action')));
   return h('div', { class: 'profile-actions pad', role: 'group', 'aria-label': 'Log other care' },
     h('div', { class: 'profile-tools' }, act('feed', 'Feed'), act('mist', 'Mist'), growthInput(p),
@@ -2348,7 +2389,7 @@ function profileCare(p, sp) {
     row('Watering', sp.tip);
     row('Humidity', sp.humidity);
     row('Temperature', sp.temperature);
-    row('Pets', petText(sp));
+    row('Pets', petText(sp, p.idScore));
     row('Common problems', h('ul', { class: 'bullets' }, sp.problems.map(x => h('li', { text: x }))));
   } else row('Care guide', 'This is a custom plant, so there is no care guide. Check the soil before watering.');
   care.append(dl, h('p', { class: 'hint', text: 'Intervals are starting points: always check the soil first. Push a finger in about an inch. Dry? Water. Damp? Wait.' }));
@@ -2476,7 +2517,7 @@ function sitterSheet(opts = {}) {
   const rows = activePlants().sort((a, b) => dueDate(a).localeCompare(dueDate(b)) || a.name.localeCompare(b.name)).map(p => {
     const sp = CARE_BY_KEY[p.speciesKey], d = daysUntil(p), next = dueDate(p);
     // No species = not checked against the ASPCA lists: treat as unknown, like the rest of the app (1.15.14).
-    const pet = !sp || sp.cats !== 'safe' || sp.dogs !== 'safe' ? (!sp || sp.cats === 'unknown' ? 'Keep away from pets (safety unknown).' : 'Toxic to pets: keep out of reach.') : '';
+    const pet = !sp || sp.cats !== 'safe' || sp.dogs !== 'safe' || weakId(sp, p.idScore) ? (!sp || sp.cats === 'unknown' || weakId(sp, p.idScore) ? 'Keep away from pets (safety unknown).' : 'Toxic to pets: keep out of reach.') : '';
     return { p, name: p.name, room: o.rooms ? p.room : '', photo: o.photos && hasPhoto(p),
       next: needsSoilCheck(p) || (d <= 0 && wetHold(p)) ? 'Check soil ' + (d <= 0 ? 'today' : fmtLong(next)) : d <= 0 ? 'Today' : fmtLong(next),
       every: `then about every ${plural(interval(p), 'day')}`, amount: waterAmount(p),
@@ -2544,7 +2585,11 @@ img{width:72px;height:72px;border-radius:12px;object-fit:cover;flex:none;backgro
   if (how !== 'cancelled') toast(how === 'shared' ? 'Sheet ready to send' : 'Sheet saved');
 }
 
-function petText(sp) {
+/* A weak scan match (under 30%) never says "safe" for pets (1.18): the species itself isn't confirmed. */
+const WEAK_ID = .3;
+const weakId = (sp, score) => typeof score === 'number' && score < WEAK_ID && !sp.generic && (sp.cats === 'safe' || sp.dogs === 'safe');
+function petText(sp, score) {
+  if (weakId(sp, score)) return 'Pet safety: not known until the species is confirmed. Treat it as toxic around cats and dogs.';
   const w = v => v === 'safe' ? 'safe' : v === 'toxic' ? 'toxic' : v === 'unknown' ? 'unknown (treat as toxic)' : 'varies';
   let s = `Cats: ${w(sp.cats)}. Dogs: ${w(sp.dogs)}.`;
   if (sp.petNote) s += ' ' + sp.petNote;
@@ -2592,7 +2637,7 @@ async function persistDraftPhoto(draft) {
   persistPlantDraft(draft);
 }
 
-const editFields = ['name', 'room', 'speciesKey', 'sci', 'waterEveryDays', 'feedEveryDays', 'light',
+const editFields = ['name', 'room', 'speciesKey', 'sci', 'idScore', 'waterEveryDays', 'feedEveryDays', 'light',
   'potSize', 'potColor', 'potStyle', 'plantStage', 'acquiredDate', 'notes', 'photoId', 'thumbId', 'photo', 'thumb'];
 function editSnapshot(p) {
   return Object.fromEntries(editFields.map(key => [key, p[key] ?? null]));
@@ -2709,6 +2754,7 @@ function viewEdit(r) {
     spPicker.hidden = true;
     chooseSpecies.lastChild.textContent = 'Change species';
     chooseSpecies.hidden = false;
+    draft.idScore = null; // she chose the species herself (1.18)
     carePet.textContent = sp ? petText(sp) : 'Pet safety depends on the species.';
     updatePreview();
     showStage(1);
@@ -2720,7 +2766,7 @@ function viewEdit(r) {
   const spPicker = h('div', { class: 'sp-picker', hidden: true }, spSearch, spList);
   const chooseSpecies = h('button', { type: 'button', class: 'btn secondary', onclick: () => { spPicker.hidden = false; chooseSpecies.hidden = true; spSearch.focus(); } }, icon('search'), draft.speciesChosen ? 'Change species' : 'Plant library');
   const knownSpecies = CARE_BY_KEY[draft.speciesKey];
-  const carePet = h('p', { class: 'hint', text: knownSpecies ? petText(knownSpecies) : 'Pet safety depends on the species.' });
+  const carePet = h('p', { class: 'hint', text: knownSpecies ? petText(knownSpecies, editing ? draft.idScore : fs?.score) : 'Pet safety depends on the species.' });
   const planPick = (label, key, options) => h('div', { class: 'plan-pick', role: 'group', 'aria-label': label },
     h('span', { class: 'plan-label', 'aria-hidden': 'true', text: label }),
     h('div', { class: 'plan-opts' }, Object.entries(options).map(([value, text]) =>
@@ -2825,7 +2871,7 @@ function viewEdit(r) {
     // Only photos this edit replaced or removed: never ones set since the form opened (1.15.14).
     const gone = editing && (np || photoId !== draft.original.photoId) ? [draft.original.photoId, draft.original.thumbId].filter(x => x && x !== photoId && x !== thumbId) : [];
     const p = normalizePlant({ ...base, name: draft.name.trim(), speciesKey: draft.speciesKey, room: draft.room.trim(), light: draft.light, waterEveryDays: wv,
-      feedEveryDays: fv ? Number(fv) : null, potSize: draft.potSize, potColor: draft.potColor, potStyle: draft.potStyle, plantStage: draft.plantStage, sci: draft.sci, acquiredDate: draft.acquiredDate || (editing ? editing.acquiredDate : t), notes: draft.notes.trim(),
+      feedEveryDays: fv ? Number(fv) : null, potSize: draft.potSize, potColor: draft.potColor, potStyle: draft.potStyle, plantStage: draft.plantStage, sci: draft.sci, idScore: editing ? draft.idScore : draft.fromScan?.score ?? null, acquiredDate: draft.acquiredDate || (editing ? editing.acquiredDate : t), notes: draft.notes.trim(),
       photoId, thumbId, photo: np ? null : draft.photo, thumb: np ? null : draft.thumb });
     if (!editing) {
       const date = wateringDate(t);
@@ -2954,6 +3000,7 @@ function normalizePlant(x) {
     ...(own(x, '_rev') ? { _rev: x._rev } : {}),
     ...(x.waterUnknown === true ? { waterUnknown: true } : {}),
     ...(x.favorite === true ? { favorite: true } : {}),
+    ...(typeof x.idScore === 'number' && x.idScore >= 0 && x.idScore <= 1 ? { idScore: x.idScore } : {}), // match score of the scan that named it (1.18)
     ...(Number.isSafeInteger(x.addedAt) && x.addedAt > 0 ? { addedAt: x.addedAt } : {}),
     name: str(x.name, 60).trim() || 'My plant',
     speciesKey: own(CARE_BY_KEY, x.speciesKey) ? x.speciesKey : null,
@@ -2971,7 +3018,7 @@ function normalizePlant(x) {
     photoId: pid(x.photoId), thumbId: pid(x.thumbId),
     photo: img(x.photo), thumb: img(x.thumb), // legacy data URLs: only kept if converting them failed (or in a backup being imported)
     log: (Array.isArray(x.log) ? x.log : []).filter(e => e && own(LOG_LABEL, e.type) && isKey(e.date)).map(e => ({ type: e.type, date: e.date,
-      ...(e.text ? { text: str(e.text, 500) } : {}), ...(e.type === 'note' && own(MILESTONES, e.tag) ? { tag: e.tag } : {}) })),
+      ...(e.text ? { text: str(e.text, 500) } : {}), ...(e.type === 'note' && own(TAG_LABEL, e.tag) ? { tag: e.tag } : {}) })),
     ...(x.archived && isKey(x.archived.date) && own(ARCHIVE_REASONS, x.archived.reason) ? { archived: { date: x.archived.date, reason: x.archived.reason } } : {}),
     growth: (Array.isArray(x.growth) ? x.growth : []).filter(g => g && isKey(g.date) && (img(g.photo) || pid(g.id))) // never trimmed here: the limit is enforced when adding (1.15.8)
       .map(g => ({ id: str(g.id, 80) || uid(), date: g.date, ...(img(g.photo) ? { photo: g.photo } : {}),
@@ -3553,16 +3600,25 @@ async function docRemind(p, status) {
 
 /* Today: "How's <name> doing?" on the follow-up date. */
 function followUpCard(p, c, delay) {
+  // 1.18: the first and the latest photo since the check-up, the steps she ticked, and every earlier answer.
+  const linked = (p.growth || []).filter(g => g.checkupId === c.id), latest = (p.growth || []).filter(g => g.date >= c.date).at(-1);
+  const pair = linked[0] && latest && latest !== linked[0] ? [linked[0], latest] : linked[0] ? [linked[0]] : [];
+  const steps = CAUSE_BY_KEY[c.topCause].steps.length, ticked = (c.checklistDone || []).filter(k => k.startsWith(c.topCause + ':')).length;
+  const before = (c.outcomes || []).slice(-3).map(o => OUTCOME_LABEL[o.outcome] + ' on ' + fmt(o.date)).join(', ');
   return h('aside', { class: 'followup', 'aria-labelledby': `fu-${c.id}` },
     h('h2', { id: `fu-${c.id}`, text: `How’s ${p.name} doing?` }),
     h('p', { class: 'muted', text: `Check-up on ${fmt(c.date)}: ${CAUSE_BY_KEY[c.topCause].title.toLowerCase()}.` }),
+    pair.length ? h('div', { class: 'fu-photos' }, pair.map((g, i) => h('figure', null, profileImage(p, g, 'fu-photo'),
+      h('figcaption', { text: (i ? 'Latest · ' : 'First · ') + fmt(g.date) })))) : null,
+    h('p', { class: 'muted small fu-facts', text: [steps ? `${ticked} of ${plural(steps, 'step')} done` : '', before ? 'Earlier: ' + before : ''].filter(Boolean).join(' · ') }),
     h('div', { class: 'btn-row' }, ['better', 'same', 'worse'].map(o => h('button', { type: 'button', class: 'btn small ' + (o === 'better' ? 'primary' : 'secondary'), onclick: () => setOutcome(p, c, o) }, o[0].toUpperCase() + o.slice(1)))), delay);
 }
 async function setOutcome(p, c, o) {
-  const prev = [c.outcome, c.followUp, c.outcomeDate];
+  const prev = [c.outcome, c.followUp, c.outcomeDate, c.outcomes];
   if (c.outcome) return;
   c.outcome = o; c.outcomeDate = todayKey(); c.followUp = null;
-  try { await savePlant(p); } catch (e) { [c.outcome, c.followUp, c.outcomeDate] = prev; saveFailed(e); return; }
+  c.outcomes = [...(c.outcomes || []), { date: c.outcomeDate, outcome: o }].slice(-20);
+  try { await savePlant(p); } catch (e) { [c.outcome, c.followUp, c.outcomeDate, c.outcomes] = prev; saveFailed(e); return; }
   updateBadge();
   if (o === 'better') { render(false); careFeedback(); toast(`So glad ${p.name} is doing better.`); }
   else openCheckup(p, c, true);
@@ -3581,6 +3637,11 @@ function checkupSection(p) {
   sec.append(h('a', { class: 'btn secondary', href: `#/doctor/plant/${encodeURIComponent(p.id)}` }, icon('doctor'), 'Something wrong?'));
   return sec;
 }
+function outcomeHistory(c) {
+  const list = (Array.isArray(c.outcomes) ? c.outcomes : []).filter(o => o && isKey(o.date) && own(OUTCOME_LABEL, o.outcome)).slice(-20).map(o => ({ date: o.date, outcome: o.outcome }));
+  if (!list.length && own(OUTCOME_LABEL, c.outcome) && isKey(c.outcomeDate)) list.push({ date: c.outcomeDate, outcome: c.outcome }); // from before 1.18
+  return list.length ? { outcomes: list } : {};
+}
 function normalizeCheckup(c) {
   if (!c || typeof c !== 'object' || !isKey(c.date)) return null;
   const str = (v, max) => (typeof v === 'string' ? v : '').slice(0, max);
@@ -3596,7 +3657,9 @@ function normalizeCheckup(c) {
   return { id: str(c.id, 80) || uid(), date: c.date, symptoms, answers, fromLog, flags, topCause, ranked: ranked.slice(0, 3),
     checklistDone: [...new Set((Array.isArray(c.checklistDone) ? c.checklistDone : []).filter(k => typeof k === 'string' && /^[a-z]+:\d{1,2}$/.test(k) && own(CAUSE_BY_KEY, k.split(':')[0])))].slice(0, 40),
     ...(isKey(c.outcomeDate) ? { outcomeDate: c.outcomeDate } : {}),
-    followUp: isKey(c.followUp) ? c.followUp : null, outcome: ['better', 'same', 'worse'].includes(c.outcome) ? c.outcome : null };
+    followUp: isKey(c.followUp) ? c.followUp : null, outcome: ['better', 'same', 'worse'].includes(c.outcome) ? c.outcome : null,
+    // Every Better / Same / Worse she gave, oldest first (1.18). A new re-check never erases an earlier answer.
+    ...outcomeHistory(c) };
 }
 state.doctor = docFresh();
 
