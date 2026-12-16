@@ -149,5 +149,7 @@ test('wet soil with another cause: says so, and Today and the calendar ask for a
 test('sitter sheet: notes and the pet warning are separate sentences', async ({ page, errors }) => {
   await boot(page, { time: DAY + 'T09:00' });
   await seed(page, [late('Ann', { notes: 'Turn weekly' }), late('Bob', { notes: 'Mist it!' }), late('Cy')]);
-  expect(await page.evaluate(() => sitterRows().map(r => r.notes))).toEqual(['Turn weekly. Toxic to pets: keep out of reach.', 'Mist it! Toxic to pets: keep out of reach.', 'Toxic to pets: keep out of reach.']);
+  // 1.15.8: notes are only included when chosen; the pet warning always is
+  expect(await page.evaluate(() => sitterSheet({ notes: true }).rows.map(r => [r.notes, r.pet]))).toEqual([['Turn weekly.', 'Toxic to pets: keep out of reach.'], ['Mist it!', 'Toxic to pets: keep out of reach.'], ['', 'Toxic to pets: keep out of reach.']]);
+  expect(await page.evaluate(() => sitterSheet().rows.map(r => r.notes))).toEqual(['', '', '']);
 });

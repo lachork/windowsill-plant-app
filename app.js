@@ -3,8 +3,23 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.15.7';
+const APP_VERSION = '1.15.8';
 const MAX_GROWTH_PHOTOS = 30;
+const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
+/* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
+ * derives its limits from them, so a new choice can't be silently dropped on restore again. */
+const CARE_DELAYS = {
+  stillDamp: [1, 2, 3],      // "Still damp?" on Today and the plant (snoozeUntil)
+  pause: [3, 5, 7],          // Plant Doctor "Pause watering" (snoozeUntil)
+  feed: [1, 2, 3],           // "Postpone feeding?" (feedSnoozeUntil)
+  recheck: [3, 7, 14],       // Plant Doctor "Remind me to re-check" (checkups[].followUp)
+  postponeCheck: [1, 2, 3]   // "Postpone check-up?" on Today (checkups[].followUp)
+};
+const MAX_AHEAD = {
+  snoozeUntil: Math.max(...CARE_DELAYS.stillDamp, ...CARE_DELAYS.pause),
+  feedSnoozeUntil: Math.max(...CARE_DELAYS.feed),
+  followUp: Math.max(...CARE_DELAYS.recheck, ...CARE_DELAYS.postponeCheck)
+};
 const LIGHTS = ['low', 'medium', 'bright indirect', 'direct'];
 const LIGHT_LABEL = { low: 'Low light', medium: 'Medium light', 'bright indirect': 'Bright, indirect', direct: 'Direct sun' };
 const LOG_LABEL = { water: 'Watered', feed: 'Fed', repot: 'Repotted', mist: 'Misted', note: 'Note' };
@@ -374,7 +389,7 @@ const state = {
   doctorPreset: null,     // symptoms to preselect when a check-up starts from a plant
   focusField: null,       // id to focus after the next render ("Change watering schedule")
   docDir: null,           // slide direction of the next check-up step (fallback when there are no View Transitions)
-  animate: null,          // Map plantId -> moisture before watering (refills the soil gauge)
+  animate: null,          // Map plantId -> gauge level before watering (refills the schedule gauge)
   installPrompt: null,
   draft: null,            // add/edit form working copy
   renderedDay: null,      // todayKey() of the last render (re-render on a new day only)
@@ -431,7 +446,14 @@ function nextFeed(p) {
   return p.feedSnoozeUntil > due ? p.feedSnoozeUntil : due;
 }
 function feedDays(p) { const n = nextFeed(p); return n ? diffDays(todayKey(), n) : null; }
-function moisture(p) {
+/* The blue bar on the pot: the share of the watering interval still to go (1 right after watering, 0 when the
+ * next soil check is due). It is a schedule, not a measurement: nothing here knows how wet the soil is. */
+function gaugeText(p) {
+  const last = lastOf(p, 'water'); if (!last) return 'Last watering unknown.';
+  const total = intervalOn(p, last), left = Math.max(0, total - diffDays(last, todayKey()));
+  return left ? `Pot gauge: ${left} of ${plural(total, 'day')} left until the next soil check.` : 'Pot gauge: the next soil check is due.';
+}
+function scheduleLeft(p) {
   const last = lastOf(p, 'water'); if (!last) return 0;
   return Math.max(0, Math.min(1, 1 - diffDays(last, todayKey()) / intervalOn(p, last)));
 }
@@ -552,7 +574,7 @@ function potMarkup(p, { badge = false, animateFrom = null } = {}) {
       ? ['M23 77h54v38q0 5-5 5H28q-5 0-5-5Z', 21, 58]
       : ['M24 77h52l-6 40a3 3 0 0 1-3 2.6H33a3 3 0 0 1-3-2.6Z', 19, 62];
   const d = daysUntil(p), overdue = d < 0;
-  const level = moisture(p);
+  const level = scheduleLeft(p);
   const start = animateFrom != null ? animateFrom : level;
   const leafA = overdue ? '#9aa37a' : '#3f9a5c', leafB = overdue ? '#848d66' : '#2c7a47', stem = overdue ? '#7d8660' : '#2c7a47';
   const pc = POT_COLORS[p.potColor] || POT_COLORS.terracotta;
@@ -756,14 +778,14 @@ function ask(opts) {
       field ? h('label', { class: 'label', for: 'dlg-input', text: opts.typeToConfirm ? `Type ${opts.typeToConfirm} to confirm` : opts.textarea.label }) : null,
       field, err,
       h('div', { class: 'dialog-actions' },
-        h('button', { type: 'button', class: 'btn ghost', onclick: () => finish(cancelValue) }, opts.cancelLabel || 'Cancel'),
+        opts.alert ? null : h('button', { type: 'button', class: 'btn ghost', onclick: () => finish(cancelValue) }, opts.cancelLabel || 'Cancel'),
         h('button', { type: 'submit', class: 'btn ' + (opts.danger ? 'danger' : 'primary') }, opts.confirmLabel || 'OK')));
     d.replaceChildren(form);
     d.onclose = () => finish(cancelValue);
     d.oncancel = () => finish(cancelValue);
     if (d.showModal) d.showModal(); else d.setAttribute('open', '');
     drawUpdateBanner();
-    (field || form.querySelector('input:checked, input, select') || form.querySelector('.btn.ghost')).focus();
+    (field || form.querySelector('input:checked, input, select') || form.querySelector('.btn.ghost, .btn.primary')).focus();
   });
 }
 
@@ -774,7 +796,7 @@ async function logAction(p, type, text, date) {
   inFlight.add(key);
   try {
     const field = type === 'feed' ? 'feedSnoozeUntil' : 'snoozeUntil';
-    const before = moisture(p), prevSnooze = p[field], prevLast = lastOf(p, type);
+    const before = scheduleLeft(p), prevSnooze = p[field], prevLast = lastOf(p, type);
     const entry = { type, date: date || todayKey() };
     if (text) entry.text = text;
     p.log.push(entry);
@@ -808,7 +830,7 @@ async function waterAll(plants) {
   try {
     const t = todayKey(), anim = new Map(), undo = [];
     for (const p of plants) {
-      anim.set(p.id, moisture(p));
+      anim.set(p.id, scheduleLeft(p));
       const entry = { type: 'water', date: t };
       undo.push({ p, entry, snooze: p.snoozeUntil });
       p.log.push(entry); p.snoozeUntil = null;
@@ -832,7 +854,7 @@ async function waterAll(plants) {
 }
 async function snooze(p, type = 'water', c) {
   const group = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Check again in' },
-    [1, 2, 3].map(n => h('label', { class: 'seg-opt' }, h('input', { type: 'radio', name: 'snooze', value: n, checked: n === 2 }), h('span', { text: n === 1 ? '1 day' : `${n} days` }))));
+    (c ? CARE_DELAYS.postponeCheck : type === 'feed' ? CARE_DELAYS.feed : CARE_DELAYS.stillDamp).map(n => h('label', { class: 'seg-opt' }, h('input', { type: 'radio', name: 'snooze', value: n, checked: n === 2 }), h('span', { text: n === 1 ? '1 day' : `${n} days` }))));
   const n = await ask({ title: c ? 'Postpone check-up?' : type === 'feed' ? 'Postpone feeding?' : 'Still damp?', body: type !== 'water' ? 'When should we remind you?' : 'Good call to wait. When should Windowsill check again?', content: [group],
     collect: () => Number(group.querySelector('input:checked').value), confirmLabel: 'Check again later' });
   if (!n) return;
@@ -1312,7 +1334,7 @@ function viewToday(previous) {
       careRing(done, pending.length)),
     h('div', { class: 'shelf' }, h('div', { class: 'shelf-track' },
       shelfOrder.map(({ p, d }, i) => row(p, 'shelf', () => h('a', { class: 'shelf-pot' + (d < 0 ? ' late' : ''), href: `#/plant/${encodeURIComponent(p.id)}`,
-        'aria-label': `${p.name}. ${dueText(d, p)}. ${needsSoilCheck(p) ? 'Last watering unknown.' : 'Soil moisture estimated ' + Math.round(moisture(p) * 100) + ' percent.'}` },
+        'aria-label': `${p.name}. ${dueText(d, p)}. ${needsSoilCheck(p) ? 'Last watering unknown.' : gaugeText(p)}` },
         (i < 6 ? potEl : draw)(p, { badge: d <= 0 && !checkSoilFirst(p) }), h('span', { class: 'shelf-name', text: p.sample ? p.name.replace(/^Example:\s*/, '') : p.name })))))),
     h('div', { class: 'ledge', 'aria-hidden': 'true' }), birthdayLeaves());
   wrap.append(band);
@@ -1976,6 +1998,8 @@ function profileCare(p, sp) {
   row('Your schedule', `Water every ${plural(Number(p.waterEveryDays), 'day')}${winterActive() ? ` (${interval(p)} in winter)` : ''}${p.feedEveryDays ? `, feed every ${p.feedEveryDays} days in spring and summer` : ''}`);
   if (p.feedEveryDays) row('Next feed', growingSeason() ? (feedDays(p) <= 0 ? 'Due now' : fmtLong(nextFeed(p))) : 'Paused until the growing season');
   row('Light here', LIGHT_LABEL[p.light] || 'Not set');
+  row('Pot gauge', needsSoilCheck(p) ? 'Shows a question mark until a watering is logged.'
+    : 'The blue bar shows time left until the next soil check. It is based on your schedule, not a soil measurement.');
   if (p.potSize) row('Pot', POT_SIZE_LABEL[p.potSize] || p.potSize);
   if (sp) {
     row('Light', sp.lightText);
@@ -2100,42 +2124,79 @@ function careSummary(fs, d) {
   return `It isn’t in the care guide by name, so it gets general ${sp.groupLabel.toLowerCase()} care: ${sched}.`;
 }
 function waterAmount(p) { const sp = CARE_BY_KEY[p.speciesKey]; return sp && sp.amount ? sp.amount : 'Water slowly until it runs out of the bottom, then empty the saucer.'; }
-function sitterRows() {
-  return [...state.plants].sort((a, b) => dueDate(a).localeCompare(dueDate(b)) || a.name.localeCompare(b.name)).map(p => {
+/* Plant-sitter sheet (1.15.8): ONE projection feeds the on-screen preview, Print and Share as a file, so what she
+ * sees is exactly what leaves the phone. Private plant notes are off by default; photos and rooms are a choice; the
+ * pet warning is always included. The choices and the sitter note live only while the sheet is open (no new field). */
+const SITTER_DEFAULTS = { notes: false, photos: true, rooms: true, note: '' };
+let sitterOpts = null;
+function sitterSheet(opts = {}) {
+  const o = { ...SITTER_DEFAULTS, ...opts };
+  const rows = [...state.plants].sort((a, b) => dueDate(a).localeCompare(dueDate(b)) || a.name.localeCompare(b.name)).map(p => {
     const sp = CARE_BY_KEY[p.speciesKey], d = daysUntil(p), next = dueDate(p);
-    const notes = [p.notes.trim().replace(/([^.!?…])$/, '$1.')];
-    if (sp && (sp.cats !== 'safe' || sp.dogs !== 'safe')) notes.push(sp.cats === 'unknown' ? 'Keep away from pets (safety unknown).' : 'Toxic to pets: keep out of reach.');
-    return { p, next: needsSoilCheck(p) || (d <= 0 && wetHold(p)) ? 'Check soil ' + (d <= 0 ? 'today' : fmtLong(next)) : d <= 0 ? 'Today' : fmtLong(next), every: `then about every ${plural(interval(p), 'day')}`, amount: waterAmount(p), notes: notes.filter(Boolean).join(' ') };
+    const pet = sp && (sp.cats !== 'safe' || sp.dogs !== 'safe') ? (sp.cats === 'unknown' ? 'Keep away from pets (safety unknown).' : 'Toxic to pets: keep out of reach.') : '';
+    return { p, name: p.name, room: o.rooms ? p.room : '', photo: o.photos && hasPhoto(p),
+      next: needsSoilCheck(p) || (d <= 0 && wetHold(p)) ? 'Check soil ' + (d <= 0 ? 'today' : fmtLong(next)) : d <= 0 ? 'Today' : fmtLong(next),
+      every: `then about every ${plural(interval(p), 'day')}`, amount: waterAmount(p),
+      notes: o.notes ? p.notes.trim().replace(/([^.!?…])$/, '$1.') : '', pet };
   });
+  return { rows, note: String(o.note || '').trim().slice(0, 500), opts: o };
+}
+function sitterList(sheet) {
+  return h('ul', { class: 'sitter-list' }, sheet.rows.map(r => h('li', { class: 'sitter-item' + (r.photo ? '' : ' no-photo') }, r.photo ? thumbEl(r.p) : null,
+    h('div', { class: 'sitter-text' },
+      h('h2', { class: 'sitter-name', text: r.name }), r.room ? h('p', { class: 'muted', text: r.room }) : null,
+      h('p', null, h('strong', { text: 'Next water: ' }), `${r.next}, ${r.every}`),
+      h('p', null, h('strong', { text: 'How much: ' }), r.amount),
+      r.notes ? h('p', null, h('strong', { text: 'Notes: ' }), r.notes) : null,
+      r.pet ? h('p', { class: 'sitter-pet' }, h('strong', { text: 'Pets: ' }), r.pet) : null))));
 }
 function viewSitter() {
+  sitterOpts ||= { ...SITTER_DEFAULTS };
+  state.leave = () => { sitterOpts = null; };
   const wrap = h('div', { class: 'view sitter' },
     h('header', { class: 'page-head with-action' }, h('div', null, h('h1', { text: 'Plant-sitter sheet' }), h('p', { class: 'muted', text: 'For whoever looks after your plants. Always check the soil first.' })),
       h('a', { class: 'btn ghost small no-print', href: '#/settings' }, 'Done')));
   if (!state.plants.length) { wrap.append(h('p', { class: 'pad muted', text: 'Add a plant first.' })); return wrap; }
-  wrap.append(h('div', { class: 'pad btn-row no-print' },
+  const noteOut = h('p', { class: 'sitter-note', hidden: !sitterOpts.note.trim() }, h('strong', { text: 'From the owner: ' }), h('span', { text: sitterOpts.note.trim() }));
+  let list = sitterList(sitterSheet(sitterOpts));
+  const toggle = (key, label) => h('label', { class: 'check' },
+    h('input', { type: 'checkbox', id: 'sit-' + key, checked: sitterOpts[key], onchange: e => {
+      sitterOpts[key] = e.target.checked;
+      const next = sitterList(sitterSheet(sitterOpts)); list.replaceWith(next); list = next;
+    } }), h('span', { text: label }));
+  const options = h('fieldset', { class: 'sitter-opts pad no-print' },
+    h('legend', { text: 'What to include' }),
+    h('p', { class: 'muted small', text: 'The list below is exactly what Print and Share include. Pet warnings are always included.' }),
+    toggle('notes', 'My plant notes (private, off unless you choose)'),
+    toggle('photos', 'Plant photos'),
+    toggle('rooms', 'Room names'),
+    h('label', { class: 'label', for: 'sit-note', text: 'Note for the sitter (optional, not saved)' }),
+    h('textarea', { id: 'sit-note', class: 'input', rows: 3, maxlength: 500, value: sitterOpts.note, oninput: e => {
+      sitterOpts.note = e.target.value;
+      noteOut.lastChild.textContent = e.target.value.trim(); noteOut.hidden = !e.target.value.trim();
+    } }));
+  wrap.append(options, h('div', { class: 'pad btn-row no-print' },
     h('button', { type: 'button', class: 'btn primary', onclick: () => window.print() }, icon('print'), 'Print'),
     h('button', { type: 'button', class: 'btn secondary', onclick: shareSitter }, icon('share'), 'Share as a file')));
-  wrap.append(h('ul', { class: 'sitter-list' }, sitterRows().map(r => h('li', { class: 'sitter-item' }, thumbEl(r.p),
-    h('div', { class: 'sitter-text' },
-      h('h2', { class: 'sitter-name', text: r.p.name }), r.p.room ? h('p', { class: 'muted', text: r.p.room }) : null,
-      h('p', null, h('strong', { text: 'Next water: ' }), `${r.next}, ${r.every}`),
-      h('p', null, h('strong', { text: 'How much: ' }), r.amount),
-      r.notes ? h('p', null, h('strong', { text: 'Notes: ' }), r.notes) : null)))));
+  wrap.append(h('div', { class: 'pad' }, noteOut), list);
   return wrap;
 }
 const escHTML = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 async function shareSitter() {
-  const rows = sitterRows(), items = [];
-  for (const r of rows) {
-    const [id, legacy] = hasPhoto(r.p) ? thumbOf(r.p) : [null, null];
-    const src = id ? await photoDataURL(id) : legacy;
-    items.push(`<li>${src && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(src) ? `<img src="${src}" alt="">` : '<span class="ph"></span>'}<div><h2>${escHTML(r.p.name)}</h2>${r.p.room ? `<p class="m">${escHTML(r.p.room)}</p>` : ''}<p><b>Next water:</b> ${escHTML(r.next)}, ${escHTML(r.every)}</p><p><b>How much:</b> ${escHTML(r.amount)}</p>${r.notes ? `<p><b>Notes:</b> ${escHTML(r.notes)}</p>` : ''}</div></li>`);
+  const sheet = sitterSheet(sitterOpts || {}), items = [];
+  for (const r of sheet.rows) {
+    let img = '';
+    if (r.photo) {
+      const [id, legacy] = thumbOf(r.p);
+      const src = id ? await photoDataURL(id) : legacy;
+      if (src && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(src)) img = `<img src="${src}" alt="">`;
+    }
+    items.push(`<li>${img}<div><h2>${escHTML(r.name)}</h2>${r.room ? `<p class="m">${escHTML(r.room)}</p>` : ''}<p><b>Next water:</b> ${escHTML(r.next)}, ${escHTML(r.every)}</p><p><b>How much:</b> ${escHTML(r.amount)}</p>${r.notes ? `<p><b>Notes:</b> ${escHTML(r.notes)}</p>` : ''}${r.pet ? `<p><b>Pets:</b> ${escHTML(r.pet)}</p>` : ''}</div></li>`);
   }
   const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Plant-sitter sheet</title><style>
 body{font:16px/1.45 system-ui,sans-serif;color:#17261c;max-width:680px;margin:0 auto;padding:20px}h1{color:#17452c;margin:0 0 4px}ul{list-style:none;padding:0}li{display:flex;gap:14px;padding:14px 0;border-top:1px solid #dde5df;break-inside:avoid}
-img,.ph{width:72px;height:72px;border-radius:12px;object-fit:cover;flex:none;background:#e7f0ea}h2{font-size:18px;margin:0}p{margin:4px 0}.m{color:#5b6b60}</style></head><body>
-<h1>Plant-sitter sheet</h1><p class="m">Made ${escHTML(fmtLong(todayKey()))} with Windowsill. Always check the soil first: if it is still damp, wait a day or two.</p><ul>${items.join('')}</ul></body></html>`;
+img{width:72px;height:72px;border-radius:12px;object-fit:cover;flex:none;background:#e7f0ea}h2{font-size:18px;margin:0}p{margin:4px 0}.m{color:#5b6b60}.n{background:#f3f7f4;border-radius:10px;padding:10px 12px}</style></head><body>
+<h1>Plant-sitter sheet</h1><p class="m">Made ${escHTML(fmtLong(todayKey()))} with Windowsill. Always check the soil first: if it is still damp, wait a day or two.</p>${sheet.note ? `<p class="n"><b>From the owner:</b> ${escHTML(sheet.note)}</p>` : ''}<ul>${items.join('')}</ul></body></html>`;
   const how = await saveFile(`plant-sitter-sheet-${todayKey()}.html`, 'text/html', html, 'Plant-sitter sheet');
   if (how !== 'cancelled') toast(how === 'shared' ? 'Sheet ready to send' : 'Sheet saved');
 }
@@ -2492,16 +2553,16 @@ function normalizePlant(x) {
     photoId: pid(x.photoId), thumbId: pid(x.thumbId),
     photo: img(x.photo), thumb: img(x.thumb), // legacy data URLs: only kept if converting them failed (or in a backup being imported)
     log: (Array.isArray(x.log) ? x.log : []).filter(e => e && own(LOG_LABEL, e.type) && isKey(e.date)).map(e => e.text ? { type: e.type, date: e.date, text: str(e.text, 500) } : { type: e.type, date: e.date }),
-    growth: (Array.isArray(x.growth) ? x.growth : []).filter(g => g && isKey(g.date) && (img(g.photo) || pid(g.id))).slice(-MAX_GROWTH_PHOTOS)
+    growth: (Array.isArray(x.growth) ? x.growth : []).filter(g => g && isKey(g.date) && (img(g.photo) || pid(g.id))) // never trimmed here: the limit is enforced when adding (1.15.8)
       .map(g => ({ id: str(g.id, 80) || uid(), date: g.date, ...(img(g.photo) ? { photo: g.photo } : {}),
         ...(pid(g.checkupId) ? { checkupId: g.checkupId } : {}) })),
     sample: !!x.sample,
-    health: (Array.isArray(x.health) ? x.health : []).filter(e => e && isKey(e.date)).slice(-24)
+    health: (Array.isArray(x.health) ? x.health : []).filter(e => e && isKey(e.date)).slice(-MAX_HEALTH)
       .map(e => ({ date: e.date, green: int(e.green, 0, 100) ?? 0, yellow: int(e.yellow, 0, 100) ?? 0, brown: int(e.brown, 0, 100) ?? 0, pale: int(e.pale, 0, 100) ?? 0 })),
     ...(isKey(x.feedSnoozeUntil) ? { feedSnoozeUntil: x.feedSnoozeUntil } : {}),
     snoozeUntil: isKey(x.snoozeUntil) ? x.snoozeUntil : null,
     suggestDismissedUntil: isKey(x.suggestDismissedUntil) ? x.suggestDismissedUntil : null,
-    checkups: (Array.isArray(x.checkups) ? x.checkups : []).map(normalizeCheckup).filter(Boolean).slice(-MAX_CHECKUPS)
+    checkups: (Array.isArray(x.checkups) ? x.checkups : []).map(normalizeCheckup).filter(Boolean) // never trimmed here: see makeRoomForCheckup()
   };
 }
 
@@ -2843,6 +2904,28 @@ function docAsk() {
   draw(null);
   return wrap;
 }
+/* A plant keeps MAX_CHECKUPS check-ups (1.15.8). A new one never silently removes an older one: only a finished
+ * check-up (an outcome, or no follow-up) that no recovery photo links to can make room, and only after asking.
+ * Otherwise nothing is saved and she is told what to do. Returns the check-ups to keep, or null. */
+async function makeRoomForCheckup(p) {
+  const linked = new Set(p.growth.map(g => g.checkupId).filter(Boolean));
+  const open = c => !c.outcome && !!c.followUp;
+  const oldest = [...p.checkups].sort((a, b) => a.date.localeCompare(b.date))
+    .find(c => !open(c) && !linked.has(c.id) && c !== p.checkups.at(-1));
+  if (!oldest) {
+    await ask({ title: 'Check-up not saved', body: [
+      `${p.name} already has ${MAX_CHECKUPS} check-ups, and each one has an open follow-up or recovery photos, so none can be removed for you.`,
+      'Log an update on an older check-up or remove its recovery photos, then try again. Your answers are still here.'],
+      confirmLabel: 'OK', alert: true });
+    return null;
+  }
+  const name = CAUSE_BY_KEY[oldest.topCause]?.title || 'check-up';
+  const ok = await ask({ title: 'Make room for this check-up?', body: [
+    `Windowsill keeps ${MAX_CHECKUPS} check-ups for each plant. Saving this one removes the oldest finished one, from ${fmtLong(oldest.date)} (${name}).`,
+    'Open follow-ups and check-ups with recovery photos are always kept. Export a backup first if you want a copy.'],
+    confirmLabel: 'Save check-up' });
+  return ok ? p.checkups.filter(c => c !== oldest) : null;
+}
 async function finishCheckup() {
   const st = state.doctor;
   if (inFlight.has(st)) return;
@@ -2865,7 +2948,12 @@ async function saveCheckup(st) {
     if (!c) c = { id: uid(), date: t, checklistDone: [], followUp: null, outcome: null };
     Object.assign(c, { symptoms: [...st.symptoms], answers: { ...st.answers }, fromLog: { ...st.fromLog }, flags: { ...st.flags }, topCause: ranked[0].key, ranked: ranked.slice(0, 3).filter((x, i) => !i || x.score > 0).map(x => x.key) });
     const prev = p.checkups;
-    const checkups = fresh ? [...prev, c].slice(-MAX_CHECKUPS) : prev.map(item => item === previous ? c : item);
+    let kept = prev;
+    if (fresh && prev.length >= MAX_CHECKUPS) {
+      kept = await makeRoomForCheckup(p);
+      if (!kept || state.doctor !== st || docPlant() !== p) return;
+    }
+    const checkups = fresh ? [...kept, c] : prev.map(item => item === previous ? c : item);
     try {
       await savePlant({ ...p, checkups });
       p.checkups = checkups;
@@ -3009,7 +3097,7 @@ async function docLogNote(p, cause, status) {
   } });
 }
 async function docPause(p, status, days = 5) {
-  const group = docDays('Pause watering for', [3, 5, 7], days);
+  const group = docDays('Pause watering for', CARE_DELAYS.pause, days);
   const n = await ask({ title: 'Pause watering?', body: `${p.name} won’t show as due until then. Check the soil before you water again.`, content: [group],
     collect: () => Number(group.querySelector('input:checked').value), confirmLabel: 'Pause watering' });
   if (!n) return;
@@ -3025,7 +3113,7 @@ async function docPause(p, status, days = 5) {
 async function docRemind(p, status) {
   const c = docRecord();
   if (!c) { saveFailed(new Error('check-up not saved')); return; }
-  const group = docDays('Re-check in', [3, 7, 14], 7);
+  const group = docDays('Re-check in', CARE_DELAYS.recheck, 7);
   const n = await ask({ title: 'Remind me to re-check', body: `Today will ask how ${p.name} is doing.`, content: [group],
     collect: () => Number(group.querySelector('input:checked').value), confirmLabel: 'Set reminder' });
   if (!n) return;
@@ -3163,7 +3251,7 @@ function viewSettings() {
 
   const importI = h('input', { type: 'file', accept: 'application/json,.json', id: 's-import', class: 'sr-only', onchange: importJSON });
   const backup = panel('backup', 'download', 'Backup & restore', state.meta.lastBackup ? 'Last saved ' + date(state.meta.lastBackup) : 'No backup yet',
-    help('Your plants and photos are stored on this device. Export a copy before changing phones. Recent scans stay on this device. Importing replaces your current collection.'),
+    help('Your plants and photos are stored on this device. Export a copy before changing phones. Recent scans are not part of backups: the last eight stay on this device only. Importing replaces your current collection.'),
     h('div', { class: 'btn-col' },
       h('button', { type: 'button', class: 'btn secondary wide', onclick: exportJSON }, icon('download'), 'Export backup'),
       importI, h('label', { for: 's-import', class: 'btn secondary wide' }, icon('upload'), 'Import backup')));
@@ -3352,18 +3440,42 @@ async function buildBackup() {
   render(false);
   toast(how === 'shared' ? 'Backup ready. Choose "Save to Files" to keep it.' : 'Backup file saved');
 }
+/* The local day a backup was made (its exportedAt is UTC), or today if missing, unreadable or in the future. */
+function backupDay(exportedAt, t = todayKey()) {
+  const ms = typeof exportedAt === 'string' ? Date.parse(exportedAt) : NaN;
+  if (!Number.isFinite(ms)) return t;
+  const d = new Date(ms), key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return isKey(key) && key <= t ? key : t;
+}
+/* Restore keeps every future date exactly as stored, as long as some action could have set it by the day the
+ * backup was made (base + the longest choice in CARE_DELAYS). Past dates stay: they no longer change anything.
+ * Further out is impossible: a pause or feed snooze is dropped (the plant asks for a soil check as usual) and an
+ * open follow-up is kept but due today, so a check-up is never quietly closed. Malformed dates were already
+ * dropped by normalizePlant(). */
+function boundCareDates(p, base, t = todayKey()) {
+  const limit = field => addDays(base, MAX_AHEAD[field]);
+  if (p.snoozeUntil && p.snoozeUntil > limit('snoozeUntil')) p.snoozeUntil = null;
+  if (p.feedSnoozeUntil && p.feedSnoozeUntil > limit('feedSnoozeUntil')) delete p.feedSnoozeUntil;
+  for (const c of p.checkups) if (c.followUp && c.followUp > limit('followUp')) c.followUp = c.outcome ? null : t;
+  return p;
+}
+function healthSaveMessage(p, date) {
+  const list = (p.health || []).filter(x => x.date !== date);
+  const base = `Color check saved for ${p.name}`;
+  return list.length >= MAX_HEALTH ? `${base}. Windowsill keeps the latest ${MAX_HEALTH} checks, so the one from ${fmt(list[0].date)} was replaced.` : base;
+}
 function importJSON(e) { return withBackupLock('importing', () => restoreBackup(e)); }
 async function restoreBackup(e) {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   let data;
   try { data = JSON.parse(await f.text()); if (!data || data.app !== 'windowsill' || !Array.isArray(data.plants)) throw new Error('not a backup'); }
   catch (x) { toast('That file does not look like a Windowsill backup.'); return; }
-  const t = todayKey(), ids = new Set();
+  const t = todayKey(), ids = new Set(), base = backupDay(data.exportedAt, t);
   const plants = data.plants.filter(p => p && typeof p === 'object' && !Array.isArray(p) && typeof p.name === 'string' && p.name.trim()).map(normalizePlant).map(p => {
     if (ids.has(p.id)) p.id = uid(); ids.add(p.id);                    // duplicate ids would silently merge two plants
     if (p.acquiredDate > t) p.acquiredDate = t;                        // nothing from the future (wrong clock / edited file)
     p.log = p.log.filter(x => x.date <= t); p.health = p.health.filter(x => x.date <= t); p.growth = p.growth.filter(g => g.date <= t); p.checkups = p.checkups.filter(c => c.date <= t);
-    if (p.snoozeUntil && p.snoozeUntil > addDays(t, 3)) p.snoozeUntil = null;
+    boundCareDates(p, base, t);
     return p;
   });
   let damaged = data.plants.length !== plants.length, photos = 0;
