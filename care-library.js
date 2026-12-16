@@ -797,13 +797,19 @@ function doctorQuestions(symptoms, flags = {}) {
 
 /* diagnose({ symptoms: [keys], answers: { q: value }, flags: { flag: sentence } }) -> ranked causes:
  * [{ key, score, conf: 'Likely'|'Possible'|'Less likely', why: [{ id, w, text }] }], best first, never empty. */
-// Why winter points to this cause. Causes not listed use the log's own sentence (plants drink and grow less).
-const WINTER_WHY = {
-  cold: 'Winter drafts from windows and doors are common',
-  humidity: 'Heating dries out the air in winter',
-  heat: 'Heaters and vents run a lot in winter',
-  lowlight: 'Winter days are short, so there’s less light',
-  mites: 'Spider mites like dry indoor air in winter'
+// Context reasons written for the cause they sit under. The log's own sentence is used only where nothing here applies.
+// Every cause with a winter weight has its own winter line (the log's "Winter pace is on…" explains none of them well),
+// and a trait that supports two causes reads differently under each. tests/doctor-engine.spec.js keeps them all unique.
+const CAUSE_WHY = {
+  overwater: { 'c:winter': 'Plants drink less in winter, so the soil stays wet longer' },
+  rootrot: { 'c:winter': 'Soil stays cold and wet longer in winter, and that’s when roots rot' },
+  lowlight: { 'c:winter': 'Winter days are short, so there’s less light' },
+  humidity: { 'c:winter': 'Heating dries out the air in winter' },
+  cold: { 'c:winter': 'Winter drafts from windows and doors are common' },
+  heat: { 'c:winter': 'Heaters and vents run a lot in winter' },
+  salts: { 'c:tapWater': 'Plants that are fussy about tap water show mineral buildup early' },
+  mites: { 'c:winter': 'Spider mites like dry indoor air in winter', 'c:humidity': 'Plants that love humid air are a favorite of spider mites' },
+  dormancy: { 'c:winter': 'Most houseplants slow down and rest through the winter months' }
 };
 function diagnose({ symptoms = [], answers = {}, flags = {}, fromLog = {} }) {
   const present = new Map(); // evidence id -> sentence
@@ -815,7 +821,7 @@ function diagnose({ symptoms = [], answers = {}, flags = {}, fromLog = {} }) {
   for (const [f, text] of Object.entries(flags)) if (DOC_FLAGS.includes(f) && text) present.set('c:' + f, text);
   const ranked = CAUSES.map((c, order) => {
     let score = 0; const why = [];
-    for (const [id, w] of Object.entries(c.ev)) if (present.has(id)) { score += w; if (w > 0) why.push({ id, w, text: (id === 'c:winter' && WINTER_WHY[c.key]) || present.get(id) }); }
+    for (const [id, w] of Object.entries(c.ev)) if (present.has(id)) { score += w; if (w > 0) { const own = (CAUSE_WHY[c.key] || {})[id]; why.push(own ? { id, w, text: own, own: true } : { id, w, text: present.get(id) }); } }
     // What she felt in the soil beats every other clue: damp or wet rules out thirst, dry rules out too much water.
     if ((c.key === 'underwater' && ['damp', 'wet'].includes(answers.soil)) || (c.key === 'overwater' && answers.soil === 'dry')) score = Math.min(score, -1);
     why.sort((a, b) => b.w - a.w || (a.id < b.id ? -1 : 1));
