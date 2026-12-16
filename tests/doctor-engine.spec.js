@@ -4,7 +4,7 @@ const { test, expect } = require('@playwright/test');
 
 const ctx = vm.createContext({ console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'care-library.js'), 'utf8') +
-  '\n;this.E = { diagnose, doctorQuestions, CAUSES, CAUSE_BY_KEY, DOC_SYMPTOMS, DOC_QUESTIONS, CARE_BY_KEY, TRAIT_TIPS };', ctx);
+  '\n;this.E = { diagnose, CAUSE_WHY, doctorQuestions, CAUSES, CAUSE_BY_KEY, DOC_SYMPTOMS, DOC_QUESTIONS, CARE_BY_KEY, TRAIT_TIPS };', ctx);
 const E = ctx.E;
 const traitFlags = key => Object.fromEntries(Object.keys(E.CARE_BY_KEY[key].traits).map(t => [t, `${E.CARE_BY_KEY[key].name} trait`]));
 const run = (symptoms, answers = {}, flags = {}) => E.diagnose({ symptoms, answers, flags });
@@ -123,6 +123,35 @@ test('winter reasons explain the cause they sit under', () => {
   const uses = E.CAUSES.filter(c => c.ev['c:winter'] > 0).map(c => c.key), same = [];
   const r = run(['nogrowth'], {}, { winter: generic });
   for (const k of uses) if (r.find(x => x.key === k).why.find(w => w.id === 'c:winter').text === generic) same.push(k);
-  expect(same.sort()).toEqual(['dormancy', 'overwater', 'rootrot']);   // only the watering and rest causes
+  expect(same).toEqual([]);   // every cause has its own winter line now
   expect(r.find(x => x.key === 'cold').why[0].text).toBe('Winter drafts from windows and doors are common');
+});
+
+// Facts from her own log read the same under every cause they support. Seasons and species traits are explanations,
+// so each cause they support needs its own sentence (one cause may keep the flag's own sentence, except winter).
+const FACT_FLAGS = ['recent', 'overdue', 'repotted', 'longPot', 'newPlant', 'fedRecently', 'notFed', 'scanYellow', 'scanBrown', 'rotProne'];
+test('no two causes share a seasonal or trait reason, and none falls back to the generic winter line', () => {
+  const seen = new Map(), dup = [], fallback = {}, missing = [];
+  for (const [cause, reasons] of Object.entries(E.CAUSE_WHY)) {
+    expect(E.CAUSE_BY_KEY[cause], cause).toBeTruthy();
+    for (const [id, text] of Object.entries(reasons)) {
+      expect(E.CAUSE_BY_KEY[cause].ev[id], `${cause} ${id} has no positive weight`).toBeGreaterThan(0);
+      const t = text.toLowerCase().trim();
+      if (seen.has(t)) dup.push(`${cause} ${id} = ${seen.get(t)}`); else seen.set(t, `${cause} ${id}`);
+      expect(text, `${cause} ${id}`).not.toMatch(/\.$|^\s|\s$/);
+    }
+  }
+  for (const c of E.CAUSES) for (const [id, w] of Object.entries(c.ev)) {
+    if (w <= 0 || !id.startsWith('c:') || FACT_FLAGS.includes(id.slice(2)) || (E.CAUSE_WHY[c.key] || {})[id]) continue;
+    if (id === 'c:winter') missing.push(c.key); else (fallback[id] = fallback[id] || []).push(c.key);
+  }
+  expect(dup).toEqual([]);
+  expect(missing).toEqual([]);
+  expect(Object.entries(fallback).filter(([, ks]) => ks.length > 1)).toEqual([]);
+  // And the engine really shows each one under its cause.
+  const flags = Object.fromEntries(['winter', 'humidity', 'tapWater', 'moveSensitive', 'rotProne'].map(f => [f, `log line for ${f}`]));
+  for (const [cause, reasons] of Object.entries(E.CAUSE_WHY)) for (const [id, text] of Object.entries(reasons)) {
+    const all = E.diagnose({ symptoms: [], answers: {}, flags: { [id.slice(2)]: flags[id.slice(2)] } }).find(r => r.key === cause);
+    expect(all.why.find(w => w.id === id), `${cause} ${id}`).toMatchObject({ text, own: true });
+  }
 });

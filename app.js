@@ -3057,7 +3057,7 @@ function docResult() {
 }
 let tickSave = Promise.resolve();
 // "Because the soil is wet or soggy." Log facts start with the plant's name, so those keep their capital.
-const becauseText = w => `Because ${/^([sa]:|c:(winter|growing)$)/.test(w.id) ? w.text[0].toLowerCase() + w.text.slice(1) : w.text}.`;
+const becauseText = w => `Because ${(w.own || /^([sa]:|c:(winter|growing)$)/.test(w.id)) ? w.text[0].toLowerCase() + w.text.slice(1) : w.text}.`;
 function announce2(text) { // polite screen-reader line for a new result (the toast region is for toasts)
   let el = document.getElementById('doc-live');
   if (!el) { el = h('div', { id: 'doc-live', class: 'sr-only', role: 'status', 'aria-live': 'polite' }); document.body.append(el); }
