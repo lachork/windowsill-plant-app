@@ -1416,3 +1416,13 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
   .scan-thumbs { gap: 3px; }
   .scan-side .scan-glass { padding-inline: 8px; }
 }
+
+/* Soil checks and "Why today?" (1.16) */
+.soil-seg { flex-wrap: wrap; }
+.soil-seg .seg-opt { flex: 1 1 calc(50% - 4px); }
+.why { margin-top: 8px; }
+.why summary, .left-out summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-weight: 700; color: var(--green-ink); }
+.why ul, .left-out ul { margin: 0 0 8px; }
+.why .link-btn { min-height: 44px; }
+.left-out { margin: 0 0 8px; }
+.left-out p { margin: 0 0 4px; }

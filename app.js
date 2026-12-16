@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.15.14';
+const APP_VERSION = '1.16.0';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -434,7 +434,52 @@ const needsSoilCheck = p => p.waterUnknown && !lastOf(p, 'water');
 const WET_CAUSES = ['overwater', 'rootrot'];
 function wetHold(p) {
   const c = p.checkups?.at(-1); // previews (Add plant) have no check-ups
-  return !!c && (WET_CAUSES.includes(c.topCause) || c.answers.soil === 'wet') && c.outcome !== 'better' && !((lastOf(p, 'water') || '') > c.date);
+  if (!c || !(WET_CAUSES.includes(c.topCause) || c.answers.soil === 'wet') || c.outcome === 'better' || (lastOf(p, 'water') || '') > c.date) return false;
+  const o = lastObservation(p); // 1.16: a soil check after the check-up that found it dry ends the hold
+  return !(o && o.date >= c.date && o.condition === 'dry');
+}
+/* ---------- Soil checks (1.16) ---------- */
+const SOIL = { dry: 'Dry', damp: 'Damp', wet: 'Wet', unsure: 'Not sure' };
+const OBS_SOURCES = ['check', 'stillDamp'];
+const MAX_OBS = 120; // the oldest goes when a new one is added past this (a soil check is a small note, not a record she keeps)
+function lastObservation(p) { const list = p.observations || []; let best = null; for (const o of list) if (!best || o.date >= best.date) best = o; return best; }
+const shortDay = k => fmt(k, { weekday: 'short', month: 'short', day: 'numeric' });
+const winterWhy = () => state.settings.winterMode === 'on' ? 'turned on in Settings' : state.settings.hemisphere === 'south' ? 'May to August' : 'November to February';
+/* "Why today?": the facts the due date is built from, in her words (dueDate, intervalOn, isWinterOn, snooze, wet hold). */
+function whyRows(p) {
+  const t = todayKey(), rows = [];
+  if (needsSoilCheck(p)) rows.push('No watering is logged yet, so there are no days to count. A soil check tells you where to start.');
+  else {
+    const last = lastOf(p, 'water'), start = last || p.acquiredDate || t, base = baseInterval(p), iv = intervalOn(p, start), ago = diffDays(start, t);
+    rows.push(last ? `Last watered ${shortDay(last)} (${ago === 0 ? 'today' : ago === 1 ? 'yesterday' : ago + ' days ago'}).`
+      : `No watering logged since you added it on ${shortDay(start)}.`);
+    rows.push(iv !== base ? `Your schedule is every ${plural(base, 'day')}, and ${iv} at winter pace (${winterWhy()}).` : `Your schedule is every ${plural(base, 'day')}.`);
+    const next = nextWater(p);
+    rows.push(next < t ? `So the next soil check was due ${shortDay(next)}.` : next === t ? 'So the next soil check is due today.' : `So the next soil check is ${shortDay(next)}.`);
+  }
+  if (p.snoozeUntil && p.snoozeUntil >= t && p.snoozeUntil > nextWater(p)) rows.push(`You chose to wait until ${shortDay(p.snoozeUntil)}.`);
+  if (wetHold(p)) rows.push(`The check-up on ${shortDay(p.checkups.at(-1).date)} found it too wet, so it asks for a soil check instead of calling it late.`);
+  const o = lastObservation(p);
+  if (o) rows.push(`Last soil check: ${SOIL[o.condition].toLowerCase()} on ${shortDay(o.date)}.`);
+  return rows;
+}
+/* Damp when due (1.16): 3+ watering cycles in the last 120 days where she found the soil damp or wet on or after the
+ * due day suggest 2 more days. Only a suggestion: nothing changes until she taps Update (and that has Undo). */
+const DAMP_WINDOW = 120;
+function dampSuggestion(p) {
+  const t = todayKey();
+  if (p.suggestDismissedUntil && p.suggestDismissedUntil > t) return null;
+  const waters = [...new Set(p.log.filter(e => e.type === 'water').map(e => e.date))].sort();
+  const from = addDays(t, -DAMP_WINDOW), cycles = new Map();
+  for (const o of p.observations || []) {
+    if (o.date < from || o.date > t || (o.condition !== 'damp' && o.condition !== 'wet')) continue;
+    const before = waters.filter(d => d < o.date).at(-1);
+    if (!before || diffDays(before, o.date) < intervalOn(p, before)) continue; // checked early: says nothing about the schedule
+    if (!cycles.has(before) || o.date < cycles.get(before)) cycles.set(before, o.date); // one per watering cycle
+  }
+  if (cycles.size < 3) return null;
+  const base = baseInterval(p), days = Math.min(90, base + 2);
+  return { days, count: cycles.size, dates: [...cycles.values()].sort() };
 }
 const checkSoilFirst = p => needsSoilCheck(p) || wetHold(p);
 function nextWater(p) {
@@ -876,8 +921,10 @@ async function snooze(p, type = 'water', c) {
     collect: () => Number(group.querySelector('input:checked').value), confirmLabel: 'Check again later' });
   if (!n) return;
   const target = c || p, field = c ? 'followUp' : type === 'feed' ? 'feedSnoozeUntil' : 'snoozeUntil';
-  const prev = target[field];
   const until = addDays(todayKey(), n);
+  // "Still damp" is a soil check too (1.16): it is remembered with the pause, and one Undo takes back both.
+  if (!c && type === 'water') return recordSoil(p, 'damp', until, 'stillDamp');
+  const prev = target[field];
   target[field] = until;
   try { await savePlant(p); } catch (e) { target[field] = prev; render(false); saveFailed(e); return; }
   render(false); updateBadge();
@@ -886,6 +933,54 @@ async function snooze(p, type = 'water', c) {
     try { await savePlant(p); } catch (e) { target[field] = cur; saveFailed(e); return; }
     render(false); updateBadge(); toast('Undone');
   } });
+}
+/* Check soil (1.16): she says what the soil feels like. Dry never logs a watering (only the Water button does);
+ * damp or wet pauses watering for 1-3 days like "Still damp". Every answer is kept in p.observations. */
+async function checkSoil(p) {
+  const radio = (name, value, text) => h('label', { class: 'seg-opt' }, h('input', { type: 'radio', name, value }), h('span', { text }));
+  const soil = h('div', { class: 'seg soil-seg', role: 'radiogroup', 'aria-label': 'How does the soil feel?' },
+    Object.entries(SOIL).map(([k, text]) => radio('soil', k, text)));
+  const daysLabel = h('p', { class: 'label', id: 'soil-days-label', text: 'Check again in', hidden: true });
+  const days = h('div', { class: 'seg', role: 'radiogroup', 'aria-labelledby': 'soil-days-label', hidden: true },
+    CARE_DELAYS.stillDamp.map(n => radio('soil-days', n, n === 1 ? '1 day' : `${n} days`)));
+  const picked = () => soil.querySelector('input:checked')?.value;
+  soil.addEventListener('change', () => {
+    const v = picked(), wait = v === 'damp' || v === 'wet';
+    days.hidden = daysLabel.hidden = !wait;
+    if (wait) days.querySelector(`input[value="${v === 'wet' ? 3 : 2}"]`).checked = true;
+  });
+  const why = whyRows(p);
+  const res = await ask({ title: `Check ${p.name}’s soil`, body: 'Push a finger about an inch into the soil. How does it feel?',
+    content: [soil, daysLabel, days, why.length ? h('details', { class: 'why why-dialog' }, h('summary', { text: 'Why today?' }),
+      h('ul', { class: 'bullets' }, why.map(text => h('li', { text })))) : null],
+    collect: () => {
+      const v = picked();
+      if (!v) return { error: 'Choose how the soil feels.', el: soil.querySelector('input') };
+      return { condition: v, days: days.hidden ? 0 : Number(days.querySelector('input:checked').value) };
+    }, confirmLabel: 'Save' });
+  if (res) recordSoil(p, res.condition, res.days ? addDays(todayKey(), res.days) : null, 'check');
+}
+async function recordSoil(p, condition, until, source) {
+  const key = p.id + ':soil';
+  if (inFlight.has(key)) return;
+  inFlight.add(key);
+  try {
+    const t = todayKey(), prevObs = p.observations, prevSnooze = p.snoozeUntil;
+    const o = { id: uid(), date: t, condition, source, ...(until ? { recheckUntil: until } : {}) };
+    p.observations = [...(p.observations || []), o].slice(-MAX_OBS);
+    if (until) p.snoozeUntil = until;
+    else if (condition === 'dry' && p.snoozeUntil > t) p.snoozeUntil = null; // dry now: no reason to keep waiting
+    try { await savePlant(p); } catch (e) { p.observations = prevObs; p.snoozeUntil = prevSnooze; render(false); saveFailed(e); return; }
+    render(false); updateBadge();
+    const msg = until ? `Checking ${p.name} again ${fmt(until, { weekday: 'long' })}`
+      : condition === 'dry' ? `Dry soil noted. ${p.name} is ready for water.` : `Soil check saved for ${p.name}`;
+    toast(msg, { label: 'Undo', fn: async () => {
+      const curObs = p.observations, curSnooze = p.snoozeUntil;
+      p.observations = (p.observations || []).filter(x => x.id !== o.id); p.snoozeUntil = prevSnooze;
+      try { await savePlant(p); } catch (e) { p.observations = curObs; p.snoozeUntil = curSnooze; saveFailed(e); return; }
+      render(false); updateBadge(); toast('Undone');
+    } });
+  } finally { inFlight.delete(key); }
 }
 async function backdate(p) {
   const t = todayKey();
@@ -1228,7 +1323,7 @@ function dailyCare(items, t, sort = true) {
       if (!c.outcome && c.followUp) tasks.push({ p, c, type: 'check', d: diffDays(t, c.followUp) });
     }
   }
-  if (sort) tasks.sort((a, b) => a.d - b.d || a.p.name.localeCompare(b.p.name));
+  if (sort) tasks.sort((a, b) => a.d - b.d || a.p.name.localeCompare(b.p.name) || a.type.localeCompare(b.type) || a.p.id.localeCompare(b.p.id)); // 1.16: same order every time
   return { done, pending: tasks.filter(x => x.d <= 0), tasks };
 }
 
@@ -1302,11 +1397,12 @@ async function chooseOutcome(p, c) {
 function careTask({ p, c, type, d }, draw) {
   const water = type === 'water';
   const label = c ? 'Check in' : water ? 'Water' : 'Feed';
-  const later = () => snooze(p, type, c);
+  const soilFirst = water && checkSoilFirst(p); // 1.16: these ask what the soil feels like instead of "Still damp"
+  const later = () => soilFirst ? checkSoil(p) : snooze(p, type, c);
   const complete = () => c ? chooseOutcome(p, c) : logAction(p, type);
   const delay = h('button', { class: 'link-btn', type: 'button', onclick: later,
-    'aria-label': water ? p.name + ': soil still damp, check again later' : 'Postpone ' + label.toLowerCase() + ' for ' + p.name },
-    water ? 'Still damp' : 'Later');
+    'aria-label': soilFirst ? 'Check soil for ' + p.name : water ? p.name + ': soil still damp, check again later' : 'Postpone ' + label.toLowerCase() + ' for ' + p.name },
+    soilFirst ? 'Check soil' : water ? 'Still damp' : 'Later');
   const row = c ? followUpCard(p, c, delay) : h('div', { class: 'row' },
     h('a', { class: 'row-link', href: '#/plant/' + encodeURIComponent(p.id) }, thumbEl(p, 'thumb', draw),
       h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }),
@@ -1387,6 +1483,11 @@ function viewToday(previous) {
   const needs = h('section', { class: 'section', 'aria-labelledby': 'h-needs' },
     h('div', { class: 'section-head' }, h('h2', { id: 'h-needs', text: 'Today’s care' }),
       due.length >= 2 ? h('button', { class: 'btn water small water-all', type: 'button', onclick: () => waterAll(due.map(x => x.p)) }, `Water all (${due.length})`) : null));
+  const leftOut = shelfOrder.filter(x => x.d <= 0 && checkSoilFirst(x.p));
+  if (due.length >= 2 && leftOut.length) needs.append(h('details', { class: 'left-out' }, // 1.16: say who Water all skips, and why
+    h('summary', { text: `Water all leaves out ${plural(leftOut.length, 'plant')}` }),
+    h('p', { class: 'muted', text: 'Check the soil of these first:' }),
+    h('ul', { class: 'bullets' }, leftOut.map(({ p }) => h('li', { text: `${p.name}: ${needsSoilCheck(p) ? 'last watering unknown' : 'too wet at its check-up'}` })))));
   if (pending.length) {
     needs.append(h('p', { class: 'swipe-tip muted', text: 'Swipe right to log care or left to postpone.' }),
       h('ul', { class: 'rows care-list' }, pending.map(task => task.c ? careTask(task, draw) : row(task.p, task.type, () => careTask(task, draw)))));
@@ -1825,7 +1926,11 @@ function profileStats(p) {
     h('div', { class: 'water-card stat stat-water' },
       h('span', { class: 'stat-label' }, icon('water'), label), h('strong', { text: value }), h('small', { text: sub }), bar || null,
       h('div', { class: 'water-row' }, water,
-        d <= 0 ? h('button', { type: 'button', class: 'btn secondary still-damp', onclick: () => snooze(p) }, 'Still damp') : null)));
+        d <= 0 ? checkSoilFirst(p) ? h('button', { type: 'button', class: 'btn secondary still-damp', onclick: () => checkSoil(p) }, 'Check soil')
+          : h('button', { type: 'button', class: 'btn secondary still-damp', onclick: () => snooze(p) }, 'Still damp') : null),
+      h('details', { class: 'why' }, h('summary', { text: d <= 0 ? 'Why today?' : 'Why this date?' }),
+        h('ul', { class: 'bullets' }, whyRows(p).map(text => h('li', { text }))),
+        d > 0 || !checkSoilFirst(p) ? h('button', { type: 'button', class: 'link-btn', onclick: () => checkSoil(p) }, 'Record a soil check') : null)));
 }
 
 function profileFacts(p) {
@@ -2027,6 +2132,15 @@ function profileActions(p) {
       h('label', { class: 'action', for: 'growth-input' }, icon('camera'), 'Photo'), act('note', 'Note'), more));
 }
 
+async function updateSchedule(p, days) {
+  const prev = { waterEveryDays: p.waterEveryDays, suggestDismissedUntil: p.suggestDismissedUntil };
+  try { await savePlant({ ...p, waterEveryDays: days, suggestDismissedUntil: null }); } catch (e) { saveFailed(e); return; }
+  p.waterEveryDays = days; p.suggestDismissedUntil = null; render(false); updateBadge();
+  toast(`${p.name} now gets water every ${days} days`, { label: 'Undo', fn: async () => {
+    try { await savePlant({ ...p, ...prev }); } catch (e) { saveFailed(e); return; }
+    Object.assign(p, prev); render(false); updateBadge(); toast('Undone');
+  } });
+}
 function profileCare(p, sp) {
   const wrap = h('div');
   const sug = scheduleSuggestion(p);
@@ -2037,15 +2151,24 @@ function profileCare(p, sp) {
       ? `You usually water ${p.name} about every ${Math.round(sug * 1.3)} days at winter pace (${sug} the rest of the year). Update the schedule?`
       : `You usually water ${p.name} every ${sug} days. Update the schedule?` }),
     h('div', { class: 'btn-row' },
-      h('button', { type: 'button', class: 'btn primary small', onclick: async () => {
-        try { await savePlant({ ...p, waterEveryDays: sug, suggestDismissedUntil: null }); } catch (e) { saveFailed(e); return; }
-        p.waterEveryDays = sug; p.suggestDismissedUntil = null; render(false); updateBadge(); toast(`${p.name} now gets water every ${sug} days`);
-      } }, `Update to ${sug} days`),
+      h('button', { type: 'button', class: 'btn primary small', onclick: () => updateSchedule(p, sug) }, `Update to ${sug} days`),
       h('button', { type: 'button', class: 'btn ghost small', onclick: async () => {
         const until = addDays(todayKey(), 60);
         try { await savePlant({ ...p, suggestDismissedUntil: until }); } catch (e) { saveFailed(e); return; }
         p.suggestDismissedUntil = until; render(false);
       } }, `Keep ${p.waterEveryDays}`)))));
+
+  const damp = !sug && dampSuggestion(p);
+  if (damp) wrap.append(h('div', { class: 'pad' }, h('aside', { class: 'suggest', 'aria-label': 'Schedule suggestion' },
+    h('p', { text: `The soil was still damp when ${p.name} was due ${damp.count} times in the last ${DAMP_WINDOW} days. Water every ${damp.days} days instead of ${baseInterval(p)}?` }),
+    h('p', { class: 'muted small', text: 'Soil checks: ' + damp.dates.map(k => fmt(k)).join(', ') }),
+    h('div', { class: 'btn-row' },
+      h('button', { type: 'button', class: 'btn primary small', onclick: () => updateSchedule(p, damp.days) }, `Update to ${damp.days} days`),
+      h('button', { type: 'button', class: 'btn ghost small', onclick: async () => {
+        const until = addDays(todayKey(), 60);
+        try { await savePlant({ ...p, suggestDismissedUntil: until }); } catch (e) { saveFailed(e); return; }
+        p.suggestDismissedUntil = until; render(false);
+      } }, `Keep ${baseInterval(p)}`)))));
 
   // Care card
   const care = h('section', { class: 'section', 'aria-labelledby': 'h-care' }, h('h2', { id: 'h-care', text: 'Care guide' }));
@@ -2288,7 +2411,7 @@ function readPlantDraft(key) {
 }
 function persistPlantDraft(draft) {
   if (state.draft !== draft) return;
-  const { newPhoto, growth, checkups, log, health, restored, ...fields } = draft;
+  const { newPhoto, growth, checkups, log, health, observations, restored, ...fields } = draft;
   fields.savedAt = Date.now();
   try { localStorage.setItem(PLANT_DRAFT_KEY, JSON.stringify(fields)); } catch {}
 }
@@ -2695,7 +2818,11 @@ function normalizePlant(x) {
     ...(isKey(x.feedSnoozeUntil) ? { feedSnoozeUntil: x.feedSnoozeUntil } : {}),
     snoozeUntil: isKey(x.snoozeUntil) ? x.snoozeUntil : null,
     suggestDismissedUntil: isKey(x.suggestDismissedUntil) ? x.suggestDismissedUntil : null,
-    checkups: (Array.isArray(x.checkups) ? x.checkups : []).map(normalizeCheckup).filter(Boolean) // never trimmed here: see makeRoomForCheckup()
+    checkups: (Array.isArray(x.checkups) ? x.checkups : []).map(normalizeCheckup).filter(Boolean), // never trimmed here: see makeRoomForCheckup()
+    // Soil checks she recorded (1.16). Watering stays in log: an observation never counts as a watering.
+    observations: (Array.isArray(x.observations) ? x.observations : []).filter(o => o && isKey(o.date) && own(SOIL, o.condition))
+      .map(o => ({ id: pid(o.id) || uid(), date: o.date, condition: o.condition, source: OBS_SOURCES.includes(o.source) ? o.source : 'check',
+        ...(isKey(o.recheckUntil) ? { recheckUntil: o.recheckUntil } : {}) }))
   };
 }
 
@@ -2775,6 +2902,8 @@ function doctorPrefill(p, f) {
   const light = { low: 'dim', 'bright indirect': 'bright', direct: 'direct' }[p.light]; if (light) a.light = light;
   const rep = lastOf(p, 'repot'); // the question asks about the last month; the repotted flag looks back 45 days
   if (f.repotted && rep && diffDays(rep, todayKey()) <= 30) a.change = 'repotted'; else if (f.newPlant) a.change = 'new'; else if (f.fedRecently) a.change = 'fed';
+  const o = lastObservation(p); // 1.16: a soil check from today answers the soil question (soil changes too fast to use an older one)
+  if (o && o.date === todayKey() && o.condition !== 'unsure') a.soil = o.condition;
   return a;
 }
 function startCheckup(p, preset = []) {
@@ -3635,7 +3764,7 @@ async function restoreBackup(e) {
   const plants = kept.map(normalizePlant).map(p => {
     if (ids.has(p.id)) p.id = uid(); ids.add(p.id);                    // duplicate ids would silently merge two plants
     if (p.acquiredDate > t) p.acquiredDate = t;                        // nothing from the future (wrong clock / edited file)
-    p.log = p.log.filter(x => x.date <= t); p.health = p.health.filter(x => x.date <= t); p.growth = p.growth.filter(g => g.date <= t); p.checkups = p.checkups.filter(c => c.date <= t);
+    p.log = p.log.filter(x => x.date <= t); p.health = p.health.filter(x => x.date <= t); p.growth = p.growth.filter(g => g.date <= t); p.checkups = p.checkups.filter(c => c.date <= t); p.observations = p.observations.filter(o => o.date <= t);
     boundCareDates(p, base, t);
     return p;
   });
@@ -3655,7 +3784,7 @@ async function restoreBackup(e) {
     }
   }
   const skippedHistory = futurePhotos > 0 || kept.some((raw, i) => // kept[i] is the backup entry plants[i] came from
-    ['log', 'checkups', 'health'].some(key => raw[key] != null &&
+    ['log', 'checkups', 'health', 'observations'].some(key => raw[key] != null &&
       (!Array.isArray(raw[key]) || raw[key].length !== plants[i][key].length)));
   if ((data.counts != null || data.version === APP_VERSION) && (!data.counts || damaged || data.counts.plants !== plants.length || data.counts.photos !== photos + futurePhotos ||
       photos !== plants.reduce((n, p) => n + !!p.photo + !!p.thumb + p.growth.length, 0))) {
