@@ -93,13 +93,13 @@ test('Today loads upcoming art on demand, keeps unchanged rows and protects bulk
 
 test('search retains matching cards on each keystroke @webkit', async ({ page }) => {
   await boot(page, { hash: '#/plants' });
-  await seed(page, [{ name: 'Fern' }, { name: 'Mint' }]);
+  await seed(page, [{ name: 'Fern' }, { name: 'Mint' }, ...Array.from({ length: 7 }, (_, i) => ({ name: 'Pot ' + i }))]); // 1.22: search shows from 9 plants
   await page.evaluate(() => { window.first = document.querySelector('.card'); });
   await page.fill('#plant-search', 'fe');
   await expect(page.locator('.card-name')).toHaveText('Fern');
   expect(await page.evaluate(() => window.first === document.querySelector('.card'))).toBe(true);
   await page.fill('#plant-search', '');
-  await expect(page.locator('.card-name')).toHaveText(['Fern', 'Mint']);
+  await expect(page.locator('.card-name')).toHaveText(['Fern', 'Mint', ...Array.from({ length: 7 }, (_, i) => 'Pot ' + i)]);
 });
 
 test('a filtered offscreen card draws when it becomes visible in either layout @webkit', async ({ page }) => {

@@ -195,7 +195,7 @@ test('control highlights and Doctor progress remain centered at phone widths @we
     await page.click('[data-tab=doctor]');
     const bar = await page.locator('.doc-progress').boundingBox();
     expect(Math.abs(bar.x * 2 + bar.width - width)).toBeLessThan(1);
-    await page.evaluate(() => { location.hash = '#/add'; });
+    await page.evaluate(() => { location.hash = '#/edit/' + state.plants[0].id; }); // 1.22: Add is steps in order; Edit keeps the three sections
     await page.waitForSelector('.add-progress');
     for (const b of await page.locator('.add-step').all()) {
       await b.click();

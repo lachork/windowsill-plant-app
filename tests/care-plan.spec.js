@@ -55,7 +55,7 @@ for (const scheme of ['light', 'dark']) test(`scan fills in a schedule that one 
   // A number she types herself is kept when she changes the light afterwards.
   await click(page, 'Continue to care');
   await page.fill('#f-water', '12');
-  await page.selectOption('#f-light', 'low');
+  await page.locator('#f-light input[value=low]').check(); // 1.22: one-tap tiles, not a dropdown
   await expect(page.locator('#f-water')).toHaveValue('12');
   await expect(page.locator('.plan-why').last()).toContainText('Using the numbers you set');
   await page.locator('form').getByRole('button', { name: 'Add to my windowsill' }).click();

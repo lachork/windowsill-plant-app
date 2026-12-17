@@ -1,12 +1,16 @@
-const { test, expect, boot, seed, noHScroll, settled } = require('./helpers');
+const { test, expect, boot, seed, noHScroll, settled, addName, addSave } = require('./helpers');
 
 test('add flow shows botanical preview and restores a customized draft @webkit', async ({ page }) => {
   await boot(page, { hash: '#/add' });
-  await page.getByRole('button', { name: 'Plant library', exact: true }).click();
+  await expect(page.locator('.add-count')).toContainText('Step 1 of 3');           // 1.22: the list is on screen right away
+  await expect(page.locator('.sheet-head button[type=submit]')).toHaveCount(0);    // one button per step, at the bottom
+  await expect(page.locator('.species-opt .sp-bot')).toHaveCount(0);               // Latin names only while searching
   await page.fill('#f-species', 'Epipremnum aureum');
   await page.getByRole('button', { name: /Marble Queen pothos/ }).click();
   await expect(page.locator('#f-name')).toBeVisible();
   await expect(page.locator('#f-species')).toBeHidden();
+  await expect(page.locator('.add-count')).toContainText('Step 2 of 3');
+  await expect(page.locator('.sheet-head .link-btn')).toHaveText('Back');
   const initial = await page.locator('.add-preview svg').innerHTML();
   await page.fill('#f-name', 'Marble');
   await page.locator('.add-options summary', { hasText: 'Pot and plant details' }).click();
@@ -32,13 +36,12 @@ test('add flow shows botanical preview and restores a customized draft @webkit',
 test('manual add offers to keep a duplicate, and cancel clears the draft @webkit', async ({ page }) => {
   await boot(page, { hash: '#/add' });
   await seed(page, [{ name: 'Basil' }]);
-  await page.getByRole('button', { name: 'Add manually' }).click();
-  await page.fill('#f-name', 'Basil');
-  await page.locator('.sheet-head button[type=submit]').click();
+  await addName(page, 'Basil');
+  await addSave(page);
   await expect(page.locator('dialog[open]')).toContainText('already has this name');
   await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
   expect(await page.evaluate(() => state.plants.length)).toBe(1);
-  await page.locator('.sheet-head button').first().click();
+  for (const label of ['Back', 'Back', 'Cancel']) { await expect(page.locator('.sheet-head .link-btn')).toHaveText(label); await page.locator('.sheet-head .link-btn').click(); } // step 3 -> 2 -> 1 -> out
   await expect.poll(() => page.evaluate(() => localStorage.getItem('ws-plant-draft'))).toBeNull();
 });
 
@@ -102,7 +105,7 @@ test('Doctor respects a tab change during selection and skips motion when reques
 
 test('a draft restores the optional photo after reopening @webkit', async ({ page }) => {
   await boot(page, { hash: '#/add' });
-  await page.getByRole('button', { name: 'Add manually' }).click();
+  await addName(page);
   const png = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 64;
@@ -114,6 +117,6 @@ test('a draft restores the optional photo after reopening @webkit', async ({ pag
   await page.reload();
   await expect(page.locator('.photo-prev img')).toBeVisible();
   await page.fill('#f-name', 'Fern');
-  await page.locator('.sheet-head button[type=submit]').click();
+  await addSave(page);
   await expect(page.locator('.detail-photo')).toBeVisible();
 });

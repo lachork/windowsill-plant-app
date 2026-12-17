@@ -1,6 +1,6 @@
 // Regression tests for the bugs found in the 1.7.3 audit (AUDIT.md IDs in the titles).
 // Each asserts the CORRECT behaviour; all of them failed on 1.7.2.
-const { test, expect, boot, seed, setTime } = require('./helpers');
+const { test, expect, boot, seed, setTime, addName, addCare, addSave, lastWatered } = require('./helpers');
 test.use({ timezoneId: 'America/New_York' });
 
 // Make IndexedDB writes fail like a full phone does (the transaction aborts, nothing is written).
@@ -47,8 +47,8 @@ test('A02 a failed save (phone full) is reported and not shown as done', async (
   await expect(page.locator('.row-name')).toHaveText(['Thirsty']);          // still in Needs water
   // Add plant while full: the plant is not added, the form stays open with the draft
   await page.evaluate(() => { window.__fail = v => v && v.name === 'Fresh'; location.hash = '#/add'; });
-  await page.getByRole('button', { name: 'Customize', exact: true }).click(); await page.fill('#f-name', 'Fresh');
-  await page.click('.sheet-head button[type="submit"]');
+  await addName(page, 'Fresh');
+  await addSave(page);
   await expect(page.locator('#toast')).toContainText(/couldn.t save|could not save/i);
   expect(await page.evaluate(() => state.plants.length)).toBe(1);
   await expect(page.locator('#f-name')).toHaveValue('Fresh');
@@ -71,8 +71,8 @@ test('A03 prototype keys in a backup (speciesKey "constructor" etc.) cannot brea
 
 test('A04 double-tapping Save adds one plant, double-tapping Water logs once', async ({ page, errors }) => {
   await boot(page, { time: '2027-06-10T09:00', hash: '#/add' });
-  await page.getByRole('button', { name: 'Customize', exact: true }).click(); await page.fill('#f-name', 'Twice');
-  await page.evaluate(() => { const b = document.querySelector('.sheet-head button[type="submit"]'); b.click(); b.click(); });
+  await addName(page, 'Twice'); await addCare(page);
+  await page.evaluate(() => { const b = [...document.querySelectorAll('.add-stage button[type="submit"]')].find(b => b.offsetParent); b.click(); b.click(); });
   await page.waitForSelector('.detail-head');
   expect(await page.evaluate(() => state.plants.length)).toBe(1);
   const [id] = await seed(page, [{ name: 'Tap tap', waterEveryDays: 2, acquiredDate: '2027-06-01', log: [{ type: 'water', date: '2027-06-01' }] }]);
@@ -201,10 +201,10 @@ test('A19 calendar lines: no broken emoji, none over 75 bytes, no line injection
 
 test('A20 Add form left open past midnight still accepts the new today', async ({ page, errors }) => {
   await boot(page, { time: '2027-06-10T23:58', hash: '#/add' });
-  await page.getByRole('button', { name: 'Customize', exact: true }).click(); await page.fill('#f-name', 'Midnight');
+  await addName(page, 'Midnight');
   await setTime(page, '2027-06-11T00:03');
-  await page.getByRole('button', { name: 'Care', exact: true }).click(); await page.selectOption('#f-water-choice', 'date'); await page.fill('#f-last', '2027-06-11');
-  await page.click('.sheet-head button[type="submit"]');
+  await addCare(page); await lastWatered(page, 'date'); await page.fill('#f-last', '2027-06-11');
+  await addSave(page);
   await page.waitForSelector('.detail-head');
   expect(await page.evaluate(() => lastOf(state.plants[0], 'water'))).toBe('2027-06-11');
 });
@@ -213,7 +213,7 @@ test('A21 Reset clears every setting and record, incl. backup dates and plant ID
   await boot(page, { time: '2027-06-10T09:00', hash: '#/settings' });
   await page.evaluate(async () => { for (const [k, v] of [['lastBackup', '2027-06-01'], ['plantnetConsent', true], ['backupNudgeUntil', '2027-06-20']]) { state.meta[k] = v; await DB.setMeta(k, v); } render(false); });
   await page.evaluate(() => { resetAll(); });
-  await page.fill('#dlg-input', 'RESET');
+  await page.fill('#dlg-input', 'ERASE');
   await page.click('dialog[open] .btn.danger');
   await page.waitForSelector('.view.today');
   const m = await page.evaluate(async () => ({ lb: await DB.getMeta('lastBackup'), pc: await DB.getMeta('plantnetConsent'), bn: await DB.getMeta('backupNudgeUntil'), s: state.meta.plantnetConsent }));
@@ -543,7 +543,8 @@ test('A39 "Repotted" is only filled in for the last month; a new greeting does n
   await boot(page, { time: '2027-06-10T11:58' });
   const [old, recent] = await seed(page, [
     { name: 'Six weeks', acquiredDate: '2027-01-01', log: [{ type: 'repot', date: '2027-04-30' }] },
-    { name: 'Three weeks', acquiredDate: '2027-01-01', log: [{ type: 'repot', date: '2027-05-20' }] }]);
+    { name: 'Three weeks', acquiredDate: '2027-01-01', log: [{ type: 'repot', date: '2027-05-20' }] },
+    ...Array.from({ length: 7 }, (_, i) => ({ name: 'Filler ' + i }))]); // 1.22: the search box shows from 9 plants
   expect(await page.evaluate(([a, b]) => [doctorPrefill(byId(a), doctorFlags(byId(a))).change, doctorPrefill(byId(b), doctorFlags(byId(b))).change], [old, recent]))
     .toEqual([undefined, 'repotted']);
   await page.evaluate(() => { location.hash = '#/plants'; });
@@ -695,9 +696,8 @@ test('A46 Check soil with a watering day and a soil answer: one Undo takes back 
   await boot(page, { time: '2027-06-10T09:00' });
   const [id] = await seed(page, [{ name: 'Fern', waterUnknown: true, acquiredDate: '2027-06-10' }]);
   await page.evaluate(id => { checkSoil(byId(id)); }, id);
-  await page.locator('dialog[open] label', { hasText: 'Yesterday' }).click();
-  await page.locator('dialog[open] label', { hasText: 'Damp' }).click();
-  await page.locator('dialog[open] button', { hasText: 'Save' }).click();
+  await page.locator('dialog[open] .choice-btn', { hasText: 'Damp' }).click();      // 1.22: one question, a tap answers it
+  await page.locator('dialog[open] .choice-btn', { hasText: 'Yesterday' }).click(); // then, for a "?" plant, roughly when
   await expect.poll(() => page.evaluate(id => [byId(id).log.length, byId(id).observations.length], id)).toEqual([1, 1]);
   await page.locator('#toast button', { hasText: 'Undo' }).click();
   await expect.poll(() => page.evaluate(id => [byId(id).log.length, byId(id).observations.length, byId(id).snoozeUntil], id)).toEqual([0, 0, null]);
@@ -771,4 +771,14 @@ test('A51 the card menu offers Feed only in the growing season; room chips skip 
   await page.clock.setSystemTime(zonedJune()); await page.evaluate(() => render(false));
   await page.locator('.plant-more').first().click();
   await expect(page.locator('dialog[open] button', { hasText: 'Feed' })).toHaveCount(1);
+});
+
+test('A52 a plant with nothing logged yet shows no stray "null" on its page', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const [id] = await seed(page, [{ name: 'Brand new', waterUnknown: true, acquiredDate: '2027-06-10' }]);
+  await page.evaluate(id => { location.hash = '#/plant/' + id; }, id);
+  await page.waitForSelector('.profile-doctor');
+  await expect(page.locator('.latest-activity')).toHaveCount(0);
+  expect(await page.locator('main').innerText()).not.toMatch(/\bnull\b|\bundefined\b/); // append(null) writes the word
+  expect(errors).toEqual([]);
 });

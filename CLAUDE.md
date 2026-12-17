@@ -151,6 +151,42 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
 - Plant photo hero (1.20, Logan: "smooshed", only a slice showed): starts under the status bar, about square
   (`aspect-ratio: 1`, max 56svh), so a phone photo keeps the whole plant.
 - Press feedback: buttons and cards scale to .97 (transform only, none under reduced motion).
+- Easy to use (1.22, Logan: "as simple as Apple's, for any age"; review: claude.ai/artifact/ADjaj4MyzkzAQMU4DjFJY4). One
+  question per screen, one main button, tools only when there is enough to need them, plain words. Where it differs from
+  older lines in this file, this wins. Styles: the "1.22 Easy to use" block at the end of styles.css.
+  - Add plant = three steps in order (`viewEdit`, no tabs, no header Save; "Step N of 3" + bar; the header button is
+    Cancel on step 1, Back after): 1 "What kind of plant is it?" (camera button, 12 common plants, search, "I don't know
+    what it is"), 2 Name + photo + room + pot ("Continue to care" checks the name there), 3 "Watering <name>" (last
+    watered tiles Today / Yesterday / Earlier / Not sure, light tiles, an "Every [n] days" stepper; feeding and notes sit
+    under "More options"). Edit keeps its tabs and Save. `segPick()` = tile radios (`#f-light`, `#f-water-choice`),
+    `stepper()` = number with − / +. Tests use `addName`, `addCare`, `addSave`, `lastWatered` (helpers.js).
+  - `ask()` takes `opts.choices`: big buttons, a tap answers (no submit). `askClosing` keeps a programmatic close from
+    cancelling the next dialog. Check soil is one question (Dry / Damp / Wet / Not sure: damp pauses 2 days, wet 3, not
+    sure changes nothing); a plant with an unknown last watering gets a second question about when, then ONE Undo.
+    "Still damp" on a row still offers 1-3 days.
+  - When the status says check soil (`checkSoilFirst`), the big button is "Check soil" on Home rows and the water card
+    (`.btn.water.check-soil`); Water is the small link next to it.
+  - Small windowsills stay quiet: Your plants shows search, sort, room chips and the layout toggle from 9 plants
+    (`COLLECTION_TOOLS_FROM`) or while one of them is in use; History shows search and chips from 10 entries
+    (`HISTORY_TOOLS_FROM`). The Add button has a word ("Add plant"). The Home swipe hint is gone.
+  - Plant doctor result: "What to do now" = the main action + "Remind me to re-check"; the rest under "More options"
+    (`details.doc-more-acts`). Status word "Needs water", never "Overdue".
+  - Settings in plain words: "Winter watering", "Which half of the world do you live in?", "Add to my calendar", "Save a
+    backup", "Restore from a backup", "Save care log as a spreadsheet". "Erase all data" is the last row of Data &
+    privacy and asks her to type ERASE. Scanner: "Auto on" / "Auto off", "Choose photo".
+  - Chips and row links are 44px tall; a toast with Undo stays 8 seconds; back arrows say "Back to Home".
+  - Never pass a possibly-null value to `Element.append` (it writes the word "null"; `h()` is safe). Audit A52.
+  - Left out: iOS Larger Text support (needs a real iPhone). Test: tests/easy.spec.js.
+  - 1.22.1 fine-tuning (Logan: "refine and preserve it"; found by walking every screen, light and dark): in Add, the
+    keyboard's Go key on step 1 or 2 moves on (`nextFromName`; it used to save and skip the watering step); a name
+    Windowsill filled in follows a new pick (`draft.autoName`), a typed one stays; the preview pot shows "?" only once
+    she has seen the watering question (`draft.waterAsked`); the "Not sure?" line shows only with Not sure. The soil
+    toast names the day the app will really ask again (`dueDate`, "in 20 days" past a week). A `<details>` opened at
+    the bottom edge scrolls into view (one `toggle` listener; not in dialogs or the plant tools). "Add" keeps a word
+    when the list tools appear. The Erase button says "Erase all data". Dark theme: the chosen segment is LIGHTER than
+    its track (`.seg-opt`, `.profile-tabs`), and `.choice-btn` stands out from the dialog. Keep these when restyling.
+  - 1.22.2 (Logan): feeding never counts days late (a feed skipped since spring read "101 days late"). Home's Feed row
+    says "Due" in the calm color, the plant page "Feeding is due". Only watering says "N days late".
 
 ## Data model (IndexedDB `windowsill` v2: stores `plants` keyPath id, `meta` key/value, `photos` keyPath id + index plantId)
 ```

@@ -27,7 +27,7 @@ for (const scheme of ['light', 'dark']) {
     await page.evaluate(() => { location.hash = '#/doctor'; });
     await expect(page.locator('h1')).toHaveText('Plant check-up');
     await expect(page.locator('.doc-plant')).toHaveCount(2);
-    await expect(page.locator('.doc-plant', { hasText: 'Fern' }).locator('.doc-plant-status')).toHaveText('Overdue');
+    await expect(page.locator('.doc-plant', { hasText: 'Fern' }).locator('.doc-plant-status')).toHaveText('Needs water');
     await page.locator('.doc-plant', { hasText: 'Monty' }).click();
 
     await stepReady(page, '#/doctor/see');
@@ -77,6 +77,7 @@ for (const scheme of ['light', 'dark']) {
     await page.getByRole('button', { name: 'Remind me to re-check' }).click();
     await page.click('dialog[open] .btn.primary');
     await expect(page.locator('.doc-status')).toContainText('Thursday, Jun 17');
+    await page.locator('.doc-more-acts summary').click(); // 1.22: the extra actions fold away under "More options"
     await page.getByRole('button', { name: 'Pause watering' }).click();
     await page.click('dialog[open] .btn.primary');
     await expect(page.locator('.doc-status')).toContainText('paused until Tuesday, Jun 15');
@@ -114,7 +115,7 @@ for (const hasPlants of [false, true]) test('Unsaved plant with ' + (hasPlants ?
   await boot(page, { time: '2027-06-10T09:00' });
   if (hasPlants) await seed(page, [MONTY]);
   await page.evaluate(() => { location.hash = '#/doctor'; });
-  if (hasPlants) await page.getByRole('button', { name: 'Check another plant' }).click();
+  if (hasPlants) await page.getByRole('button', { name: 'A plant that isn’t in Windowsill' }).click();
   await expect(page.locator('.doc-step-label')).toHaveText(hasPlants ? 'Step 2 of 4' : 'Step 1 of 3');
   await stepReady(page, '#/doctor/see');
   await page.locator('.sym-tile', { hasText: 'White cotton' }).click();

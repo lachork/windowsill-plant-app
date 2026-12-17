@@ -1,4 +1,4 @@
-const { test, expect, boot, seed, noHScroll } = require('./helpers');
+const { test, expect, boot, seed, noHScroll, addName, addCare, addSave, lastWatered } = require('./helpers');
 test.use({ timezoneId: 'America/New_York' });
 const time = '2027-06-10T09:00';
 
@@ -39,19 +39,19 @@ test('stale photo, log, bulk and delete writes do not overwrite newer data @webk
 test('unknown last watering stays neutral through reload and first watering @webkit', async ({ page, errors }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await boot(page, { hash: '#/add', time });
-  await page.getByRole('button', { name: 'Customize', exact: true }).click();
-  await page.fill('#f-name', 'Mint');
-  await page.getByRole('button', { name: 'Care', exact: true }).click();
-  await expect(page.locator('#f-water-choice')).toHaveValue('unknown');
+  await addName(page, 'Mint');
+  await addCare(page);
+  await expect(page.locator('#f-water-choice input[value=unknown]')).toBeChecked();
   expect(await noHScroll(page)).toBe(true);
-  await page.click('.sheet-head [type=submit]');
+  await addSave(page);
   await page.waitForSelector('.detail');
   await page.reload();
   await expect(page.locator('.profile-stats')).toContainText('Last watering unknown');
   expect(await page.evaluate(() => state.plants[0].log)).toEqual([]);
   await page.evaluate(() => go('#/today'));
   await expect(page.locator('.care-list')).toContainText('Check soil first');
-  await page.click('.care-list .btn.water');
+  await expect(page.locator('.care-list .btn.check-soil')).toHaveText('Check soil'); // 1.22: the big button matches the status
+  await page.getByRole('button', { name: 'Water Mint' }).click();                    // Water is the small one
   await expect.poll(() => page.evaluate(() => lastOf(state.plants[0], 'water'))).toBe('2027-06-10');
   await expect(page.locator('.care-list .btn.water')).toHaveCount(0);
 });
@@ -59,12 +59,11 @@ test('unknown last watering stays neutral through reload and first watering @web
 for (const [choice, day] of [['today', '10'], ['yesterday', '09'], ['date', '05']]) {
   test('explicit last watering date — ' + choice, async ({ page, errors }) => {
     await boot(page, { time, hash: '#/add' });
-    await page.getByRole('button', { name: 'Customize', exact: true }).click();
-    await page.fill('#f-name', 'Mint');
-    await page.getByRole('button', { name: 'Care', exact: true }).click();
-    await page.selectOption('#f-water-choice', choice);
+    await addName(page, 'Mint');
+    await addCare(page);
+    await lastWatered(page, choice);
     if (choice === 'date') await page.fill('#f-last', '2027-06-05');
-    await page.click('.sheet-head [type=submit]');
+    await addSave(page);
     await page.waitForSelector('.detail');
     expect(await page.evaluate(() => state.plants[0].log)).toEqual([{ type: 'water', date: '2027-06-' + day }]);
   });
@@ -176,7 +175,7 @@ test('bulk watering excludes unknown plants and undo restores neutral state @web
   await expect(page.locator('.water-all')).toHaveText('Water all (2)');
   await page.click('.water-all');
   await expect(page.locator('.care-list .row-name')).toHaveText(['Mint']);
-  await page.click('.care-list .btn.water');
+  await page.getByRole('button', { name: 'Water Mint' }).click();
   await expect(page.locator('#toast')).toContainText('Watered Mint');
   await page.click('#toast button');
   await expect(page.locator('.care-list')).toContainText('Check soil first');

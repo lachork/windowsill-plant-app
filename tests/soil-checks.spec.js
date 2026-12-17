@@ -35,29 +35,22 @@ test.describe('New York', () => {
       { name: 'Ready two', waterEveryDays: 5, acquiredDate: '2027-05-01', log: [{ type: 'water', date: '2027-06-01' }] }]);
     // Water all (2) skips the two that need a soil check, and lists them
     await expect(page.locator('.water-all')).toHaveText('Water all (2)');
-    const left = page.locator('.left-out');
-    await left.locator('summary').click();
-    await expect(left).toContainText('Water all leaves out 2 plants');
-    await expect(left).toContainText('Mystery: last watering unknown');
-    await expect(left).toContainText('Soggy: too wet at its check-up');
+    await expect(page.locator('.left-out')).toHaveText('Soggy and Mystery are not included. Check their soil first.'); // 1.22: plain words, on the page
 
     const sheet = async (name, condition) => {
       await page.getByRole('button', { name: 'Check soil for ' + name }).click();
-      await page.locator('#dialog .soil-seg input[value="' + condition + '"]').check();
+      await page.locator('#dialog .choice-btn[data-value="' + condition + '"]').click(); // 1.22: the answer is the button
     };
     // Dry: noted, nothing logged, still due
-    await sheet('Mystery', 'dry');
-    await expect(page.locator('#dialog [aria-labelledby="soil-days-label"]')).toBeHidden();
-    await page.locator('#dialog button[type="submit"]').click();
+    await sheet('Mystery', 'dry'); // dry on a "?" plant: no second question (watering it ends the "?")
     await expect(page.locator('#toast')).toContainText('Dry soil noted');
     let p = await page.evaluate(id => byId(id), unknown);
     expect(p.log).toEqual([]);
     expect(p.observations.map(o => o.condition)).toEqual(['dry']);
     expect(p.snoozeUntil).toBeNull();
     // Wet: defaults to 3 days
+    await expect(page.locator('#dialog')).not.toBeVisible();
     await sheet('Soggy', 'wet');
-    await expect(page.locator('#dialog input[name="soil-days"][value="3"]')).toBeChecked();
-    await page.locator('#dialog button[type="submit"]').click();
     await expect(page.locator('#toast')).toContainText('Checking Soggy again');
     p = await page.evaluate(id => byId(id), wet);
     expect(p.snoozeUntil).toBe('2027-06-13');
@@ -65,12 +58,11 @@ test.describe('New York', () => {
     // Damp defaults to 2; nothing chosen = an error, not a save
     await page.evaluate(id => { location.hash = '#/plant/' + id; }, unknown);
     await page.waitForSelector('.water-card');
-    await page.locator('.water-card .still-damp').click(); // "Check soil" here: last watering is still unknown
-    await page.locator('#dialog button[type="submit"]').click();
-    await expect(page.locator('#dlg-err')).toHaveText(/how the soil feels./);
-    await page.locator('#dialog .soil-seg input[value="damp"]').check();
-    await expect(page.locator('#dialog input[name="soil-days"][value="2"]')).toBeChecked();
-    await page.locator('#dialog button[type="submit"]').click();
+    await expect(page.locator('.water-card .primary-action')).toHaveText('Check soil'); // last watering is still unknown: the big button
+    await page.locator('.water-card .primary-action').click();
+    await expect(page.locator('#dialog .choice-btn[data-value="damp"]')).toContainText('Check again in 2 days');
+    await page.locator('#dialog .choice-btn[data-value="damp"]').click();
+    await page.locator('#dialog .btn.ghost').click(); // "when did you last water it?": Not sure
     await expect(page.locator('#toast')).toContainText('Checking Mystery again');
     expect(await page.evaluate(id => byId(id).observations.map(o => o.condition), unknown)).toEqual(['dry', 'damp']);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
