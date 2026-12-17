@@ -1812,7 +1812,7 @@ button.detail-pot:focus-visible { outline: 3px solid var(--blue); outline-offset
 :root {
   --radius: 20px;
   --sep: color-mix(in srgb, var(--text) 9%, transparent);   /* inset divider inside a group */
-  --fill: color-mix(in srgb, var(--text) 5.5%, transparent); /* quiet controls: search, filters, secondary buttons */
+  --quiet: color-mix(in srgb, var(--text) 5.5%, transparent); /* quiet controls: search, filters, secondary buttons */
   --sky-a: var(--win-top); --sky-b: var(--win-bottom); --sky-sun: var(--win-sun);
   --sky-ink: var(--text); --sky-title: var(--green); --sky-ring: var(--green);
 }
@@ -1820,7 +1820,7 @@ button.detail-pot:focus-visible { outline: 3px solid var(--blue); outline-offset
 .water-card, .action, .glass-control, .layout-toggle, .collection .search input, .chip, .room-strip .chip, .profile-facts, .icon-btn.on-dark {
   border: 0; box-shadow: none;
 }
-.btn.secondary { border: 0; box-shadow: none; background: var(--fill); }
+.btn.secondary { border: 0; box-shadow: none; background: var(--quiet); }
 .note-card .btn.secondary, .notice .btn.secondary { background: var(--card); }
 .notice { background: var(--card); }
 
@@ -1849,7 +1849,7 @@ button.detail-pot:focus-visible { outline: 3px solid var(--blue); outline-offset
 .sill .sill-note { font-size: .9375rem; opacity: .88; max-width: 30ch; }
 .sill .care-ring, .night .care-ring {
   position: absolute; right: 20px; top: -8px; width: 46px; font-size: .8125rem; box-shadow: none; color: var(--sky-title);
-  background: conic-gradient(var(--sky-ring) var(--fill-at, var(--fill)), color-mix(in srgb, var(--sky-ring) 16%, transparent) 0);
+  background: conic-gradient(var(--sky-ring) var(--fill), color-mix(in srgb, var(--sky-ring) 16%, transparent) 0);
 }
 .sill .care-ring span, .night .care-ring span { background: color-mix(in srgb, var(--sky-a) 70%, var(--card)); overflow: hidden; }
 .sill .shelf { margin-top: 12px; }
@@ -1858,7 +1858,7 @@ button.detail-pot:focus-visible { outline: 3px solid var(--blue); outline-offset
 
 /* Sections */
 .section { padding-top: 26px; }
-.section-head h2, .section > h2, .collection h2 { font-size: 1.375rem; letter-spacing: -.015em; }
+.section-head h2, .section > h2, .collection .page-head h2 { font-size: 1.375rem; letter-spacing: -.015em; }
 
 /* Grouped lists: each row paints its own surface (so rows can glide when one closes), dividers start after the picture. */
 .rows.group { gap: 0; }
@@ -1886,11 +1886,11 @@ button.detail-pot:focus-visible { outline: 3px solid var(--blue); outline-offset
 .plant-more::before { inset: 8px; border: 0; background: color-mix(in srgb, var(--card) 74%, transparent); }
 .compact-list .plant-more { right: 1px; }
 .compact-list .plant-more::before { background: none; }
-.glass-control, .layout-toggle, .collection .search input { background: var(--fill); }
+.glass-control, .layout-toggle, .collection .search input { background: var(--quiet); }
 .layout-toggle .glass-control { background: none; }
 .layout-toggle .glass-control[aria-pressed="true"] { background: var(--card); }
 .collection .collection-add { background: var(--green); }
-.room-strip .chip { background: var(--fill); border-radius: 12px; }
+.room-strip .chip { background: var(--quiet); border-radius: 12px; }
 .room-strip .chip[aria-pressed="true"] { background: var(--text); }
 
 /* Plant page */
@@ -1900,7 +1900,7 @@ button.detail-pot:focus-visible { outline: 3px solid var(--blue); outline-offset
 .detail-head { padding-top: 18px; }
 .detail-head h1 { font-size: 2.125rem; letter-spacing: -.02em; }
 /* Overview / Care / History: a sliding control, the same idea as the tab bar bubble. */
-.profile-tabs { border: 0; background: var(--fill); margin: 14px 16px 18px; padding: 3px; border-radius: 13px; }
+.profile-tabs { border: 0; background: var(--quiet); margin: 14px 16px 18px; padding: 3px; border-radius: 13px; }
 .profile-tabs::before { inset: 3px auto 3px 3px; height: auto; width: calc((100% - 6px) / 3); border-radius: 10px; background: var(--card); box-shadow: 0 1px 3px #0000001a; }
 .profile-tabs button { min-height: 44px; font-size: .9375rem; }
 .water-card, .water-card.stat-water { background: var(--card); border-radius: var(--radius); padding: 16px 18px 6px; }
@@ -1914,9 +1914,9 @@ button.detail-pot:focus-visible { outline: 3px solid var(--blue); outline-offset
 .profile-facts { background: var(--card); border-radius: var(--radius); margin: 14px 16px 0; padding: 0; overflow: hidden; }
 .fact-row, .doctor-row, .history-row { border: 0; padding: 12px 16px; }
 .fact-row + .fact-row { border-top: 1px solid var(--sep); }
-.tools-label { font: 600 1.375rem var(--display); font-style: normal; color: var(--text); letter-spacing: -.015em; }
+.profile-actions .tools-label { font: 600 1.375rem var(--display); font-style: normal; color: var(--text); letter-spacing: -.015em; }
 .profile-actions { margin-top: 26px; }
-.action { background: var(--card); border-radius: 18px; }
+.profile-tools > .action, .profile-tools .profile-more > summary { background: var(--card); border: 0; border-radius: 18px; }
 .action .ico { color: var(--terra-ink); }
 .profile-doctor .doctor-row, .latest-activity .history-row { background: var(--card); border-radius: var(--radius); width: 100%; }
 .profile-doctor:has(> .doctor-row:only-child) { padding-bottom: 0; }
@@ -1928,3 +1928,28 @@ button.detail-pot:focus-visible { outline: 3px solid var(--blue); outline-offset
 .pref-list { border-radius: var(--radius); }
 .doc-plant { border-radius: 22px; }
 .settings h1, .doctor h1 { font-size: 2.125rem; letter-spacing: -.02em; }
+
+/* 1.21 motion (app.js "Quiet window" motion). Ghosts are inert copies of a row that is closing. */
+.view.today, .rows.group { position: relative; }
+.pot-leaves { transform-box: fill-box; transform-origin: 50% 100%; }
+.btn.done { background: var(--green); border-color: var(--green); color: #fff; }
+.ghost { pointer-events: none; }
+.today .section-head { min-height: 44px; }
+
+/* Plant page: the name tucks into a slim top bar once it has scrolled away. */
+.detail-mini { position: sticky; top: 0; z-index: 6; height: 0; }
+.detail-mini-bar { position: absolute; top: 0; left: 0; right: 0; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px;
+  padding: calc(6px + env(safe-area-inset-top)) 12px 6px; background: var(--bg); border-bottom: 1px solid var(--sep);
+  visibility: hidden; opacity: 0; transform: translateY(-8px); }
+.detail-mini.on .detail-mini-bar { visibility: visible; opacity: 1; transform: none; }
+.detail-mini-name { font: 600 1.125rem var(--display); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transform: translateY(10px); opacity: 0; }
+.detail-mini.on .detail-mini-name { transform: none; opacity: 1; }
+.detail-mini .icon-btn { background: none; border: 0; color: var(--text); }
+@media (prefers-reduced-motion: no-preference) {
+  .detail-mini-bar { transition: opacity .2s ease, transform .24s cubic-bezier(.22,.78,.24,1), visibility 0s .24s; }
+  .detail-mini.on .detail-mini-bar { transition-delay: 0s; }
+  .detail-mini-name { transition: transform .3s cubic-bezier(.22,.78,.24,1) .04s, opacity .22s ease .04s; }
+  .doc-progress span.fill { position: relative; overflow: hidden; background: var(--line); }
+  .doc-progress span.fill::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--green-ink); transform-origin: 0 50%; animation: doc-fill .34s cubic-bezier(.22,.78,.24,1) backwards; }
+}
+@keyframes doc-fill { from { transform: scaleX(0); } }
