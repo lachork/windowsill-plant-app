@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.22.5';
+const APP_VERSION = '1.23.0';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -590,74 +590,15 @@ const SHAPES = {
   spiky: { a: [-66, -44, -22, 0, 22, 44, 66], l: [26, 34, 40, 44, 40, 34, 26], w: 3.6 },
   trail: { a: [-34, 0, 34], l: [26, 32, 26], w: 9, trail: true }
 };
-const LEAF_ART = {
-  split: 'M0 0C-15-3-23-16-17-29L-10-24-15-35-8-40-4-30-5-43Q0-49 5-43L4-30 10-39 16-34 10-24 19-28C25-14 15-3 0 0ZM-7-27Q-12-22-7-17Q-4-21-7-27ZM7-31Q3-25 7-20Q12-26 7-31Z',
-  sword: 'M0 0Q-12-20 -3-45L0-56Q13-40 5-17Z',
-  aloe: 'M0 0L-7-10-5-16-8-21-6-26-8-33-4-38 0-47 3-37 3-29 7-26 5-20 7-15 5-9Z',
-  ribbon: 'M0 0Q-8-30-1-50Q11-38 9-22Q3-28 0 0Z',
-  heart: 'M0 0C-18-7-21-21-14-28Q-8-35 0-26Q8-35 14-28C21-21 18-7 0 0Z',
-  fiddle: 'M0 0C-10-4-19-13-13-21Q-9-25-16-32Q-21-44-9-48Q0-52 10-47Q21-42 15-30Q9-24 14-20C19-12 11-3 0 0Z',
-  oval: 'M0 0C-18-13-15-33 0-44C15-33 18-13 0 0Z',
-  fern: 'M0 0Q-3-16-1-43L1-52L4-41L11-39L3-36L15-33L4-30L17-27L4-25L16-22L4-19L14-16L3-13L10-10L2-8L0 0L-3-9L-11-12L-4-15L-14-18L-4-21L-17-24L-4-27L-16-30L-4-32L-12-36L-3-38L-8-42L-1-44Z',
-  scallop: 'M0 0Q-7-3-7-9Q-13-9-11-16Q-17-16-13-24Q-19-28-11-34Q-7-43 0-45Q9-40 12-34Q19-28 13-24Q17-16 11-16Q13-9 7-9Q7-3 0 0Z'
-};
-const BOTANICAL_ART = {
-  monstera: ['split', '#37925e', '#216447', 1],
-  'monstera-adansonii': ['split', '#4a9f63', '#216644', .76],
-  'mini-monstera': ['split', '#609d57', '#327343', .7],
-  'snake-plant': ['sword', '#538059', '#244e3d', .82, '#b7bc66'],
-  'snake-plant-laurentii': ['sword', '#6e9860', '#34574b', .84, '#e0cb70'],
-  'cylindrical-snake-plant': ['sword', '#609777', '#3b655c', .48],
-  'aloe-vera': ['aloe', '#639d76', '#327756', .85],
-  succulent: ['aloe', '#8eb689', '#577f67', 1.12],
-  'spider-plant': ['ribbon', '#8cab59', '#396c3c', .77, '#e3e9b1'],
-  'fiddle-leaf-fig': ['fiddle', '#4c944b', '#296738', .92],
-  'rubber-plant': ['oval', '#325f4a', '#233e36', .91, '#d88c7a'],
-  'bird-of-paradise': ['oval', '#519659', '#347446', 1],
-  'zz-plant': ['oval', '#478952', '#286747', .48],
-  pothos: ['heart', '#609c50', '#397247', .92],
-  'marble-queen-pothos': ['heart', '#9bb971', '#5d8f54', .92, '#f0e8b9'],
-  'neon-pothos': ['heart', '#9bbf47', '#77a339', 1],
-  'njoy-pothos': ['heart', '#6fa45a', '#376f48', .76, '#f3edd4'],
-  'manjula-pothos': ['heart', '#85a961', '#507c59', 1.04, '#f5deb0'],
-  'cebu-blue-pothos': ['oval', '#62998c', '#40766b', .65],
-  'satin-pothos': ['heart', '#729988', '#356961', .91, '#c4d7c2'],
-  'heartleaf-philodendron': ['heart', '#46955b', '#265f3a', .84],
-  'peace-lily': ['oval', '#639055', '#2f6641', .73],
-  'jade-plant': ['oval', '#77a466', '#478651', .63, '#b46d62'],
-  'boston-fern': ['fern', '#6a9c47', '#3f7944', .88],
-  'maidenhair-fern': ['fern', '#8dbe67', '#518750', 1.02],
-  'birds-nest-fern': ['ribbon', '#a0b45b', '#64924b', 1.35],
-  'staghorn-fern': ['fern', '#8dad87', '#638e74', 1.2],
-  'kimberly-queen-fern': ['fern', '#709a56', '#2f7346', .65],
-  'blue-star-fern': ['fern', '#719b91', '#4d7971', 1.15],
-  'rabbits-foot-fern': ['fern', '#759f57', '#3a8248', 1],
-  'button-fern': ['fern', '#45945f', '#316447', .72],
-  calathea: ['oval', '#5b9882', '#34715b', 1.14, '#bace9c'],
-  'chinese-evergreen': ['oval', '#76a890', '#387456', .82, '#c6e2ae'],
-  peperomia: ['heart', '#58965d', '#2c644d', .7, '#aacfb0'],
-  'christmas-cactus': ['scallop', '#559869', '#388163', .64],
-  'english-ivy': ['split', '#5c8761', '#2a6e4f', .62, '#d4dfab'],
-  basil: ['oval', '#7cae52', '#55903b', .72]
-};
 const POT_STYLES = { classic: 'Classic', bowl: 'Low bowl', cylinder: 'Cylinder' };
 const PLANT_STAGES = { small: 'Small', medium: 'Medium', mature: 'Mature' };
-function botanicalLeaf(art, hue, muted, i, angle, length, width) {
-  const [kind, light, dark, span, stripe] = art;
-  const color = muted ? hue : i % 2 ? dark : light;
-  const vein = muted ? '#d2d6b27f' : stripe || '#c8e1ad80';
-  const markings = stripe && ['sword', 'heart', 'oval'].includes(kind)
-    ? '<path d="M0-9Q-5-17-7-25M0-17Q6-22 8-29M0-27Q-6-31-7-37" stroke="' + vein + '" stroke-width="1.6" fill="none"/>' : '';
-  return '<g transform="translate(50 68) rotate(' + angle + ') scale(' + span * width + ' ' + length + ')">'
-    + '<path d="' + LEAF_ART[kind] + '" fill="' + color + '" fill-rule="evenodd" stroke="' + vein + '" stroke-width=".65"/>'
-    + '<path d="M0-1Q-1-15 0-31" stroke="' + vein + '" fill="none"/>' + markings + '</g>';
-}
 let potSeq = 0;
 function potMarkup(p, { badge = false, animateFrom = null } = {}) {
   const sp = CARE_BY_KEY[p.speciesKey];
   const shapeKey = sp ? sp.shape : ['fan', 'round', 'tall', 'spiky', 'trail'][hash(p.id) % 5];
   const S = SHAPES[shapeKey];
-  const art = own(BOTANICAL_ART, p.speciesKey) ? BOTANICAL_ART[p.speciesKey] : null;
+  // 1.23: each kind has its own drawing (plant-art.js); a kind matched only by family borrows a typical member's
+  const artKey = !sp ? null : plantArt.has(sp.key) ? sp.key : plantArt.forGroup(sp.group);
   const size = p.plantStage === 'small' ? .77 : p.plantStage === 'mature' ? 1.16 : 1;
   const variation = p.id ? (hash(p.id) % 11 - 5) : 0;
   const profile = p.potStyle === 'bowl'
@@ -672,36 +613,29 @@ function potMarkup(p, { badge = false, animateFrom = null } = {}) {
   const pc = POT_COLORS[p.potColor] || POT_COLORS.terracotta;
   const potC = overdue ? pc[2] : pc[0], rimC = overdue ? pc[3] : pc[1];
   const id = 'c' + (++potSeq);
-  let leaves = '';
-  S.a.forEach((ang, i) => {
-    const a = overdue ? Math.max(-112, Math.min(112, ang * 1.9 + (ang === 0 ? 14 : 0))) : ang;
-    const len = S.l[i] * (overdue ? 0.88 : 1), col = i % 2 ? leafB : leafA;
-    if (art) {
-      leaves += botanicalLeaf(art, col, overdue, i, a + variation, len / 48 * size, size);
-      return;
+  let leaves = '', trail = '';
+  const art = artKey ? plantArt(artKey, { muted: overdue, tilt: Math.round(variation * .6) }) : null;
+  if (art) { leaves = art.back; trail = art.front; }
+  else {
+    S.a.forEach((ang, i) => {
+      const a = overdue ? Math.max(-112, Math.min(112, ang * 1.9 + (ang === 0 ? 14 : 0))) : ang;
+      const len = S.l[i] * (overdue ? 0.88 : 1), col = i % 2 ? leafB : leafA;
+      leaves += S.round
+        ? `<g transform="rotate(${a} 50 68)"><line x1="50" y1="68" x2="50" y2="${68 - len + S.w}" stroke="${stem}" stroke-width="2"/><ellipse cx="50" cy="${68 - len}" rx="${S.w}" ry="${S.w * 1.2}" fill="${col}"/></g>`
+        : `<g transform="rotate(${a} 50 68)"><ellipse cx="50" cy="${68 - len / 2}" rx="${S.w}" ry="${len / 2}" fill="${col}"/><line x1="50" y1="66" x2="50" y2="${70 - len + 4}" stroke="#ffffff" stroke-opacity=".22" stroke-width="1"/></g>`;
+    });
+    if (S.trail) {
+      const dy = overdue ? 6 : 0;
+      trail = `<path d="M30 70 C20 78 14 ${92 + dy} 16 ${110 + dy}" stroke="${stem}" stroke-width="2.2" fill="none"/><path d="M70 70 C80 78 86 ${92 + dy} 84 ${110 + dy}" stroke="${stem}" stroke-width="2.2" fill="none"/>` +
+        [[21, 82], [16, 96], [17, 108]].map(([x, y]) => `<ellipse cx="${x}" cy="${y + dy}" rx="4.5" ry="3.4" fill="${leafA}"/><ellipse cx="${100 - x}" cy="${y + dy}" rx="4.5" ry="3.4" fill="${leafB}"/>`).join('');
     }
-    leaves += S.round
-      ? `<g transform="rotate(${a} 50 68)"><line x1="50" y1="68" x2="50" y2="${68 - len + S.w}" stroke="${stem}" stroke-width="2"/><ellipse cx="50" cy="${68 - len}" rx="${S.w}" ry="${S.w * 1.2}" fill="${col}"/></g>`
-      : `<g transform="rotate(${a} 50 68)"><ellipse cx="50" cy="${68 - len / 2}" rx="${S.w}" ry="${len / 2}" fill="${col}"/><line x1="50" y1="66" x2="50" y2="${70 - len + 4}" stroke="#ffffff" stroke-opacity=".22" stroke-width="1"/></g>`;
-  });
-  if (art?.[0] === 'fiddle') {
-    leaves = '<path d="M50 69Q43 49 52 25" stroke="#806346" stroke-width="3" fill="none"/>' + leaves;
-  }
-  let trail = '';
-  if (S.trail) {
-    const dy = overdue ? 6 : 0;
-    trail = `<path d="M30 70 C20 78 14 ${92 + dy} 16 ${110 + dy}" stroke="${stem}" stroke-width="2.2" fill="none"/><path d="M70 70 C80 78 86 ${92 + dy} 84 ${110 + dy}" stroke="${stem}" stroke-width="2.2" fill="none"/>` +
-      [[21, 82], [16, 96], [17, 108]].map(([x, y]) => `<ellipse cx="${x}" cy="${y + dy}" rx="4.5" ry="3.4" fill="${leafA}"/><ellipse cx="${100 - x}" cy="${y + dy}" rx="4.5" ry="3.4" fill="${leafB}"/>`).join('');
-  }
-  if (p.speciesKey === 'spider-plant') {
-    trail += '<path d="M52 68Q84 63 88 90M88 90Q79 77 78 89M88 90Q88 76 93 80M88 90Q94 79 98 87" stroke="' + stem + '" stroke-width="1.6" fill="none"/>';
   }
   const recovering = p.checkups?.some(c => c.followUp && !c.outcome);
   const badgeSvg = badge ? `<g class="due-badge"><circle cx="82" cy="52" r="13" fill="#2f80ed" stroke="#ffffff" stroke-width="2.5"/><path d="M82 44.5c0 0-6 6.8-6 10.6a6 6 0 0 0 12 0c0-3.8-6-10.6-6-10.6Z" fill="#ffffff"/></g>`
     : recovering ? '<g class="pot-recovery"><circle cx="82" cy="52" r="10" fill="#906121" stroke="white" stroke-width="2"/><path d="M78 52h8m-4-4v8" stroke="white" stroke-width="2"/></g>' : '';
   return `<svg viewBox="0 0 100 122" class="pot${overdue ? ' is-overdue' : ''}" aria-hidden="true" focusable="false">
     <defs><clipPath id="${id}"><rect x="44" y="83" width="12" height="28" rx="6"/></clipPath></defs>
-    <g class="pot-leaves">${art ? leaves : `<g transform="translate(50 68) scale(${size}) translate(-50 -68)">${leaves}</g>`}</g>
+    <g class="pot-leaves"><g transform="translate(50 68) scale(${size}) translate(-50 -68)">${leaves}</g></g>
     <path d="${profile[0]}" fill="${potC}"/>
     <rect x="${profile[1]}" y="66" width="${profile[2]}" height="13" rx="3.5" fill="${rimC}"/>
     <rect x="${profile[1]}" y="66" width="${profile[2]}" height="3" rx="1.5" fill="#ffffff" fill-opacity=".18"/>
