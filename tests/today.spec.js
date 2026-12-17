@@ -36,8 +36,8 @@ test('Later keeps feeding and follow-ups separate from watering @webkit', async 
   }
   await page.reload();
   await expect(page.locator('.care-ring')).toHaveText('0/1');
-  await expect(page.locator('.day').first()).toContainText('Feed');
-  await expect(page.locator('.day').first()).toContainText('Check-up');
+  await expect(page.locator('.coming-list')).toContainText('Feed');
+  await expect(page.locator('.coming-list')).toContainText('Check-up');
   await page.click('.row .water');
   await expect(page.locator('.care-ring')).toHaveText('1/1');
   await expect(page.locator('.finished')).toHaveCount(0);

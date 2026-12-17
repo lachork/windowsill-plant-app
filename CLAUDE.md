@@ -66,6 +66,37 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   (`potMarkup()`), leaf shape from the species' `shape` (fan/tall/round/spiky/trail). The pill on the pot is
   the schedule gauge (time until the next soil check, not a measurement): full right after watering, drains. Due → blue drop badge.
   Overdue → droopy, desaturated leaves. Shelf scrolls horizontally with scroll-snap.
+- Quiet window (1.21, Logan: "if Apple made Windowsill"; direction: claude.ai/artifact/AJ6hqBWMdB6CzWBVWYjr9E). It
+  REPLACES these 1.19 choices (the older lines above and below are history): cards and lists have NO hairline and NO
+  3px ledge (a card is `--card` on the paper, radius 20); lists are grouped (`ul.rows.group`: each `li` paints its own
+  surface, inset divider via `li + li::before`); Overview/Care/History is a sliding control (`.profile-tabs`, thumb =
+  `::before`), not underlines; plant tiles in the grid have no box (the window is the tile; the room line shows only in
+  list layout); quiet controls use `--quiet`, dividers `--sep`. Clay italic labels stay for Settings groups and step
+  counts only. Styles: the "1.21 Quiet window" block at the end of styles.css.
+  - Home band = the same sky window as the plant cards (`--sky-*` on `.sill`): `daylight morning` (gold sun),
+    `daylight afternoon`, `dusk` (peach), `night` (navy, light words); `skyTone()`. Dark theme: dark glass, light words.
+    The greeting is the large title (`--sky-title`), the ring is small in the corner. Coming up is ONE list
+    (`.coming-list`): the day sits at the end of each row (`.row-when`, full date for screen readers), no date headings.
+  - Motion with a purpose (app.js "1.21 Quiet window motion"; reduced motion: none of it): a care action plays in order
+    (`captureCarry` before the re-render, `playCarry` after; timings in `MOTION`): the closing row shows a green check
+    (`ghostOf`: an inert, aria-hidden copy, class `closing-copy`; the real list is already updated), the pot on the sill
+    refills where it stood and its leaves lift (`perkLeaves`, `.pot-leaves`), the ring advances (`--fill` is a registered
+    custom property) and its count rolls (`rollText`), pots glide to their new places, then the row closes and what is
+    below moves up (`closeGhosts`, FLIP). The last row closes before "All caught up" rises (`state.calmHold`). Water all
+    runs along the sill pot by pot (`runGaugeAnimations`). Undo plays backwards (gauge drains, row reopens). Lists over
+    12 rows skip the copies. `state.careDone` = keys (`careKey`) of care just finished.
+  - Plant page: after watering the big number rolls and the bar runs to its new length; the name tucks into a slim top
+    bar (`.detail-mini`, placed AFTER the window so the window's Back/Edit come first; `visibility: hidden` until the
+    section control is stuck; the control sticks 58px down, inside that bar); sections slide in from the side the control
+    moved; the window stretches when pulled past the top (iPhone rubber band, `onScroll`; not testable in Chromium).
+  - Back from a plant returns the page into its card (`leavingPlant` + `shrinkToCard`: a fixed, inert copy of
+    `.detail-top` shrinks onto the card/row/shelf pot and fades; Home fades in). Closing a sheet fades (no sideways
+    push); a sheet rises 32px. Changing a room filter slides the tiles that stay (`glide` in `buildCollection`).
+    Plant doctor: the bar's new segment fills as the step slides in (`.doc-progress span.fill`).
+  - Don't name a class `ghost` (`.btn.ghost` is the dialog Cancel button). Never rely on the copies for state.
+  - Not built, on purpose: frosted glass (Logan uses Reduce Transparency), haptics (no web API on iPhone), dragging the
+    add sheet down to close. The launch intro still ends on its green window and cross-fades into the sky band.
+  - Test: tests/quiet-window.spec.js.
 - Bottom tab bar (1.20): Home, Plant doctor, Settings (safe-area padding), warm linen bubble. Add/edit is a full-screen sheet.
 - Home (1.20, Logan: an empty Today looked unfinished): one screen = the Today content (greeting, windowsill band, care
   to do, Coming up only when something is due within 7 days) followed by "Your plants" (`buildCollection`, the old Plants

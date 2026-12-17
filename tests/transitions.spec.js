@@ -1,7 +1,7 @@
 // 1.20: screens slide/fade in; a plant opened from a Home card grows out of it. Reduced motion: nothing moves.
 const { test, expect, boot, seed, settled } = require('./helpers');
 
-test('a plant card grows into the plant page; Back slides; reduced motion has no animation', async ({ page, errors }) => {
+test('a plant card grows into the plant page; Back returns it into the card; reduced motion has no animation', async ({ page, errors }) => {
   await boot(page);
   await seed(page, [{ name: 'Aloe' }]);
   await page.evaluate(() => { location.hash = '#/plants'; }); await settled(page);
@@ -10,7 +10,10 @@ test('a plant card grows into the plant page; Back slides; reduced motion has no
   expect(await page.locator('.detail-top').evaluate(el => el.getAnimations().length)).toBe(1);
   await settled(page);
   await page.goBack(); await page.waitForSelector('.collection');
-  expect(await page.locator('#main > .view').evaluate(el => el.getAnimations().map(a => String(a.effect.getKeyframes()[0].transform)))).toEqual(['translateX(-36px)']);
+  // 1.21: Back returns the page into its card (an inert copy of the window shrinks onto it); Home fades in, no slide.
+  await expect(page.locator('body > .detail-top[inert]')).toHaveCount(1);
+  expect(await page.locator('#main > .view').evaluate(el => el.getAnimations().map(a => String(a.effect.getKeyframes()[0].transform)).join())).not.toContain('translateX');
+  await expect(page.locator('body > .detail-top')).toHaveCount(0); // gone once it has landed
   await settled(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.locator('a.card').first().click();

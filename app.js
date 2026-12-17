@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.20.2';
+const APP_VERSION = '1.21.0';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -699,7 +699,7 @@ function potMarkup(p, { badge = false, animateFrom = null } = {}) {
     : recovering ? '<g class="pot-recovery"><circle cx="82" cy="52" r="10" fill="#906121" stroke="white" stroke-width="2"/><path d="M78 52h8m-4-4v8" stroke="white" stroke-width="2"/></g>' : '';
   return `<svg viewBox="0 0 100 122" class="pot${overdue ? ' is-overdue' : ''}" aria-hidden="true" focusable="false">
     <defs><clipPath id="${id}"><rect x="44" y="83" width="12" height="28" rx="6"/></clipPath></defs>
-    ${art ? leaves : `<g transform="translate(50 68) scale(${size}) translate(-50 -68)">${leaves}</g>`}
+    <g class="pot-leaves">${art ? leaves : `<g transform="translate(50 68) scale(${size}) translate(-50 -68)">${leaves}</g>`}</g>
     <path d="${profile[0]}" fill="${potC}"/>
     <rect x="${profile[1]}" y="66" width="${profile[2]}" height="13" rx="3.5" fill="${rimC}"/>
     <rect x="${profile[1]}" y="66" width="${profile[2]}" height="3" rx="1.5" fill="#ffffff" fill-opacity=".18"/>
@@ -721,7 +721,11 @@ function runGaugeAnimations() {
   const els = document.querySelectorAll('[data-anim-to]');
   if (!els.length) return;
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    els.forEach(el => { el.style.transform = `scaleY(${el.dataset.animTo})`; el.removeAttribute('data-anim-to'); });
+    let n = 0; const many = els.length > 2; // 1.21: Water all runs along the sill, pot by pot
+    els.forEach(el => {
+      if (many && el.closest('.shelf-pot')) el.style.transitionDelay = Math.min(n++ * MOTION.step, 540) + 'ms';
+      el.style.transform = `scaleY(${el.dataset.animTo})`; el.removeAttribute('data-anim-to');
+    });
   }));
 }
 
@@ -899,6 +903,7 @@ async function logAction(p, type, text, date) {
     try { await savePlant(p); }
     catch (e) { const i = p.log.indexOf(entry); if (i >= 0) p.log.splice(i, 1); p[field] = prevSnooze; render(false); saveFailed(e); return; }
     if (type === 'water') state.animate = new Map([[p.id, before]]);
+    if (type === 'water' || type === 'feed') state.careDone = new Set([careKey(p, type)]);
     render(false, new Set([p]));
     updateBadge();
     if (entry.date === todayKey() && (type === 'water' || type === 'feed')) careFeedback();
@@ -907,8 +912,10 @@ async function logAction(p, type, text, date) {
     const undo = async () => {
       const i = p.log.indexOf(entry); if (i < 0) return;
       const nowSnooze = p[field];
+      const full = scheduleLeft(p);
       p.log.splice(i, 1); if (type === 'water' || type === 'feed') p[field] = prevSnooze;
       try { await savePlant(p); } catch (e) { p.log.push(entry); p[field] = nowSnooze; render(false); saveFailed(e); return; }
+      if (type === 'water') state.animate = new Map([[p.id, full]]); // 1.21: Undo plays it backwards, the gauge drains to where it was
       render(false, new Set([p])); updateBadge(); toast('Undone');
     };
     toast(msg, { label: 'Undo', fn: undo });
@@ -934,11 +941,12 @@ async function waterAll(plants) {
     }
     const revert = () => { for (const u of undo) { const i = u.p.log.indexOf(u.entry); if (i >= 0) u.p.log.splice(i, 1); u.p.snoozeUntil = u.snooze; } };
     try { await DB.putPlants(plants); } catch (e) { revert(); render(false); saveFailed(e); return; } // one transaction: all or none
-    state.animate = anim; render(false, new Set(plants)); updateBadge(); careFeedback();
+    state.animate = anim; state.careDone = new Set(plants.map(p => careKey(p, 'water'))); render(false, new Set(plants)); updateBadge(); careFeedback();
     toast(`Watered ${plural(plants.length, 'plant')}`, { label: 'Undo', fn: async () => {
+      const full = new Map(plants.map(p => [p.id, scheduleLeft(p)]));
       revert();
       try { await DB.putPlants(plants); } catch (e) { for (const u of undo) { u.p.log.push(u.entry); u.p.snoozeUntil = null; } render(false); saveFailed(e); return; }
-      render(false, new Set(plants)); updateBadge(); toast('Undone');
+      state.animate = full; render(false, new Set(plants)); updateBadge(); toast('Undone');
     } });
   } finally {
     inFlight.delete('water-all');
@@ -1154,6 +1162,35 @@ function growFromCard(view, from) {
   }
   return true;
 }
+/* 1.21: Back from a plant page returns it into the card (or row) it grew from, so the way out mirrors the way in.
+ * A copy of the page's window or photo (it cannot be tapped) shrinks onto the card and fades; Home fades in under it. */
+function leavingPlant() {
+  const top = !reduceMotion() && document.querySelector('#main > .view.detail > .detail-top');
+  if (!top?.animate || document.getElementById('intro')) return null;
+  const rect = top.getBoundingClientRect();
+  if (rect.bottom < 40) return null; // scrolled far down the page: nothing of the window is on screen to return
+  const copy = top.cloneNode(true);
+  copy.querySelectorAll('.detail-bar, .pot-tip').forEach(x => x.remove());
+  copy.querySelectorAll('[id]').forEach(x => x.removeAttribute('id'));
+  return { id: top.parentNode.dataset.plant, rect, copy };
+}
+function shrinkToCard(view, { id, rect, copy }) {
+  const href = '#/plant/' + encodeURIComponent(id);
+  const target = [...view.querySelectorAll('a.card, a.row-link, a.shelf-pot')].filter(a => a.getAttribute('href') === href)
+    .map(a => a.querySelector('.card-img, .thumb, .potwrap')).map(el => el && el.getBoundingClientRect())
+    .find(r => r && r.width && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth);
+  if (!target) return false;
+  copy.inert = true; copy.setAttribute('aria-hidden', 'true');
+  copy.style.cssText = `position:fixed;z-index:30;margin:0;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;min-height:0;transform-origin:0 0;pointer-events:none;overflow:hidden`;
+  document.body.append(copy);
+  const drop = () => copy.remove();
+  copy.animate([
+    { transform: 'none', borderRadius: '0px', opacity: 1 },
+    { opacity: 1, offset: .7 },
+    { transform: `translate(${target.left - rect.left}px,${target.top - rect.top}px) scale(${target.width / rect.width},${target.height / rect.height})`, borderRadius: '22px', opacity: 0 }],
+    { duration: 360, easing: 'cubic-bezier(.3,.7,.22,1)', fill: 'forwards' }).finished.then(drop, drop);
+  return true;
+}
 function onHashChange() {
   const changed = state.lastHash !== location.hash;
   const a = docStepOf(state.lastHash), b = docStepOf(location.hash);
@@ -1164,14 +1201,16 @@ function onHashChange() {
   const depthBefore = state.depth || 0, sectionBefore = state.section;
   const card = pickedCard && performance.now() - pickedCard.at < 1000 ? pickedCard.rect : null;
   pickedCard = null;
+  const leaving = leavingPlant(), wasSheet = document.body.classList.contains('is-sheet');
   render();
   if (changed && !(a && b) && !document.getElementById('intro')) {
     const view = document.querySelector('#main > .view');
     if (view?.matches('.sheet')) {
-      revealContent(view.querySelector('.sheet-body'), { transform: 'translateY(9px)' });
-      revealContent(view);
+      revealContent(view, { opacity: 0, transform: 'translateY(32px)' }, 340); // 1.21: the sheet rises from the bottom
+    } else if (leaving && view?.matches('.today') && state.depth < depthBefore && shrinkToCard(view, leaving)) {
+      revealContent(view, { opacity: .35 }, 320); // 1.21: Home is already in place; the plant page returns into its card
     } else if (!(card && view?.matches('.detail:not(.plant-welcome)') && !reduceMotion() && growFromCard(view, card))) {
-      const dir = state.section !== sectionBefore ? 0 : Math.sign(state.depth - depthBefore);
+      const dir = state.section !== sectionBefore || wasSheet ? 0 : Math.sign(state.depth - depthBefore); // a closed sheet reveals the screen under it: no sideways push
       revealContent(view, { opacity: 0, transform: dir > 0 ? 'translateX(36px)' : dir < 0 ? 'translateX(-36px)' : 'translateY(10px)' }, dir ? 300 : 240);
     }
   }
@@ -1217,6 +1256,146 @@ function placeTabGlass(animate) {
   ], { duration: 380, easing: 'cubic-bezier(.22,.78,.24,1)' });
 }
 
+
+/* ---------------- 1.21 "Quiet window" motion ----------------
+ * Every animation here answers a question (Logan: "motion with a PURPOSE"): where did that row go, why did the number
+ * change, how do I get back. A care action plays in order: the closing row shows a check, the plant's pot on the sill
+ * refills and its leaves lift, the ring advances, the pot glides to its new place, then the row closes and the list
+ * moves up. Undo plays it backwards. Transform and opacity only (the ring animates a registered custom property, a
+ * repaint). Reduced motion: none of it runs, the screen simply shows the result. The DOM is always the real, final
+ * state; ghosts are inert copies that exist only while they close. */
+const MOTION = { ring: 420, glide: 700, close: 950, step: 90 };
+const EASE = 'cubic-bezier(.22,.78,.24,1)';
+try { CSS.registerProperty({ name: '--fill', syntax: '<percentage>', inherits: false, initialValue: '0%' }); } catch (e) { /* older engines: the ring jumps */ }
+const after = (el, ms) => ms > 0 && el.animate ? el.animate([], { duration: ms }).finished : Promise.resolve();
+function rollText(el, was, delay = 0) { // the old words slide up and out, the new ones come up from below
+  if (!el?.animate || !el.parentNode) return;
+  const old = el.cloneNode(false); old.removeAttribute('id'); old.setAttribute('aria-hidden', 'true'); old.textContent = was;
+  if (getComputedStyle(el.parentNode).position === 'static') el.parentNode.style.position = 'relative';
+  old.style.cssText = `position:absolute;left:${el.offsetLeft}px;top:${el.offsetTop}px;white-space:nowrap;pointer-events:none;margin:0;width:auto;height:auto;background:none`;
+  el.after(old);
+  const gone = old.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(-70%)', opacity: 0 }], { duration: 260, delay, easing: 'ease-in', fill: 'forwards' });
+  el.animate([{ transform: 'translateY(70%)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 340, delay: delay + 140, easing: EASE, fill: 'backwards' });
+  const drop = () => old.remove();
+  gone.finished.then(drop, drop);
+}
+function perkLeaves(root) { // a thirsty plant's leaves lift once it has been watered
+  root.querySelector('.pot-leaves')?.animate?.([{ transform: 'rotate(-7deg) scaleY(.88)' }, { transform: 'rotate(2deg) scaleY(1.03)', offset: .62 }, { transform: 'none' }],
+    { duration: 820, delay: 160, easing: 'ease-out', fill: 'backwards' });
+}
+const carryMarks = view => new Map([...view.children].map(el => [el.id || el.getAttribute('aria-labelledby') || '', el]).filter(([k]) => k));
+function ghostOf(node, done) {
+  const g = node.cloneNode(true);
+  g.inert = true; g.setAttribute('aria-hidden', 'true'); g.classList.add('closing-copy');
+  for (const li of [g, ...g.querySelectorAll('[data-key]')]) {
+    if (!li.dataset?.key) continue;
+    if (done.has(li.dataset.key)) {
+      const b = li.querySelector('.btn.water, .btn.feed');
+      if (b) { b.classList.add('done'); b.replaceChildren(icon('check'), b.classList.contains('feed') ? 'Fed' : 'Watered'); }
+      const extra = li.querySelector('.row-extra'); if (extra) extra.style.visibility = 'hidden';
+    }
+    delete li.dataset.key;
+  }
+  g.querySelectorAll('[id]').forEach(x => x.removeAttribute('id'));
+  g.querySelectorAll('.water-all, .left-out, .swipe-tip').forEach(x => x.remove());
+  return g;
+}
+function closeGhosts(ghosts, view, delay) {
+  after(view, delay).then(() => {
+    ghosts = ghosts.filter(g => g.isConnected);
+    if (!ghosts.length || !view.isConnected) { ghosts.forEach(g => g.remove()); return; }
+    const movers = new Set(view.children);
+    for (const g of ghosts) for (const x of g.parentNode.children) movers.add(x);
+    ghosts.forEach(g => movers.delete(g));
+    const before = new Map([...movers].map(x => [x, x.getBoundingClientRect().top]));
+    for (const g of ghosts) { // out of the flow, in place
+      const box = { top: g.offsetTop, left: g.offsetLeft, width: g.offsetWidth };
+      g.style.cssText = `position:absolute;margin:0;top:${box.top}px;left:${box.left}px;width:${box.width}px;z-index:0`;
+    }
+    for (const x of movers) {
+      const dy = before.get(x) - x.getBoundingClientRect().top;
+      if (Math.abs(dy) > .5) x.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 440, easing: EASE });
+    }
+    for (const g of ghosts) {
+      const drop = () => g.remove();
+      g.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.97)' }], { duration: 240, easing: 'ease-out', fill: 'forwards' }).finished.then(drop, drop);
+    }
+  }, () => ghosts.forEach(g => g.remove()));
+}
+function captureCarry(main, r) {
+  if (state.lastHash !== location.hash || reduceMotion() || document.getElementById('intro') || !main.animate) return null;
+  const today = main.querySelector('.view.today'), plant = main.querySelector('.view.detail');
+  if (today && (r.name === 'today' || r.name === 'plants')) {
+    const ring = today.querySelector('.care-ring'), list = today.querySelector('.care-list'), done = state.careDone || new Set();
+    const c = { kind: 'today', done, ring: ring && { fill: ring.style.getPropertyValue('--fill'), text: ring.textContent }, pots: new Map(), late: new Set(), rows: new Map(), tops: new Map() };
+    today.querySelectorAll('.shelf-pot[data-id]').forEach(el => { c.pots.set(el.dataset.id, el.getBoundingClientRect().left); if (el.querySelector('.is-overdue')) c.late.add(el.dataset.id); });
+    if (list && list.children.length <= 12) { // a long list just updates: copying dozens of rows for a second isn't worth it
+      [...list.children].forEach((li, i) => { if (li.dataset.key) c.rows.set(li.dataset.key, { i, ghost: ghostOf(li, done) }); });
+      c.section = ghostOf(list.closest('.section'), done);
+    }
+    carryMarks(today).forEach((el, key) => c.tops.set(key, el.getBoundingClientRect().top));
+    return c;
+  }
+  if (plant && r.name === 'plant' && plant.dataset.plant === r.id) {
+    const card = plant.querySelector('.water-card'), bar = card?.querySelector('progress');
+    return { kind: 'plant', text: card?.querySelector('strong')?.textContent, bar: bar ? bar.value / bar.max : null, late: !!plant.querySelector('.detail-pot .is-overdue') };
+  }
+  return null;
+}
+function playCarry(c, main) {
+  const view = c && main.querySelector('.view');
+  if (!view) return;
+  if (c.kind === 'plant' && view.matches('.detail')) {
+    const card = view.querySelector('.water-card'), strong = card?.querySelector('strong'), bar = card?.querySelector('progress');
+    if (strong && c.text && strong.textContent !== c.text) rollText(strong, c.text);
+    if (bar && c.bar != null && Math.abs(bar.value / bar.max - c.bar) > .01) { // the bar runs to its new length
+      const to = bar.value, from = c.bar * bar.max, t0 = performance.now();
+      const step = now => { const k = Math.min(1, (now - t0) / 700), e = 1 - Math.pow(1 - k, 3); if (!bar.isConnected) return; bar.value = k < 1 ? from + (to - from) * e : to; if (k < 1) requestAnimationFrame(step); };
+      bar.value = from; requestAnimationFrame(step);
+    }
+    if (c.late && !view.querySelector('.detail-pot .is-overdue')) perkLeaves(view.querySelector('.detail-pot') || view);
+    return;
+  }
+  if (c.kind !== 'today' || !view.matches('.today')) return;
+  const acted = c.done.size > 0, list = view.querySelector('.care-list'), extra = Math.min(Math.max(c.done.size - 1, 0), 6) * MOTION.step;
+  // The sill: a watered pot refills where it stood, then every pot glides to its new place.
+  view.querySelectorAll('.shelf-pot[data-id]').forEach(el => {
+    const was = c.pots.get(el.dataset.id);
+    if (was == null) return;
+    const dx = was - el.getBoundingClientRect().left;
+    if (Math.abs(dx) > 1) el.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 460, delay: acted ? MOTION.glide + extra : 0, easing: EASE, fill: 'backwards' });
+    if (c.late.has(el.dataset.id) && !el.querySelector('.is-overdue')) perkLeaves(el);
+  });
+  const ring = view.querySelector('.care-ring');
+  if (ring && c.ring) {
+    const to = ring.style.getPropertyValue('--fill'), wait = acted ? MOTION.ring : 0;
+    if (to !== c.ring.fill) ring.animate([{ '--fill': c.ring.fill }, { '--fill': to }], { duration: 600, delay: wait, easing: EASE, fill: 'backwards' });
+    if (ring.textContent !== c.ring.text) rollText(ring.firstElementChild, c.ring.text, wait);
+  }
+  // Rows that are gone close in place (a copy that cannot be tapped); new rows (Undo) open and push the rest down.
+  const keys = new Set(list ? [...list.children].map(li => li.dataset.key) : []);
+  const gone = [...c.rows].filter(([key]) => !keys.has(key));
+  const closeAt = acted ? MOTION.close + extra : 0;
+  if (gone.length) {
+    const ghosts = [];
+    if (list) for (const [, { i, ghost }] of gone) { list.insertBefore(ghost, list.children[i] || null); ghosts.push(ghost); }
+    else if (c.section) {
+      c.section.querySelectorAll('li').forEach(li => { if (!li.querySelector('.btn.done') && acted) li.remove(); }); // rows she didn't act on just go
+      view.insertBefore(c.section, view.querySelector('.calm-wrap, .section, #home-plants'));
+      ghosts.push(c.section);
+      state.calmHold = performance.now() + closeAt + 260; // "All caught up" rises once the row has closed
+    }
+    closeGhosts(ghosts, view, closeAt);
+    return;
+  }
+  carryMarks(view).forEach((el, key) => {
+    const dy = c.tops.has(key) ? c.tops.get(key) - el.getBoundingClientRect().top : 0;
+    if (Math.abs(dy) > .5) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 440, easing: EASE });
+  });
+  if (list && c.rows.size) [...list.children].filter(li => li.dataset.key && !c.rows.has(li.dataset.key)).forEach(li =>
+    li.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: 120, easing: EASE, fill: 'backwards' }));
+}
+
 function render(moveFocus = true, changedPlants = null) {
   const r = route();
   const views = { today: viewToday, plants: viewToday, plant: viewPlant, add: viewEdit, edit: viewEdit, doctor: viewDoctor, settings: viewSettings, scan: viewScan, sitter: viewSitter };
@@ -1258,6 +1437,7 @@ function render(moveFocus = true, changedPlants = null) {
   const keepScroll = returning ? returning.top : moveFocus ? 0 : currentTop;
   const reuse = changedPlants && fromToday && state.renderedDay === todayKey() ? todayRows.get(fromToday) : null;
   if (reuse) for (const plant of changedPlants) reuse.delete(plant);
+  const carry = captureCarry(main, r);
   main.replaceChildren(view === viewToday ? viewToday(reuse) : view(r));
   if (r.name === 'today' || r.name === 'plants') fitShelf(main.querySelector('.shelf'));
   if ((r.name === 'today' || r.name === 'plants') && shelfLeft) {
@@ -1283,6 +1463,8 @@ function render(moveFocus = true, changedPlants = null) {
   scroller.scrollTo(0, profile && moveFocus ? profile.positions[profile.tab] : toPlants ? Math.max(0, toPlants.getBoundingClientRect().top - main.getBoundingClientRect().top + (scroller === window ? window.scrollY : main.scrollTop) - 8) : keepScroll);
   if (moveFocus) { const h1 = main.querySelector('h1'); if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); } }
   if (state.focusField) { const f = document.getElementById(state.focusField); state.focusField = null; if (f) { f.scrollIntoView({ block: 'center' }); f.focus({ preventScroll: true }); } }
+  playCarry(carry, main);
+  state.careDone = null;
   state.lastHash = location.hash;
   runGaugeAnimations();
   drawUpdateBanner();
@@ -1371,6 +1553,8 @@ function playCalm(wrapEl) {
   if (!wrapEl.isConnected) return;
   if (reduceMotion()) { wrapEl.classList.add('calm-on'); return; }
   if (document.getElementById('intro')) { setTimeout(() => playCalm(wrapEl), 60); return; }
+  const wait = (state.calmHold || 0) - performance.now();
+  if (wait > 0) { setTimeout(() => playCalm(wrapEl), wait); return; } // 1.21: the last care row closes first
   if (calmTimer) { wrapEl.classList.add('calm-on'); return; } // re-rendered while it shows: no second entrance
   wrapEl.classList.add('calm-on', 'calm-play');
   calmTimer = setTimeout(() => {
@@ -1595,6 +1779,7 @@ async function chooseOutcome(p, c) {
   if (result) setOutcome(p, c, result);
 }
 
+const careKey = (p, type, c) => p.id + ':' + type + (c ? ':' + c.id : '');
 function careTask({ p, c, type, d }, draw) {
   const water = type === 'water';
   const label = c ? 'Check in' : water ? 'Water' : 'Feed';
@@ -1611,7 +1796,9 @@ function careTask({ p, c, type, d }, draw) {
           h('span', { class: d < 0 && !(water && checkSoilFirst(p)) ? 'late-text' : 'due-text', text: water && checkSoilFirst(p) ? 'Check soil first' : d < 0 ? dueText(d) : 'Due today' })))),
     h('button', { class: 'btn ' + type, type: 'button', 'aria-label': label + ' ' + p.name, onclick: complete }, icon(type), label),
     h('div', { class: 'row-extra' }, delay));
-  return swipeTask(row, label, complete, later);
+  const item = swipeTask(row, label, complete, later);
+  item.dataset.key = careKey(p, type, c);
+  return item;
 }
 
 // Keep shelf and care rows only for the current dashboard. A care write
@@ -1757,7 +1944,7 @@ function viewToday(previous) {
   const shelfOrder = tasks.filter(x => x.type === 'water');
   const due = shelfOrder.filter(x => x.d <= 0 && !checkSoilFirst(x.p));
   const sky = state.renderedSky = skyNow();
-  const band = h('section', { class: 'sill ' + sky, 'aria-label': 'Your windowsill' },
+  const band = h('section', { class: 'sill ' + sky + (sky === 'daylight' ? ' ' + skyTone() : ''), 'aria-label': 'Your windowsill' },
     h('div', { class: 'sill-head' },
       h('div', null,
         h('p', { class: 'sill-date', text: fmt(t, { weekday: 'long', month: 'long', day: 'numeric' }) }),
@@ -1765,7 +1952,7 @@ function viewToday(previous) {
         h('p', { class: 'sill-note', text: dailyLine(t) })),
       careRing(done, pending.length)),
     h('div', { class: 'shelf' }, h('div', { class: 'shelf-track' },
-      shelfOrder.map(({ p, d }, i) => row(p, 'shelf', () => h('a', { class: 'shelf-pot' + (d < 0 && !checkSoilFirst(p) ? ' late' : ''), href: `#/plant/${encodeURIComponent(p.id)}`, onclick: peekShelfPot,
+      shelfOrder.map(({ p, d }, i) => row(p, 'shelf', () => h('a', { class: 'shelf-pot' + (d < 0 && !checkSoilFirst(p) ? ' late' : ''), 'data-id': p.id, href: `#/plant/${encodeURIComponent(p.id)}`, onclick: peekShelfPot,
         'aria-label': `${p.name}. ${dueText(d, p)}. ${needsSoilCheck(p) ? 'Last watering unknown.' : gaugeText(p)}` },
         (i < 6 ? potEl : draw)(p, { badge: d <= 0 && !checkSoilFirst(p) }), h('span', { class: 'shelf-name', text: p.sample ? p.name.replace(/^Example:\s*/, '') : p.name })))))),
     h('div', { class: 'ledge', 'aria-hidden': 'true' }), birthdayLeaves());
@@ -1783,7 +1970,7 @@ function viewToday(previous) {
     h('ul', { class: 'bullets' }, leftOut.map(({ p }) => h('li', { text: `${p.name}: ${needsSoilCheck(p) ? 'last watering unknown' : 'too wet at its check-up'}` })))));
   if (pending.length) {
     needs.append(swipeTip(),
-      h('ul', { class: 'rows care-list' }, pending.map(task => task.c ? careTask(task, draw) : row(task.p, task.type, () => careTask(task, draw)))));
+      h('ul', { class: 'rows care-list group' }, pending.map(task => task.c ? careTask(task, draw) : row(task.p, task.type, () => careTask(task, draw)))));
     wrap.append(needs);
   } else {
     // 1.20: nothing to do is one quiet line, not a section: her plants below fill the screen. Logan: it pops in when
@@ -1800,17 +1987,21 @@ function viewToday(previous) {
     h('ul', { class: 'rows compact' }, repots.map(p => h('li', null, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm', draw),
       h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), h('span', { class: 'row-sub', text: 'Check if it needs a bigger pot' }))))))));
 
+  // 1.21: Coming up is one grouped list. The day sits at the end of each row (no heading above every row).
   const coming = h('section', { class: 'section', 'aria-labelledby': 'h-coming' }, h('h2', { id: 'h-coming', text: 'Coming up' }));
+  const comingList = h('ul', { class: 'rows compact group coming-list' });
   let any = false;
   for (let i = 1; i <= 7; i++) {
     const day = tasks.filter(x => x.d === i);
     if (!day.length) continue;
     any = true;
     const key = addDays(t, i);
-    coming.append(h('div', { class: 'day' }, h('h3', { class: 'day-label', text: i === 1 ? 'Tomorrow' : fmtLong(key) }),
-      h('ul', { class: 'rows compact' }, day.map(({ p, type }) => row(p, 'upcoming-' + type + i, () => h('li', null, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm', draw),
-        h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), h('span', { class: 'row-sub', text: ({ water: needsSoilCheck(p) ? 'Check soil' : 'Water', feed: 'Feed', check: 'Check-up' })[type] + (p.room ? ' · ' + p.room : '') })))))))));
+    const when = i === 1 ? 'Tomorrow' : fmt(key, { weekday: 'short' });
+    comingList.append(...day.map(({ p, type }) => row(p, 'upcoming-' + type + i, () => h('li', { 'data-day': key }, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm', draw),
+      h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), h('span', { class: 'row-sub', text: ({ water: needsSoilCheck(p) ? 'Check soil' : 'Water', feed: 'Feed', check: 'Check-up' })[type] + (p.room ? ' · ' + p.room : '') })),
+      h('span', { class: 'row-when' }, h('span', { 'aria-hidden': 'true', text: when }), h('span', { class: 'sr-only', text: i === 1 ? 'Tomorrow' : fmtLong(key) })))))));
   }
+  coming.append(comingList);
   if (any) wrap.append(coming);
   const { col, stop } = plantsSection();
   wrap.append(col);
@@ -2203,6 +2394,7 @@ function buildCollection(wrap) {
       // Only retain cards still in the first batch. Grid and list photos use different sizes.
       for (let i = 0; i < drawn; i++) reuse.set(matches[i], grid.children[i]);
     }
+    const glide = !initial && !reduceMotion() && layout === renderedLayout ? new Map([...reuse.values()].filter(Boolean).map(el => [el, el.getBoundingClientRect()])) : null;
     cleanup();
     matches = next;
     renderedLayout = layout;
@@ -2220,7 +2412,14 @@ function buildCollection(wrap) {
       clear.hidden = false;
       clear.textContent = onlyArchived ? 'Show archived plants' : 'Clear filters';
     }
-    if (!initial && document.activeElement !== input) revealContent(grid, { opacity: .8 }, 200);
+    if (glide && document.activeElement !== input) { // 1.21: tiles that stay slide into place, new ones fade in
+      for (const el of grid.children) {
+        const was = glide.get(el), now = el.getBoundingClientRect();
+        if (now.top > innerHeight) break;
+        if (!was) el.animate?.([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: EASE });
+        else if (Math.abs(was.left - now.left) > 1 || Math.abs(was.top - now.top) > 1) el.animate?.([{ transform: `translate(${was.left - now.left}px,${was.top - now.top}px)` }, { transform: 'none' }], { duration: 340, easing: EASE });
+      }
+    } else if (!initial && document.activeElement !== input) revealContent(grid, { opacity: .8 }, 200);
   }
   refresh(true);
   requestAnimationFrame(() => {
@@ -2552,6 +2751,29 @@ function viewPlant(r) {
   wrap.append(tabs, panel);
   const scroller = appScroller();
   const position = () => scroller === window ? window.scrollY : scroller.scrollTop;
+  // 1.21: once the name has scrolled away it tucks into a slim bar at the top (with Back and Edit), so she always
+  // knows whose page this is. Hidden (not focusable, not read) until then. The window also stretches a little when
+  // the page is pulled down past its top (iPhone's rubber band), instead of showing a gap above it.
+  const mini = h('div', { class: 'detail-mini' }, h('div', { class: 'detail-mini-bar' },
+    backLink('icon-btn'), h('span', { class: 'detail-mini-name', text: p.name }),
+    h('a', { class: 'icon-btn', href: '#/edit/' + encodeURIComponent(p.id), 'aria-label': 'Edit ' + p.name }, icon('edit'))));
+  const hero = wrap.querySelector('.detail-top');
+  hero.after(mini); // after the window: it only sticks once the window has scrolled away, and the window's own Back and Edit come first
+  const heroBar = hero.querySelector('.detail-bar');
+  let stretched = false, stuckAt = 58;
+  requestAnimationFrame(() => { if (wrap.isConnected) stuckAt = parseFloat(getComputedStyle(tabs).top) || 58; });
+  const onScroll = () => {
+    const y = position();
+    // The bar appears as the section control reaches its sticky place, and sits behind it: name above, control below.
+    mini.classList.toggle('on', tabs.getBoundingClientRect().top - (scroller === window ? 0 : scroller.getBoundingClientRect().top) <= stuckAt + 1);
+    if (y < 0 && !reduceMotion()) {
+      const s = 1 - y / (hero.offsetHeight || 1);
+      hero.style.transformOrigin = heroBar.style.transformOrigin = '50% 0';
+      hero.style.transform = `translateY(${y}px) scale(${s})`; heroBar.style.transform = `scale(${1 / s})`;
+      stretched = true;
+    } else if (stretched) { hero.style.transform = heroBar.style.transform = ''; stretched = false; }
+  };
+  scroller.addEventListener('scroll', onScroll, { passive: true });
   function leavePanel() {
     prefs.positions[prefs.tab] = position();
     const gallery = panel.querySelector('.gallery');
@@ -2560,9 +2782,11 @@ function viewPlant(r) {
   }
   state.leave = () => {
     leavePanel();
+    scroller.removeEventListener('scroll', onScroll);
     wrap.querySelectorAll('img[data-photo-id]').forEach(img => photoIO?.unobserve(img));
   };
   function show(index, initial = false) {
+    const side = Math.sign(index - prefs.tab); // 1.21: the section comes in from the side the control moved to
     if (!initial) leavePanel();
     wrap.querySelector('.pot-tip')?.setAttribute('hidden', '');
     prefs.tab = index;
@@ -2588,7 +2812,7 @@ function viewPlant(r) {
     if (!initial) {
       scroller.scrollTo(0, prefs.positions[index]);
       // Keep history edit targets stationary while the scroller restores its position.
-      revealContent(panel, index === 2 ? {} : { transform: 'translateY(4px)' });
+      revealContent(panel, index === 2 ? {} : { transform: `translateX(${side * 22}px)` });
     }
   }
   ['Overview', 'Care', 'History'].forEach((text, i) => tabs.append(h('button', {
@@ -3496,7 +3720,7 @@ function docShell(step, title, sub) {
       showBack ? h('button', { type: 'button', class: 'icon-btn doc-back', 'aria-label': 'Back',
         onclick: () => wrap.onBack ? wrap.onBack() : canGoBack() ? history.back() : goReplace(sectionHome()) }, icon('back')) : null,
       h('div', { class: 'doc-progress', role: 'progressbar', 'aria-label': 'Check-up progress', 'aria-valuemin': '1', 'aria-valuemax': String(total), 'aria-valuenow': String(current), 'aria-valuetext': label },
-        Array.from({ length: total }, (_, i) => h('span', { class: i < current ? 'on' : '' }))),
+        Array.from({ length: total }, (_, i) => h('span', { class: (i < current ? 'on' : '') + (i === current - 1 && state.docDir === 'fwd' ? ' fill' : '') }))),
       step === 3 ? null : h('p', { class: 'doc-step-label', text: label }),
       h('button', { type: 'button', class: 'link-btn doc-restart' + (current === 1 && !state.doctor.symptoms.length ? ' reserved' : ''),
         onclick: () => { if (!state.doctor.viewing) clearDoctorDraft(); state.doctor = docFresh(); if (route().id) go('#/doctor'); else render(); } }, 'Start over')),
@@ -4540,6 +4764,7 @@ function runIntro() {
 }
 
 function skyNow(hour = new Date().getHours()) { return hour < 5 || hour >= 20 ? 'night' : hour >= 17 ? 'dusk' : 'daylight'; }
+const skyTone = (hour = new Date().getHours()) => hour < 12 ? 'morning' : 'afternoon'; // 1.21 living sky: gold morning, clear afternoon
 function refreshIfNewDay() {
   // A new greeting or sky only matters on Today: elsewhere a re-render would drop focus and the keyboard (1.15.14).
   const todayLooksOld = route().name === 'today' && (state.renderedGreeting !== greeting() || state.renderedSky !== skyNow());
