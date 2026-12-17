@@ -483,70 +483,50 @@ body::before { /* sits under the black-translucent iOS status bar so it never sh
   content: ''; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top);
   background: #17452c; z-index: 150; pointer-events: none;
 }
-/* v1.6 intro: "Morning on the windowsill" (timeline ×1.7 of the first cut: 2.4s felt too quick). Markup: tools/make_intro.py. Base styles are the END state (used by the
-   quick version and reduced motion); keyframes with fill 'both' hold the start state until their delay.
-   The camera move in app.js follows the first-paint animations. Transform + opacity only. */
-.intro { --in: cubic-bezier(.22, 1, .36, 1); --sp: min(108px, 29vw); position: fixed; inset: 0; z-index: 200; overflow: hidden; cursor: pointer; }
-.intro-bg { position: absolute; inset: 0; background: radial-gradient(ellipse at 65% 36%, #396a49, #17452c 65%); transform-origin: 50% 40%; will-change: transform, opacity; }
-.intro-bg::before { /* same window panes as the Today band */
-  content: ''; position: absolute; inset: calc(8px + env(safe-area-inset-top)) 10px 26px;
-  border: 2px solid rgba(255, 255, 255, .06); border-radius: 10px;
-  background:
-    linear-gradient(90deg, transparent calc(50% - 1px), rgba(255, 255, 255, .06) calc(50% - 1px), rgba(255, 255, 255, .06) calc(50% + 1px), transparent calc(50% + 1px)),
-    radial-gradient(120% 70% at 80% 0%, rgba(255, 236, 190, .10), transparent 60%);
+/* 1.22.5 intro "Sunrise" (Logan picked it from two rounds of storyboards; he wanted it to sell like a commercial).
+   Night at the window, the sun comes up behind her plants, the sky turns from navy to peach to the sky Home has
+   right now, the plants take color and lift toward the light, the name rises, and the window settles into the Home
+   band. At night and in the dark theme it is the moon, and the sky stays dark. Markup: tools/make_intro.py. The
+   sky, sun and name are CSS (they play before the script loads); app.js runIntro() adds her plants and the ending.
+   It plays in full under Reduce Motion too (Logan's request). Transform + opacity only. */
+.intro { --soft: cubic-bezier(.4, 0, .2, 1); --sill-y: 60%; --orb-a: #fff6d6; --orb-b: #ffe08a; --orb-c: #ffc45e;
+  position: fixed; inset: 0; z-index: 200; overflow: hidden; cursor: pointer; }
+.intro-sky { position: absolute; left: 0; right: 0; top: 0; height: var(--sill-y); overflow: hidden; transform-origin: 50% 0; will-change: transform; }
+.intro-sky > div { position: absolute; inset: 0; }
+.intro-day { background: radial-gradient(90% 80% at 84% 0%, var(--sky-sun), transparent 62%), linear-gradient(var(--sky-a), var(--sky-b)); }
+.intro-dusk { background: radial-gradient(90% 80% at 60% 100%, #ffcf9a, transparent 62%), linear-gradient(#b9a3c9, #f6c9a4); animation: ifade 750ms var(--soft) 850ms both; }
+.intro-night { background: radial-gradient(90% 70% at 50% 100%, #2a4a63, transparent 60%), linear-gradient(#0d1f2b, #14283d); animation: ifade 700ms var(--soft) 300ms both; }
+.intro-orbit { will-change: transform; animation: irise 1500ms cubic-bezier(.3, .7, .2, 1) 200ms both; }
+.intro-orb { position: absolute; left: calc(50% - 105px); top: calc(100% - 70px); width: 210px; height: 210px; border-radius: 50%; will-change: transform, opacity;
+  background: radial-gradient(circle, var(--orb-a) 0, var(--orb-b) 38%, var(--orb-c) 52%, color-mix(in srgb, var(--orb-c) 33%, transparent) 60%, transparent 72%);
+  animation: iorb 400ms ease-in 1700ms both; }
+.intro-bars { background:
+  linear-gradient(90deg, transparent calc(50% - 1.5px), var(--win-bar) calc(50% - 1.5px), var(--win-bar) calc(50% + 1.5px), transparent calc(50% + 1.5px)),
+  linear-gradient(transparent calc(63% - 2px), var(--win-bar) calc(63% - 2px), var(--win-bar) calc(63% + 2px), transparent calc(63% + 2px)); }
+.intro-panel { position: absolute; left: 0; right: 0; top: var(--sill-y); height: 100%; background: var(--bg); will-change: transform; }
+.intro-ledge { height: 14px; background: linear-gradient(var(--sill-edge) 0 3px, var(--sill) 3px); }
+.intro-dark { position: absolute; inset: 0; background: #0c1b24; animation: ifade 800ms var(--soft) 350ms both; }
+.intro-word { position: absolute; left: 0; right: 0; top: 64px; margin: 0; text-align: center; overflow: hidden; white-space: nowrap;
+  font: 600 min(52px, 13.4vw)/1.25 'Fraunces', serif; letter-spacing: -.02em; color: var(--green-ink); }
+.intro-word span { display: inline-block; animation: iletter 560ms cubic-bezier(.2, 1.1, .3, 1) calc(1300ms + var(--i) * 34ms) both; }
+.intro-pots { position: absolute; inset: 0; pointer-events: none; }
+.intro-pot { position: absolute; transform-origin: 0 0; will-change: transform, opacity; }
+.intro-pot svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+.intro-pot .pl { transform-box: view-box; transform-origin: 50px 68px; }
+.intro-green { position: absolute; inset: 0; background: #17452c; pointer-events: none; animation: ifade 220ms linear both; } /* the launch screen's green */
+.intro-strip { position: absolute; left: 0; right: 0; top: 0; height: env(safe-area-inset-top); background: #17452c; } /* same strip as body::before */
+.intro.night { --orb-a: #ffffff; --orb-b: #e9f0f7; --orb-c: #b9cbdc; }
+.intro.night .intro-dusk { display: none; }
+.intro.night .intro-night { background: linear-gradient(#050d13, #0a1722); }
+@media (prefers-color-scheme: dark) {
+  .intro { --orb-a: #ffffff; --orb-b: #e9f0f7; --orb-c: #b9cbdc; }
+  .intro .intro-dusk { display: none; }
+  .intro .intro-night { background: linear-gradient(#050d13, #0a1722); }
 }
-.intro-sun { position: absolute; left: 2%; top: -100%; width: 46%; height: 300%; transform: rotate(-28deg); pointer-events: none; will-change: transform, opacity;
-  background: linear-gradient(90deg, transparent, rgba(255, 232, 170, .07) 35%, rgba(255, 236, 190, .14) 50%, rgba(255, 232, 170, .07) 65%, transparent);
-  animation: isun 1110ms var(--in) both; }
-.intro-ledge { position: absolute; left: 0; right: 0; top: 62%; height: 18px; background: linear-gradient(#2a6a45 0 3px, #0e2f1d 3px); box-shadow: inset 0 -4px 0 rgba(0, 0, 0, .18);
-  transform-origin: 0 50%; will-change: transform, opacity; animation: iledge 770ms var(--in) both; }
-.ip { position: absolute; width: 92px; height: 112px; left: 50%; top: calc(62% - 110px); will-change: transform, opacity; }
-.ip-l { margin-left: calc(-46px - var(--sp)); }
-.ip-r { margin-left: calc(-46px + var(--sp)); }
-.ip-c { width: 106px; height: 129px; top: calc(62% - 127px); margin-left: -53px; }
-.ip-in { width: 100%; height: 100%; animation: idropin 720ms var(--in) both; }
-.ip-l .ip-in { animation-delay: 510ms; } .ip-c .ip-in { animation-delay: 720ms; } .ip-r .ip-in { animation-delay: 920ms; }
-.ip svg { width: 100%; height: 100%; display: block; overflow: visible; }
-.intro .il { transform-box: view-box; transform-origin: 50px 68px; animation: ileaf 640ms var(--in) var(--d) both; }
-.intro .itr { transform-box: view-box; transform-origin: 50px 70px; animation: itrail 720ms var(--in) var(--d) both; }
-.intro .ig { transform-box: fill-box; transform-origin: 50% 100%; transform: scaleY(.7); }
-/* Water (left) */
-.intro .ig-fill { transform: scaleY(1); animation: igauge 720ms var(--in) 1960ms both; }
-.intro .idrop { opacity: 0; animation: iwater 640ms cubic-bezier(.5, 0, .9, .6) 1620ms both; }
-/* Check (center) */
-.ibr { position: absolute; left: -11px; right: -11px; top: -8px; height: 143px; transform-origin: 50% 50%; animation: isnap 410ms var(--in) 1870ms both; }
-.ibr i { position: absolute; width: 18px; height: 18px; border: 0 solid rgba(255, 255, 255, .92); }
-.ibr i:nth-child(1) { left: 0; top: 0; border-width: 3px 0 0 3px; border-top-left-radius: 6px; }
-.ibr i:nth-child(2) { right: 0; top: 0; border-width: 3px 3px 0 0; border-top-right-radius: 6px; }
-.ibr i:nth-child(3) { left: 0; bottom: 0; border-width: 0 0 3px 3px; border-bottom-left-radius: 6px; }
-.ibr i:nth-child(4) { right: 0; bottom: 0; border-width: 0 3px 3px 0; border-bottom-right-radius: 6px; }
-.iscan { position: absolute; left: 8px; right: 8px; top: 2px; height: 2px; border-radius: 1px; opacity: 0;
-  background: linear-gradient(90deg, transparent, #2f80ed 18%, #8fc0ff 50%, #2f80ed 82%, transparent); animation: iscan 720ms cubic-bezier(.45, 0, .55, 1) 2140ms both; }
-.intro .ibadge { transform-box: fill-box; transform-origin: 50% 50%; animation: ibadge 470ms var(--in) 2650ms both; }
-/* Grow (right) */
-.intro .inl { transform-box: view-box; transform-origin: 50px 68px; animation: igrow 780ms var(--in) 2120ms both; }
-.intro .ispark { transform-box: fill-box; transform-origin: 50% 50%; opacity: 0; animation: ispark 720ms ease-out 2810ms both; }
-/* Wordmark */
-.intro-word { position: absolute; left: 0; right: 0; bottom: calc(38% + 150px); text-align: center; color: #fff; pointer-events: none; }
-.iw-t { margin: 0; font: 600 36px/1.1 'Fraunces', serif; letter-spacing: -.01em; animation: iword 680ms var(--in) 2550ms both; }
-.iw-s { margin: 6px 0 0; font: italic 500 16px/1.3 'Fraunces', serif; color: #c7dccd; letter-spacing: .04em; animation: iword 680ms var(--in) 2720ms both; }
-@keyframes isun { from { transform: translate(-45%, -12%) rotate(-28deg); opacity: 0; } to { transform: rotate(-28deg); opacity: 1; } }
-@keyframes iledge { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-@keyframes idropin { 0% { transform: translateY(-28px); opacity: 0; } 70% { transform: translateY(1.5px); opacity: 1; } 100% { transform: translateY(0); opacity: 1; } }
-@keyframes ileaf { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-@keyframes itrail { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-@keyframes igauge { from { transform: scaleY(.18); } to { transform: scaleY(1); } }
-@keyframes iwater { 0% { transform: translateY(-14px); opacity: 0; } 20% { opacity: 1; } 85% { transform: translateY(58px); opacity: 1; } 100% { transform: translateY(64px); opacity: 0; } }
-@keyframes isnap { from { transform: scale(1.15); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-@keyframes iscan { 0% { transform: translateY(0); opacity: 0; } 12% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translateY(136px); opacity: 0; } }
-@keyframes ibadge { 0% { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.06); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
-@keyframes igrow { from { transform: scaleY(0); opacity: 0; } 30% { opacity: 1; } to { transform: scaleY(1); opacity: 1; } }
-@keyframes ispark { 0% { transform: scale(0) rotate(0); opacity: 0; } 45% { transform: scale(1) rotate(45deg); opacity: 1; } 100% { transform: scale(0) rotate(90deg); opacity: 0; } }
-@keyframes iword { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) {
-  .intro * { animation: none !important; }
-  .intro .idrop, .intro .ibr, .intro .ibadge, .intro .ispark, .intro-word { display: none; }
-}
+@keyframes ifade { from { opacity: 1; } to { opacity: 0; } }
+@keyframes irise { from { transform: translate(0, 6%); } to { transform: translate(34%, -88%); } }
+@keyframes iorb { to { transform: scale(2.2); opacity: 0; } }
+@keyframes iletter { from { transform: translateY(105%); } }
 
 /* ---------- v1.3: overflow-proof rows (grid), long names everywhere ---------- */
 /* [thumb + text] [button]; "Still damp" sits in the text column under the status line. */
@@ -1829,12 +1809,12 @@ button.detail-pot:focus-visible { outline: 3px solid var(--blue); outline-offset
   background: radial-gradient(90% 80% at 84% 0%, var(--sky-sun), transparent 62%), linear-gradient(var(--sky-a), var(--sky-b));
   color: var(--sky-ink); padding-top: calc(26px + env(safe-area-inset-top));
 }
-.sill.afternoon { --sky-a: #d6e8f4; --sky-b: #bedaeb; --sky-sun: #ffffff8c; }
-.sill.dusk { --sky-a: #f4ddc9; --sky-b: #dbd0e2; --sky-sun: #ffdcae; }
-.sill.night { --sky-a: #112d37; --sky-b: #14283d; --sky-sun: #35576e8c; --sky-ink: #edf6ed; --sky-title: #ffffff; --sky-ring: #c3eaff; --win-bar: #ffffff1c; }
+.sill.afternoon, .intro.afternoon { --sky-a: #d6e8f4; --sky-b: #bedaeb; --sky-sun: #ffffff8c; }
+.sill.dusk, .intro.dusk { --sky-a: #f4ddc9; --sky-b: #dbd0e2; --sky-sun: #ffdcae; }
+.sill.night, .intro.night { --sky-a: #112d37; --sky-b: #14283d; --sky-sun: #35576e8c; --sky-ink: #edf6ed; --sky-title: #ffffff; --sky-ring: #c3eaff; --win-bar: #ffffff1c; }
 @media (prefers-color-scheme: dark) {
-  .sill, .sill.afternoon, .sill.dusk { --sky-a: var(--win-top); --sky-b: var(--win-bottom); --sky-sun: var(--win-sun); --sky-ink: #edf6ed; --sky-title: #ffffff; --sky-ring: #c3eaff; }
-  .sill.dusk { --sky-sun: #7a4a3a66; }
+  .sill, .sill.afternoon, .sill.dusk, .intro, .intro.afternoon, .intro.dusk { --sky-a: var(--win-top); --sky-b: var(--win-bottom); --sky-sun: var(--win-sun); --sky-ink: #edf6ed; --sky-title: #ffffff; --sky-ring: #c3eaff; }
+  .sill.dusk, .intro.dusk { --sky-sun: #7a4a3a66; }
 }
 .sill::before {
   border: 0; border-radius: 0; inset: 0 0 14px;
