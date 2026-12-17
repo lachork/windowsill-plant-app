@@ -25,7 +25,7 @@ test('All caught up pops in, then glides away and stays gone for the visit', asy
   await expect(page.locator('.calm-wrap.calm-play')).toHaveCount(1); // hidden until the intro is gone, then plays once
   expect(await page.locator('.calm').evaluate(el => el.getAnimations().length)).toBeGreaterThan(0);
   expect(await page.locator('.calm-sprout .calm-leaf').count()).toBe(2);
-  await page.clock.runFor(1500 + 3400 + 900);
+  await page.clock.runFor(1500 + 2100 + 800);
   await expect(page.locator('.calm')).toHaveCount(0);
   await page.evaluate(() => render());
   await expect(page.locator('.calm')).toHaveCount(0);

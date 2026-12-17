@@ -101,7 +101,9 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
 - "All caught up" (1.20, `calmCard`/`playCalm`, Logan: "play on the plants theme"): hidden until the launch intro is gone
   (no flash), then the card rises, a sprout grows in its badge (stem, two leaves unfurl and sway), the words settle and a
   vine runs along the bottom edge (a card-colored cover slides off it) with leaves budding one by one. After `CALM_HOLD`
-  the vine folds, three leaves drift off and the card floats away; the content below glides up (FLIP). CSS keyframes
+  (2.1s; Logan found 3.4s too long) a gust lifts the vine's leaves off left to right and the vine pulls back, the words
+  slide into the sprout, the sprout folds into its soil, the card folds into the badge and a leaf flutters away
+  (`calmFlutter`, a fixed layer in body so it outlives the card); the content below glides up (FLIP). CSS keyframes
   `calm-*`. Gone for the rest of the visit (`state.calmSeen`, reset when the app is hidden); a re-render while it shows
   doesn't replay it. Reduced motion: it stays, still.
 - A plant named by its type (`namedAsType`: species name, botanical or alias) shows no repeated type line on its card
