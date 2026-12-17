@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.23.1';
+const APP_VERSION = '1.23.2';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -3234,9 +3234,12 @@ function viewEdit(r) {
   const drawSpecies = () => {
     const q = spSearch.value.trim().toLowerCase();
     const matches = CARE_LIBRARY.filter(s => !s.generic && (!q || [s.name, s.botanical, ...(s.aliases || []), ...(s.botanicalSynonyms || [])].some(x => x.toLowerCase().includes(q))));
-    const opt = (key, label, sub) => h('button', { type: 'button', class: 'species-opt', 'aria-pressed': String(draft.speciesChosen && draft.speciesKey === key), onclick: () => pick(key) },
+    // 1.23.2 (Logan: after Back the first pick still looked selected; "we don't need a checkmark"): in Add a tap
+    // moves on, so nothing in the list stays marked. `data-last` only keeps the list where she was. Edit keeps its mark.
+    const mine = key => draft.speciesChosen && draft.speciesKey === key;
+    const opt = (key, label, sub) => h('button', { type: 'button', class: 'species-opt', ...(editing ? { 'aria-pressed': String(mine(key)) } : mine(key) ? { 'data-last': '' } : {}), onclick: () => pick(key) },
       key ? potEl({ id: key, speciesKey: key, acquiredDate: todayKey(), log: [] }) : icon('plants'),
-      h('span', null, h('span', { class: 'sp-name', text: label }), sub ? h('span', { class: 'sp-bot', text: sub }) : null), icon('check', 'ico tick'));
+      h('span', null, h('span', { class: 'sp-name', text: label }), sub ? h('span', { class: 'sp-bot', text: sub }) : null), editing ? icon('check', 'ico tick') : null);
     // 1.22.3 (Logan): every kind is in the list, in a box that scrolls by itself. The common ones lead, the rest
     // follow A to Z, so a plant is easy to find by scrolling as well as by typing.
     const shown = q ? matches : [...matches.slice(0, SPECIES_FIRST), ...matches.slice(SPECIES_FIRST).sort((a, b) => a.name.localeCompare(b.name))];
@@ -3246,11 +3249,11 @@ function viewEdit(r) {
     showPick();
     if (!matches.length) spList.append(h('p', { class: 'muted species-none', text: editing ? 'No plant with that name.' : 'No plant with that name. Try another word, or tap “I don’t know what it is”.' }));
     const cur = draft.speciesChosen ? (CARE_BY_KEY[draft.speciesKey] ? CARE_BY_KEY[draft.speciesKey].name : 'Other / not sure') : null;
-    spChosen.textContent = cur ? `Selected: ${cur}` : '';
+    spChosen.textContent = cur && editing ? `Selected: ${cur}` : '';
   };
   // Coming back to step 1: her pick sits in the middle of the box (only once the box is on screen and has a size).
   const showPick = () => {
-    const on = !spSearch.value.trim() && spList.querySelector('[aria-pressed="true"]');
+    const on = !spSearch.value.trim() && spList.querySelector('[aria-pressed="true"], [data-last]');
     if (on && spList.clientHeight) spList.scrollTop = on.offsetTop - spList.offsetTop - spList.clientHeight / 2 + on.offsetHeight / 2;
   };
   const pick = key => {

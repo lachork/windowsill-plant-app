@@ -231,7 +231,11 @@ test('Add plant lists every kind in a box that scrolls by itself; the pick stays
   await page.locator('.species-list').evaluate(l => { l.scrollTop = l.scrollHeight; });
   await opts.last().click();
   await page.locator('.sheet-head .link-btn').click();
-  const on = page.locator('.species-opt[aria-pressed="true"]');
+  // 1.23.1 (Logan): back on the list nothing looks selected and there is no check mark; the list stays where she was
+  await expect(page.locator('.species-opt[aria-pressed], .species-opt .tick')).toHaveCount(0);
+  await expect(page.locator('.chosen')).toHaveText('');
+  expect(await page.evaluate(() => new Set([...document.querySelectorAll('.species-opt')].map(b => getComputedStyle(b).backgroundColor)).size)).toBe(1);
+  const on = page.locator('.species-opt[data-last]');
   await expect.poll(() => on.evaluate(el => { const r = el.getBoundingClientRect(), b = el.parentElement.getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; })).toBe(true);
   await page.fill('#f-species', 'hoya');
   await expect(page.locator('.species-count')).toHaveText('');
