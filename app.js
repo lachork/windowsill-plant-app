@@ -1337,7 +1337,7 @@ function onAppHidden() { upd.hiddenAt = Date.now(); state.calmSeen = null; } // 
  * into its place (FLIP). CSS keyframes in styles.css ("calm-" names), transform/opacity only. The card stays hidden
  * until the launch intro is gone, so it never flashes first. Once per visit (state.calmSeen, reset when hidden).
  * Reduced motion: shown still, never leaves. */
-const CALM_HOLD = 2100, CALM_IN = 1500, CALM_OUT = 760; // Logan: it sat 1-1.5s too long (was 3400)
+const CALM_HOLD = 2100, CALM_IN = 1500, CALM_OUT = 780; // Logan: it sat 1-1.5s too long (was 3400)
 const CALM_SPROUT = '<svg viewBox="0 0 44 44" aria-hidden="true"><circle class="calm-badge" cx="22" cy="22" r="22"/>' +
   '<path class="calm-soil" d="M13 33.5h18"/><path class="calm-stem" d="M22 33V19"/>' +
   '<path class="calm-leaf l" d="M22 26c-7 .4-10.4-4.2-10-10 6.2-.3 10 3.4 10 10z"/>' +
@@ -1355,17 +1355,6 @@ function calmCard(done) {
         h('p', { text: done ? 'You completed ' + plural(done, 'task') + ' today.' : 'Nothing needs your attention today.' })),
       trustedSVG(CALM_VINE, 'calm-vine')));
 }
-// Leaving: as the card folds into its sprout, one leaf breaks free there and flutters off on the breeze, two small
-// ones after it. A fixed layer in <body>, so the leaves outlive the card and keep flying while the plants glide up.
-const CALM_FLUTTER_LEAF = '<svg viewBox="0 0 24 20" aria-hidden="true"><path class="calm-fl-blade" d="M2 18C2 8 9 2 22 2c0 11-7 17-20 16z"/>' +
-  '<path class="calm-fl-rib" d="M3 17C8 12 13 8 19 5"/></svg>';
-function calmFlutter(r) {
-  if (!r || !r.width) return;
-  const layer = h('div', { class: 'calm-flutter', 'aria-hidden': 'true', style: `left:${r.left + r.width / 2 - 13}px;top:${r.top + r.height / 2 - 11}px` },
-    ...[0, 1, 2].map(i => trustedSVG(CALM_FLUTTER_LEAF, 'calm-fl calm-fl-' + i)));
-  document.body.append(layer);
-  setTimeout(() => layer.remove(), 1900);
-}
 function playCalm(wrapEl) {
   if (!wrapEl.isConnected) return;
   if (reduceMotion()) { wrapEl.classList.add('calm-on'); return; }
@@ -1378,7 +1367,6 @@ function playCalm(wrapEl) {
     if (!el) return; // she left Home first: it plays again next time
     state.calmSeen = todayKey();
     el.classList.remove('calm-play'); el.classList.add('calm-leave');
-    calmFlutter(el.querySelector('.calm-sprout')?.getBoundingClientRect());
     setTimeout(() => {
       if (!el.isConnected) return;
       const scroller = appScroller(), before = new Map(), after = [...el.parentNode.children].filter(x => x !== el && x.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING);
