@@ -91,7 +91,7 @@ h1:focus { outline: none; }
 .pad { padding-left: 16px; padding-right: 16px; }
 
 main {
-  max-width: 600px; margin: 0 auto; outline: none;
+  max-width: 600px; margin: 0 auto; outline: none; overflow-x: clip; /* screens slide in 36px from the side (1.20) */
   padding-bottom: calc(var(--tabbar-h) + 24px + var(--tab-foot));
 }
 body.is-sheet main { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
@@ -361,7 +361,7 @@ input.sr-only:focus-visible + label.btn { outline: 3px solid var(--blue); outlin
   /* 1.18.1: tabs grouped in the middle, 16px+ from the sides, so the bar sits between the screen's rounded
      corners. 1.18.7: each tab is as wide as its own icon and label plus even padding, so the bubble hugs
      the selected tab (Logan: a fixed width reached almost to "Plant doctor"). */
-  display: grid; grid-template-columns: repeat(4, auto); justify-content: center;
+  display: grid; grid-template-columns: repeat(3, auto); justify-content: center; column-gap: 10px; /* 1.20: Home, Plant doctor, Settings */
   background: var(--bg); isolation: isolate; /* no divider line: the tabs float (1.18.1) */
   padding: 0 max(12px, env(safe-area-inset-right)) var(--tab-foot) max(12px, env(safe-area-inset-left));
   --tab-pad: 16px;
@@ -782,6 +782,7 @@ input.sr-only:focus-visible + label.link-btn { outline: 3px solid #9cc6ff; outli
 main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywhere; }
 /* Long lists: let the browser skip layout/paint of rows that are off screen (perf, 100+ plants or years of history) */
 .rows > li, .timeline > li, .grid > .card { content-visibility: auto; contain-intrinsic-size: auto 72px; }
+.rows.compact > li { contain-intrinsic-size: auto 48px; } /* 1.20: Coming up rows sit above the plants on Home; a wrong guess moved the return position */
 
 /* iOS Home Screen launch bug (1.7.4): full-screen layers also reach the real bottom of the screen */
 .intro, .scan-backdrop { bottom: calc(0px - var(--ios-gap, 0px)); }
@@ -819,12 +820,11 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .doc-follow small { color: var(--muted); font-size: .875rem; }
 .doc-follow > .ico:last-child { width: 20px; height: 20px; flex: none; color: var(--muted); }
 .doc-plants { list-style: none; margin: 8px 0 0; padding: 4px 16px 12px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
-.doc-plant { width: 100%; height: 100%; min-height: 150px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 8px; border-radius: var(--radius); border: 1.5px solid var(--line); background: var(--card); color: var(--text); font: inherit; cursor: pointer; text-align: center; }
-.doc-plant[aria-pressed="true"] { border-color: var(--green-ink); background: var(--green-soft); }
+.doc-plant { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; /* 1.20: no fixed 150px height (Logan: empty space under the names) */ padding: 10px 8px; border-radius: var(--radius); border: 1.5px solid var(--line); background: var(--card); color: var(--text); font: inherit; cursor: pointer; text-align: center; }
 .doc-plant:active { transform: scale(.97); }
 .doc-thumb { width: 76px; height: 76px; border-radius: 16px; }
 .doc-plant-name { font: 600 .9375rem/1.25 var(--head); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.doc-plant-status { font-size: .8125rem; color: var(--muted); margin-top: auto; }
+.doc-plant-status { font-size: .8125rem; color: var(--muted); }
 .doc-plant-status, .soil-log, .doc-saved { overflow-wrap: anywhere; }
 .doctor [hidden] { display: none; }
 
@@ -1008,7 +1008,7 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
   }
   .iphone-shell main {
     grid-row: 1; width: 100%; min-height: 0; min-width: 0;
-    overflow: auto; overscroll-behavior-y: contain; padding-bottom: 0;
+    overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; padding-bottom: 0;
   }
   .iphone-shell .tabbar {
     grid-row: 2; position: relative; inset: auto; touch-action: manipulation; /* relative: holds the tab bubble */
@@ -1186,7 +1186,10 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .detail-bar [aria-pressed=true] svg { fill: #ffd2ca; stroke: #ffd2ca; }
 .open-photo { display: block; padding: 0; border: 0; width: 100%; color: inherit; background: var(--surface); cursor: zoom-in; }
 .open-photo img { display: block; width: 100%; object-fit: cover; }
-.detail-photo { height: calc(clamp(174px, 26svh, 280px) + env(safe-area-inset-top)); }
+/* 1.20 (Logan: the photo looked "smooshed", only a slice of the plant showed): the photo starts under the status
+ * bar and is about square, so a phone photo of a plant keeps the whole plant. */
+.detail-top.has-photo .open-photo { padding-top: env(safe-area-inset-top); background: var(--green); }
+.detail-photo { height: auto; aspect-ratio: 1; max-height: 56svh; object-position: 50% 50%; }
 .detail-head { padding-top: 12px; }
 .detail-head h1 { font-size: 1.65rem; }
 .detail-head .species, .detail-head .with-you { margin: 2px 0 0; font-size: .9rem; overflow-wrap: anywhere; }
@@ -1325,9 +1328,6 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .doc-current { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--green-ink); font-weight: 700; }
 .doc-current .link-btn { display: flex; gap: 4px; align-items: center; min-height: 44px; flex: none; }
 .doc-plant { position: relative; }
-.doc-plant-check { display: none; position: absolute; top: 8px; right: 8px; padding: 4px; border-radius: 50%; background: var(--green-ink); color: var(--card); }
-.doc-plant-check .ico { width: 16px; height: 16px; }
-.doc-plant[aria-pressed=true] .doc-plant-check { display: grid; }
 @media (prefers-color-scheme: dark) {
   .add-preview { background: radial-gradient(ellipse at 50% 100%,#395a49,var(--green-soft)); }
 }
@@ -1351,18 +1351,9 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .doc-current .link-btn { font-weight: 700; font-size: .9rem; }
 @media (prefers-reduced-motion: no-preference) {
   .doc-plant { transition: transform .2s ease-out, background-color .15s, border-color .15s, opacity .18s; }
-  .show-choices > :not(.doc-current), .show-choices .doc-current > :not(.thumb) { animation: choice-fade .26s ease-out; }
-  @keyframes choice-fade { from { opacity: 0; } }
   .doc-plant:active { transform: scale(.955); }
-  .doc-plants.choosing [aria-pressed=false] { opacity: .55; }
-  .doc-plants.choosing [aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--green-ink); }
-  .doc-plants.choosing .doc-plant-check { animation: picked .16s ease-out; }
-  .show-choices .sym-tile, .show-picker .doc-plants { animation: choice-in .32s cubic-bezier(.2,.8,.25,1) backwards; }
-  .show-choices .sym-tile:nth-child(n+3) { animation-delay: .035s; }
-  .show-choices .sym-tile:nth-child(n+5) { animation-delay: .07s; }
-  .show-choices .sym-tile:nth-child(n+7) { animation-delay: .105s; }
-  @keyframes choice-in { from { opacity: 0; transform: translateY(9px) scale(.985); } }
-  @keyframes picked { from { transform: scale(.65); } 70% { transform: scale(1.08); } }
+  .doc-plants.choosing .doc-plant:not(.picked) { opacity: .55; }
+  .doc-plants.choosing .picked { transform: scale(.97); }
 }
 
 /* The indicator shares the button grid, including its gap and padding. */
@@ -1676,7 +1667,7 @@ details.why { padding-left: 0; }
 
 /* Plant doctor + Settings */
 .sym-tile { border-width: 1px; border-bottom-width: 3px; }
-.sym-tile[aria-pressed="true"], .doc-plant[aria-pressed="true"] { border-color: var(--green-ink); background: var(--green-soft); }
+.sym-tile[aria-pressed="true"] { border-color: var(--green-ink); background: var(--green-soft); }
 .doc-plant { border-width: 1px; border-bottom-width: 3px; }
 .pref-icon { background: var(--terra-soft); color: var(--terra-ink); border-radius: 10px; }
 .pref-list summary:active, .pref-link:active { background: var(--surface); }
@@ -1739,3 +1730,77 @@ button.detail-pot:focus-visible { outline: 3px solid var(--blue); outline-offset
 /* Care tab: "Not right? Identify again" */
 .care .identify-again { display: inline-flex; align-items: center; gap: 6px; padding-inline: 0; min-height: 44px; }
 .care .identify-again .ico { width: 18px; height: 18px; }
+
+/* ---------- 1.20 Home (Today + Plants) ---------- */
+.home-plants { margin-top: 8px; }
+.home-plants .page-head { padding-top: 12px; }
+.home-plants .page-head h2 { font: 600 1.625rem/1.2 var(--display); margin: 0; }
+.today .calm-slim { padding: 12px 16px; margin-top: 4px; }
+.today .calm-slim strong { font-size: 1.0625rem; }
+.today .calm-slim p { font-size: .9375rem; }
+.today .calm-slim .ico { width: 34px; height: 34px; padding: 7px; }
+
+/* 1.20 "All caught up" (playCalm in app.js): a sprout grows in the badge, a vine runs along the bottom edge; leaving,
+   the vine folds, leaves drift off and the card floats away. Transform/opacity only. */
+.calm-wrap { position: relative; }
+.today .calm-slim { position: relative; overflow: hidden; padding-bottom: 24px; }
+@media (prefers-color-scheme: dark) { .calm-soil, .calm-stem { stroke: var(--text); } .calm-leaf { fill: var(--text); } }
+.calm-sprout { flex: none; display: block; width: 44px; height: 44px; }
+.calm-sprout svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.calm-badge { fill: var(--green); }
+.calm-soil, .calm-stem { fill: none; stroke: var(--sill); stroke-width: 2.4; stroke-linecap: round; }
+.calm-leaf { fill: var(--sill); }
+.calm-leaf.r { opacity: .92; }
+.calm-sprout g, .calm-sprout path, .calm-sprout circle, .calm-vine path { transform-box: fill-box; }
+.calm-stem { transform-origin: 50% 100%; }
+.calm-leaf.l { transform-origin: 100% 100%; }
+.calm-leaf.r { transform-origin: 0% 100%; }
+.calm-badge { transform-origin: 50% 50%; }
+.calm-vine { position: absolute; left: 0; right: 0; bottom: 3px; height: 22px; pointer-events: none; }
+.calm-vine svg { display: block; width: 100%; height: 100%; }
+.calm-vine-line { fill: none; stroke: var(--green-ink); stroke-opacity: .32; stroke-width: 1.4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.calm-vine-leaf { fill: var(--green-ink); opacity: .55; transform-origin: 0% 50%; }
+@media (prefers-reduced-motion: no-preference) {
+  .calm-wrap:not(.calm-on) .calm { opacity: 0; }
+  /* in */
+  .calm-play .calm { transform-origin: 50% 100%; animation: calm-rise .55s cubic-bezier(.2,.85,.25,1.1) backwards; }
+  .calm-play .calm-badge { animation: calm-pop .5s .15s cubic-bezier(.2,.9,.3,1.35) backwards; }
+  .calm-play .calm-soil { animation: calm-fade .3s .3s ease-out backwards; }
+  .calm-play .calm-stem { animation: calm-grow .4s .38s cubic-bezier(.3,.7,.3,1) backwards; }
+  .calm-play .calm-leaf.l { animation: calm-unfurl-l .55s .68s cubic-bezier(.2,.9,.3,1.3) backwards, calm-sway-l 2.6s 1.3s ease-in-out 2; }
+  .calm-play .calm-leaf.r { animation: calm-unfurl-r .55s .82s cubic-bezier(.2,.9,.3,1.3) backwards, calm-sway-r 2.6s 1.4s ease-in-out 2; }
+  .calm-play .calm-words { animation: calm-words .5s .32s ease-out backwards; }
+  .calm-play .calm-vine::after { content: ''; position: absolute; inset: -2px 0; background: var(--green-soft); transform: translateX(101%); animation: calm-vine-in 1.1s .5s cubic-bezier(.45,0,.25,1) backwards; }
+  .calm-play .calm-vine-leaf { animation: calm-bud .45s calc(.75s + var(--i) * .13s) cubic-bezier(.2,.9,.3,1.4) backwards; }
+  /* out */
+  /* out (Logan: no flying leaves, "just roll back up into itself"): the entrance in reverse. The vine's leaves close
+     right to left as the vine pulls back, the words slide into the sprout, its leaves fold and the stem sinks into the
+     soil, the card folds into the badge and the badge closes last. */
+  .calm-leave .calm-vine-leaf { animation: calm-close .3s calc((5 - var(--i)) * .05s) ease-in forwards; }
+  .calm-leave .calm-vine::after { content: ''; position: absolute; inset: -2px 0; background: var(--green-soft); transform: translateX(101%); animation: calm-vine-out .45s .1s cubic-bezier(.5,0,.6,1) forwards; }
+  .calm-leave .calm-words { animation: calm-words-out .32s .12s ease-in forwards; }
+  .calm-leave .calm-leaf.l { animation: calm-fold-l .28s .22s ease-in forwards; }
+  .calm-leave .calm-leaf.r { animation: calm-fold-r .28s .18s ease-in forwards; }
+  .calm-leave .calm-stem { animation: calm-sink .22s .4s ease-in forwards; }
+  .calm-leave .calm-soil { animation: calm-gone .2s .5s ease-in forwards; }
+  .calm-leave .calm { transform-origin: 38px 50%; animation: calm-into-badge .36s .4s cubic-bezier(.6,0,.75,.35) forwards; }
+}
+@keyframes calm-rise { from { opacity: 0; transform: translateY(14px) scaleY(.82) scaleX(.96); } 60% { opacity: 1; } }
+@keyframes calm-pop { from { transform: scale(.2); } }
+@keyframes calm-fade { from { opacity: 0; } }
+@keyframes calm-grow { from { transform: scaleY(0); } }
+@keyframes calm-unfurl-l { from { transform: scale(0) rotate(40deg); } }
+@keyframes calm-unfurl-r { from { transform: scale(0) rotate(-40deg); } }
+@keyframes calm-sway-l { 50% { transform: rotate(-7deg); } }
+@keyframes calm-sway-r { 50% { transform: rotate(6deg); } }
+@keyframes calm-words { from { opacity: 0; transform: translateY(6px); } }
+@keyframes calm-vine-in { from { transform: translateX(0); } }
+@keyframes calm-bud { from { transform: scale(0); } }
+@keyframes calm-close { to { transform: scale(0); } }
+@keyframes calm-gone { to { opacity: 0; } }
+@keyframes calm-vine-out { from { transform: translateX(101%); } to { transform: translateX(0); } }
+@keyframes calm-words-out { to { opacity: 0; transform: translateX(-18px) scale(.96); } }
+@keyframes calm-fold-l { to { transform: scale(0) rotate(45deg); } }
+@keyframes calm-fold-r { to { transform: scale(0) rotate(-45deg); } }
+@keyframes calm-sink { to { transform: scaleY(0); } }
+@keyframes calm-into-badge { 70% { opacity: 1; } to { opacity: 0; transform: scale(.1, .55); } }

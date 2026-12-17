@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.19.1';
+const APP_VERSION = '1.20.0';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -55,6 +55,32 @@ const fmtLong = key => fmt(key, { weekday: 'long', month: 'short', day: 'numeric
 
 /* ---------------- Tiny DOM helper (safe by default) ---------------- */
 const $ = s => document.querySelector(s);
+/* Look (1.20, Logan): Auto (match the phone) / Light / Dark. styles.css keeps its "(prefers-color-scheme: dark)" blocks; this
+   rewrites their media text at run time (always / never true), so there is still one set of dark rules. Saved on this
+   phone only (localStorage 'ws-theme'; not in backups). Runs at startup before the first paint of the app. */
+const THEMES = { system: 'Auto', light: 'Light', dark: 'Dark' }; // Auto = match the phone
+const DARK_Q = '(prefers-color-scheme: dark)';
+const themeMedia = new WeakMap(); // CSSMediaRule -> its original media text
+function getTheme() { try { const t = localStorage.getItem('ws-theme'); return own(THEMES, t) ? t : 'system'; } catch (e) { return 'system'; } }
+function applyTheme(theme = getTheme()) {
+  const swap = theme === 'dark' ? '(min-width: 0px)' : theme === 'light' ? '(max-width: 0px)' : DARK_Q;
+  const walk = rules => { for (const rule of rules) {
+    if (rule.media && rule.cssRules) {
+      if (!themeMedia.has(rule) && rule.media.mediaText.includes(DARK_Q)) themeMedia.set(rule, rule.media.mediaText);
+      const orig = themeMedia.get(rule);
+      if (orig) { const next = orig.split(DARK_Q).join(swap); if (rule.media.mediaText !== next) rule.media.mediaText = next; }
+    }
+    if (rule.cssRules) walk(rule.cssRules);
+  } };
+  for (const sheet of document.styleSheets) { try { walk(sheet.cssRules); } catch (e) { /* not ours */ } }
+  document.documentElement.style.colorScheme = theme === 'system' ? '' : theme; // form controls and scrollbars
+  document.documentElement.dataset.theme = theme;
+}
+function setTheme(theme) {
+  try { if (theme === 'system') localStorage.removeItem('ws-theme'); else localStorage.setItem('ws-theme', theme); } catch (e) { /* storage blocked: still applies now */ }
+  applyTheme(theme);
+}
+
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
   if (props) for (const [k, v] of Object.entries(props)) {
@@ -1060,7 +1086,7 @@ const goReplace = hash => { if (location.hash !== hash) state.replacing = true; 
  * Settings themselves. A plant opened from Today stays under Today, a check-up started on a plant stays under Plants.
  * Each history entry remembers its tab (wsSection), how deep it is (wsDepth) and the screen before it (wsPrev),
  * so Back (the arrow or the swipe) returns to where she came from. */
-const HUB_TABS = new Set(['today', 'plants', 'settings']);
+const HUB_TABS = new Set(['today', 'plants', 'settings']); // 1.20: 'plants' is Home scrolled to her plants
 const sectionHome = () => '#/' + (state.section || 'today');
 const canGoBack = () => state.prev != null && state.depth > 1;
 // Return to a screen: step back when it is the one she came from (no duplicate entries), else replace this one.
@@ -1093,6 +1119,37 @@ function revealContent(el, from = {}, duration = 240) {
   arrivals.set(el, el.animate([{ opacity: .68, ...from }, to],
     { duration, easing: 'cubic-bezier(.22,.78,.24,1)' }));
 }
+/* Screen changes (1.20, Logan: screens "snapped"): a short push. Deeper screens slide in from the right, going
+ * back slides in from the left, switching areas fades up. A plant opened from a Home card grows out of that card
+ * (FLIP on .detail-top, transform only). Only the incoming view moves; reduced motion = none. */
+let pickedCard = null;
+document.addEventListener('click', e => {
+  const a = e.target.closest?.('a.card, a.row-link');
+  const img = a?.querySelector('.card-img, .thumb');
+  pickedCard = img ? { rect: img.getBoundingClientRect(), at: performance.now() } : null;
+}, true);
+function growFromCard(view, from) {
+  const top = view.querySelector('.detail-top');
+  const to = top?.getBoundingClientRect();
+  if (!to?.width || !from.width) return false;
+  const s = from.width / to.width, x = from.left - to.left, y = from.top - to.top;
+  const ease = 'cubic-bezier(.2,.8,.22,1)';
+  arrivals.get(top)?.cancel();
+  // Start at the card's width and its photo's height (a square-ish crop of the same picture), then open up.
+  top.style.transformOrigin = '0 0';
+  const grow = top.animate([
+    { transform: `translate(${x}px,${y}px) scale(${s},${from.height / to.height})`, borderRadius: '14px' },
+    { transform: 'none', borderRadius: '0px' }], { duration: 340, easing: ease });
+  grow.finished.then(() => { top.style.transformOrigin = ''; }, () => { top.style.transformOrigin = ''; });
+  arrivals.set(top, grow);
+  for (const el of [top.querySelector('.detail-bar'), ...[...view.children].filter(c => c !== top)]) {
+    if (!el) continue;
+    arrivals.get(el)?.cancel();
+    arrivals.set(el, el.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 300, delay: 90, easing: ease, fill: 'backwards' }));
+  }
+  return true;
+}
 function onHashChange() {
   const changed = state.lastHash !== location.hash;
   const a = docStepOf(state.lastHash), b = docStepOf(location.hash);
@@ -1100,19 +1157,25 @@ function onHashChange() {
   const choosingPlant = (a === 1 && b === 2) || (a === 2 && b === 1);
   state.docDir = a && b && a !== b && !choosingPlant && !reduceMotion()
     ? (b > a ? 'fwd' : 'back') : null;
+  const depthBefore = state.depth || 0, sectionBefore = state.section;
+  const card = pickedCard && performance.now() - pickedCard.at < 1000 ? pickedCard.rect : null;
+  pickedCard = null;
   render();
   if (changed && !(a && b) && !document.getElementById('intro')) {
     const view = document.querySelector('#main > .view');
-    revealContent(view);
-    if (view?.matches('.detail:not(.plant-welcome)')) {
-      revealContent(view.querySelector('.detail-pot, .detail-photo'), { transform: 'scale(.94)' }, 320);
-    } else if (view?.matches('.sheet')) {
+    if (view?.matches('.sheet')) {
       revealContent(view.querySelector('.sheet-body'), { transform: 'translateY(9px)' });
+      revealContent(view);
+    } else if (!(card && view?.matches('.detail:not(.plant-welcome)') && !reduceMotion() && growFromCard(view, card))) {
+      const dir = state.section !== sectionBefore ? 0 : Math.sign(state.depth - depthBefore);
+      revealContent(view, { opacity: 0, transform: dir > 0 ? 'translateX(36px)' : dir < 0 ? 'translateX(-36px)' : 'translateY(10px)' }, dir ? 300 : 240);
     }
   }
   const origin = pickedThumb;
   pickedThumb = null;
   if (!choosingPlant || reduceMotion()) return;
+  // 1.20 (Logan: "a smooth, non snappy transition that opens"): the next step slides in like any deeper screen.
+  revealContent(document.querySelector('#main > .view'), { opacity: 0, transform: b === 2 ? 'translateX(36px)' : 'translateX(-36px)' }, 300);
   const target = document.querySelector('.doc-current .thumb');
   if (target && origin && target.animate) {
     const dest = target.getBoundingClientRect();
@@ -1152,14 +1215,15 @@ function placeTabGlass(animate) {
 
 function render(moveFocus = true, changedPlants = null) {
   const r = route();
-  const views = { today: viewToday, plants: viewPlants, plant: viewPlant, add: viewEdit, edit: viewEdit, doctor: viewDoctor, settings: viewSettings, scan: viewScan, sitter: viewSitter };
+  const views = { today: viewToday, plants: viewToday, plant: viewPlant, add: viewEdit, edit: viewEdit, doctor: viewDoctor, settings: viewSettings, scan: viewScan, sitter: viewSitter };
   const view = own(views, r.name) ? views[r.name] : viewToday;
   // Where this screen sits (see HUB_TABS above). Set before the view is built, so its Back link can use it.
   const hs = history.state || {}, fresh = hs.wsDepth == null, name = own(views, r.name) ? r.name : 'today';
   state.depth = !fresh ? hs.wsDepth : state.replacing ? (state.depth || 1) : (state.depth || 0) + 1;
   state.prev = !fresh ? hs.wsPrev ?? null : state.replacing ? state.prev ?? null : state.lastHash ?? null;
-  state.section = HUB_TABS.has(name) ? name : state.tabTap || (!fresh && hs.wsSection) || state.section ||
-    ({ plant: 'plants', add: 'plants', edit: 'plants', scan: 'plants', sitter: 'settings' }[name] || name);
+  state.section = HUB_TABS.has(name) ? (name === 'plants' ? 'today' : name) : state.tabTap || (!fresh && hs.wsSection) || state.section ||
+    ({ plant: 'today', add: 'today', edit: 'today', scan: 'today', sitter: 'settings' }[name] || name);
+  if (state.section === 'plants') state.section = 'today'; // history entries from 1.19.1
   state.replacing = false; state.tabTap = null;
   if (state.leave) { const f = state.leave; state.leave = null; f(); }
   if (r.name !== 'add' && r.name !== 'edit' && !(r.name === 'scan' && state.scanFrom === 'add')) {
@@ -1176,15 +1240,15 @@ function render(moveFocus = true, changedPlants = null) {
   if (fromToday && r.name === 'plant') {
     state.todayReturn = { id: r.id, top: currentTop, left: fromToday.querySelector('.shelf')?.scrollLeft || 0 };
   }
-  const returning = r.name === 'today' && state.todayReturn;
+  const returning = (r.name === 'today' || r.name === 'plants') && state.todayReturn;
   const shelfLeft = returning ? returning.left : fromToday?.querySelector('.shelf')?.scrollLeft;
   if (!['plant', 'edit'].includes(r.name) || state.todayReturn?.id !== r.id) state.todayReturn = null;
-  const keepScroll = r.name === 'plants' ? state.filter.top : returning ? returning.top : moveFocus ? 0 : currentTop;
+  const keepScroll = returning ? returning.top : moveFocus ? 0 : currentTop;
   const reuse = changedPlants && fromToday && state.renderedDay === todayKey() ? todayRows.get(fromToday) : null;
   if (reuse) for (const plant of changedPlants) reuse.delete(plant);
   main.replaceChildren(view === viewToday ? viewToday(reuse) : view(r));
-  if (r.name === 'today') fitShelf(main.querySelector('.shelf'));
-  if (r.name === 'today' && shelfLeft) {
+  if (r.name === 'today' || r.name === 'plants') fitShelf(main.querySelector('.shelf'));
+  if ((r.name === 'today' || r.name === 'plants') && shelfLeft) {
     const shelf = main.querySelector('.shelf');
     if (shelf) shelf.scrollLeft = shelfLeft;
   }
@@ -1203,7 +1267,8 @@ function render(moveFocus = true, changedPlants = null) {
   });
   placeTabGlass(true);
   const profile = r.name === 'plant' && profileViews.get(r.id);
-  scroller.scrollTo(0, profile && moveFocus ? profile.positions[profile.tab] : keepScroll);
+  const toPlants = r.name === 'plants' && moveFocus && !returning && main.querySelector('#home-plants'); // #/plants = Home at her plants
+  scroller.scrollTo(0, profile && moveFocus ? profile.positions[profile.tab] : toPlants ? Math.max(0, toPlants.getBoundingClientRect().top - main.getBoundingClientRect().top + (scroller === window ? window.scrollY : main.scrollTop) - 8) : keepScroll);
   if (moveFocus) { const h1 = main.querySelector('h1'); if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); } }
   if (state.focusField) { const f = document.getElementById(state.focusField); state.focusField = null; if (f) { f.scrollIntoView({ block: 'center' }); f.focus({ preventScroll: true }); } }
   state.lastHash = location.hash;
@@ -1265,7 +1330,57 @@ function checkForUpdate() { // on return to the app, at most once a minute
   if (!upd.reg || Date.now() - upd.lastCheck < 60e3) return;
   upd.lastCheck = Date.now(); upd.reg.update().catch(() => {});
 }
-function onAppHidden() { upd.hiddenAt = Date.now(); }
+function onAppHidden() { upd.hiddenAt = Date.now(); state.calmSeen = null; } // next visit greets her again
+/* "All caught up" (1.20, Logan: "play on the plants theme"): the card rises, a sprout grows in its badge (stem, then two
+ * leaves unfurl), the words settle and a little vine runs along the bottom edge, its leaves opening one by one. After
+ * CALM_HOLD the vine folds up, a few leaves drift off and the card floats away like a leaf; the plants below glide up
+ * into its place (FLIP). CSS keyframes in styles.css ("calm-" names), transform/opacity only. The card stays hidden
+ * until the launch intro is gone, so it never flashes first. Once per visit (state.calmSeen, reset when hidden).
+ * Reduced motion: shown still, never leaves. */
+const CALM_HOLD = 2100, CALM_IN = 1500, CALM_OUT = 780; // Logan: it sat 1-1.5s too long (was 3400)
+const CALM_SPROUT = '<svg viewBox="0 0 44 44" aria-hidden="true"><circle class="calm-badge" cx="22" cy="22" r="22"/>' +
+  '<path class="calm-soil" d="M13 33.5h18"/><path class="calm-stem" d="M22 33V19"/>' +
+  '<path class="calm-leaf l" d="M22 26c-7 .4-10.4-4.2-10-10 6.2-.3 10 3.4 10 10z"/>' +
+  '<path class="calm-leaf r" d="M22 21c.2-7.6 4.6-11.6 11.4-11.4.3 7.2-4.2 11.4-11.4 11.4z"/></svg>';
+const CALM_VINE = '<svg viewBox="0 0 320 22" preserveAspectRatio="none" aria-hidden="true">' +
+  '<path class="calm-vine-line" d="M-2 15c26-9 40 6 66 0s40-10 66-2 40 6 66-2 40-8 66 0 40 4 60-2"/>' +
+  [[38, 10, -30], [96, 14, 150], [150, 8, -25], [210, 14, 155], [262, 9, -35], [298, 12, 150]].map(([x, y, r], i) =>
+    `<g transform="translate(${x} ${y}) rotate(${r})"><path class="calm-vine-leaf" style="--i:${i}" d="M0 0c4-7 12-8 17-5-3 6-10 8-17 5z"/></g>`).join('') +
+  '</svg>';
+let calmTimer = 0;
+function calmCard(done) {
+  return h('div', { class: 'pad calm-wrap' },
+    h('div', { class: 'calm calm-slim', role: 'status' }, trustedSVG(CALM_SPROUT, 'calm-sprout'),
+      h('div', { class: 'calm-words' }, h('strong', { text: 'All caught up!' }),
+        h('p', { text: done ? 'You completed ' + plural(done, 'task') + ' today.' : 'Nothing needs your attention today.' })),
+      trustedSVG(CALM_VINE, 'calm-vine')));
+}
+function playCalm(wrapEl) {
+  if (!wrapEl.isConnected) return;
+  if (reduceMotion()) { wrapEl.classList.add('calm-on'); return; }
+  if (document.getElementById('intro')) { setTimeout(() => playCalm(wrapEl), 60); return; }
+  if (calmTimer) { wrapEl.classList.add('calm-on'); return; } // re-rendered while it shows: no second entrance
+  wrapEl.classList.add('calm-on', 'calm-play');
+  calmTimer = setTimeout(() => {
+    calmTimer = 0;
+    const el = document.querySelector('#main .calm-wrap');
+    if (!el) return; // she left Home first: it plays again next time
+    state.calmSeen = todayKey();
+    el.classList.remove('calm-play'); el.classList.add('calm-leave');
+    setTimeout(() => {
+      if (!el.isConnected) return;
+      const scroller = appScroller(), before = new Map(), after = [...el.parentNode.children].filter(x => x !== el && x.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING);
+      after.forEach(x => before.set(x, x.getBoundingClientRect().top));
+      const above = el.getBoundingClientRect().bottom < 0, height = el.offsetHeight;
+      el.remove();
+      if (above) { scroller.scrollBy(0, -height); return; } // scrolled past it: keep what she is looking at still
+      after.forEach(x => {
+        const dy = before.get(x) - x.getBoundingClientRect().top;
+        if (dy) x.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 480, easing: 'cubic-bezier(.22,.78,.24,1)' });
+      });
+    }, CALM_OUT);
+  }, CALM_IN + CALM_HOLD);
+}
 function onAppVisible() { // an app left open picks up a downloaded update when she comes back (after 30s away, not mid-task)
   if (upd.ready && upd.hiddenAt && Date.now() - upd.hiddenAt > 30e3 && !isBusy()) { reloadForUpdate(); return true; }
   return false;
@@ -1602,11 +1717,16 @@ document.fonts?.ready.then(() => { placeTabGlass(false); fitShelf(document.query
 
 function viewToday(previous) {
   const wrap = h('div', { class: 'view today' });
+  const plantsSection = () => { // 1.20: her plants, always on Home
+    const col = h('section', { class: 'collection home-plants', id: 'home-plants', 'aria-labelledby': 'h-plants' });
+    return { col, stop: buildCollection(col) };
+  };
   if (!activePlants().length) {
     wrap.append(h('header', { class: 'page-head' }, h('h1', { class: 'greet', text: greeting() })));
     const note = noteCard(); if (note) wrap.append(h('div', { class: 'pad' }, note));
     const banner = installBanner(); if (banner) wrap.append(h('div', { class: 'pad' }, banner));
     wrap.append(emptyState());
+    if (state.plants.length) { const { col, stop } = plantsSection(); wrap.append(col); state.leave = stop; } // only archived plants
     return wrap;
   }
   const rows = new Map();
@@ -1652,12 +1772,16 @@ function viewToday(previous) {
   if (pending.length) {
     needs.append(swipeTip(),
       h('ul', { class: 'rows care-list' }, pending.map(task => task.c ? careTask(task, draw) : row(task.p, task.type, () => careTask(task, draw)))));
+    wrap.append(needs);
   } else {
-    needs.append(h('div', { class: 'calm' }, icon('check'),
-      h('div', null, h('strong', { text: 'All caught up!' }),
-        h('p', { text: done ? 'You completed ' + plural(done, 'task') + ' today.' : 'Nothing needs your attention today.' }))));
+    // 1.20: nothing to do is one quiet line, not a section: her plants below fill the screen. Logan: it pops in when
+    // Home opens, then glides away (once per visit; reduced motion keeps it still and on screen).
+    if (state.calmSeen !== todayKey()) {
+      const calm = calmCard(done);
+      wrap.append(calm);
+      setTimeout(() => playCalm(calm), 0);
+    }
   }
-  wrap.append(needs);
 
   const repots = repotSeason() ? activePlants().filter(p => diffDays(lastOf(p, 'repot') || p.acquiredDate, t) >= 365) : [];
   if (repots.length) wrap.append(h('section', { class: 'section', 'aria-labelledby': 'h-repot' }, h('h2', { id: 'h-repot', text: 'Spring repotting check' }),
@@ -1675,10 +1799,12 @@ function viewToday(previous) {
       h('ul', { class: 'rows compact' }, day.map(({ p, type }) => row(p, 'upcoming-' + type + i, () => h('li', null, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm', draw),
         h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), h('span', { class: 'row-sub', text: ({ water: needsSoilCheck(p) ? 'Check soil' : 'Water', feed: 'Feed', check: 'Check-up' })[type] + (p.room ? ' · ' + p.room : '') })))))))));
   }
-  if (!any) coming.append(h('p', { class: 'muted', text: 'Nothing else in the next 7 days.' }));
-  wrap.append(coming);
+  if (any) wrap.append(coming);
+  const { col, stop } = plantsSection();
+  wrap.append(col);
   if (observer) wrap.querySelectorAll('.pending-art').forEach(slot => observer.observe(slot));
   state.leave = () => {
+    stop();
     observer?.disconnect();
     wrap.querySelectorAll('img[data-photo-id]').forEach(img => photoIO?.unobserve(img));
   };
@@ -1696,13 +1822,13 @@ function emptyState() {
     h('p', { class: 'muted', text: 'It then opens like a normal app and keeps your plants safe.' }),
     iosInstallSteps(),
     h('p', { class: 'muted small', text: "Plants added here in Safari won't appear in the installed app." }),
-    h('a', { class: 'btn secondary', href: '#/add' }, icon('plus'), 'Add your first plant'),
+    h('button', { type: 'button', class: 'btn secondary', onclick: addToCollection }, icon('plus'), 'Add your first plant'),
     h('button', { class: 'link-btn', type: 'button', onclick: loadExamples }, 'Try with example plants'));
   return h('div', { class: 'empty' },
     h('div', { class: 'empty-art' }, trustedSVG(potMarkup(demo), 'potwrap big')),
     h('h2', { text: 'Your windowsill is empty' }),
     h('p', { class: 'muted', text: 'Add the plants you have, and Windowsill will tell you who needs water and when.' }),
-    h('a', { class: 'btn primary', href: '#/add' }, icon('plus'), 'Add your first plant'),
+    h('button', { type: 'button', class: 'btn primary', onclick: addToCollection }, icon('plus'), 'Add your first plant'),
     h('button', { class: 'link-btn', type: 'button', onclick: loadExamples }, 'Try with example plants'));
 }
 
@@ -1795,7 +1921,7 @@ async function confirmPlantDeletion(p) {
   } catch { /* Local storage may be unavailable. */ }
   updateBadge();
   toast(p.name + ' deleted');
-  if (route().name === 'plants') render(false);
+  if (['plants', 'today'].includes(route().name)) render(false);
   else if (route().id === p.id) goReplace(sectionHome());
 }
 
@@ -1897,6 +2023,13 @@ function plantActions(p) {
   ]);
 }
 
+// 1.20 (Logan): a plant named just by its type ("Spider Plant", or an alias like "Zebra plant") doesn't repeat the type underneath.
+function namedAsType(p) {
+  const sp = CARE_BY_KEY[p.speciesKey];
+  if (!sp || sp.generic) return false;
+  const n = String(p.name || '').trim().toLowerCase();
+  return [sp.name, sp.botanical, ...(sp.aliases || [])].some(x => String(x || '').toLowerCase() === n);
+}
 function collectionCard({ p, d, recovery, needs }, draw) {
   const status = p.archived ? 'archived' : d < 0 ? (checkSoilFirst(p) ? 'attention' : 'overdue') : d === 0 ? 'due' : needs ? 'attention' : 'ready'; // "Check soil" is never red (1.15.14)
   const source = state.filter.layout === 'grid' && p.photoId ? [p.photoId, null] : thumbOf(p);
@@ -1906,7 +2039,7 @@ function collectionCard({ p, d, recovery, needs }, draw) {
     image,
     h('span', { class: 'card-body' },
       h('span', { class: 'card-name', text: p.name }),
-      h('span', { class: 'card-room', text: [p.room, p.sample ? 'Example' : ''].filter(Boolean).join(' · ') || CARE_BY_KEY[p.speciesKey]?.name || '' }),
+      h('span', { class: 'card-room', text: [p.room, p.sample ? 'Example' : ''].filter(Boolean).join(' · ') || (namedAsType(p) ? '' : CARE_BY_KEY[p.speciesKey]?.name || '') }),
       h('span', { class: 'card-due ' + status, text: p.archived ? ARCHIVE_REASONS[p.archived.reason] + ' · archived' : d > 0 && needs ? needs : dueText(d, p) }),
       recovery && !(d > 0 && needs === 'Check-up due') ? h('span', { class: 'recovering' }, icon('doctor'), 'Recovering') : null), // one signal (1.18.4)
     p.favorite ? h('span', { class: 'marked', 'aria-label': 'Favorite', role: 'img' }, icon('heart')) : null);
@@ -1942,16 +2075,17 @@ function collectionPress(grid) {
   return cancel;
 }
 
-function viewPlants() {
+// 1.20: Today and Plants are one Home screen. The plant collection is a section of it (`#home-plants`);
+// #/plants opens Home scrolled to it. Returns the cleanup for state.leave.
+function buildCollection(wrap) {
   const f = state.filter, count = state.plants.length;
   const summary = h('p', { class: 'muted', 'aria-live': 'polite' });
-  const wrap = h('div', { class: 'view collection' });
   const button = (label, glyph, run, cls = '') => h('button', { type: 'button', class: 'glass-control ' + cls,
     'aria-label': label, onclick: run }, icon(glyph));
   const layouts = ['grid', 'list'].map(mode => button(mode === 'grid' ? 'Grid view' : 'List view', mode,
     () => { if (mode !== f.layout) { f.layout = mode; refresh(); } }));
   wrap.append(h('header', { class: 'page-head with-action' },
-    h('div', null, h('h1', { text: 'Plants' }), summary),
+    h('div', null, h('h2', { id: 'h-plants', text: 'Your plants' }), summary),
     count ? h('div', { class: 'layout-toggle', role: 'group', 'aria-label': 'Collection view' }, layouts) : null,
     button('Add plant', 'plus', addToCollection, 'collection-add')));
   if (!count) {
@@ -1961,7 +2095,7 @@ function viewPlants() {
       h('h2', { text: 'Grow your windowsill' }),
       h('p', { class: 'muted', text: 'Start with a photo, choose a plant from the library, or set your own care schedule.' }),
       h('button', { type: 'button', class: 'btn primary', onclick: addToCollection }, icon('plus'), 'Add your first plant')));
-    return wrap;
+    return () => {};
   }
   const rs = rooms();
   if (!rs.includes(f.room)) f.room = null;
@@ -2072,8 +2206,7 @@ function viewPlants() {
   requestAnimationFrame(() => {
     if (wrap.isConnected && f.room) roomsBar.scrollLeft = roomsBar.querySelector('[aria-pressed=true]').offsetLeft - 16;
   });
-  state.leave = cleanup;
-  return wrap;
+  return cleanup;
 }
 
 /* ---------------- Views: Plant detail ---------------- */
@@ -2382,7 +2515,7 @@ function viewPlant(r) {
   const wrap = h('div', { class: 'view detail' + (state.welcomePlant === p.id ? ' plant-welcome' : ''), 'data-plant': p.id });
   state.welcomePlant = null;
   const head = h('div', { class: 'detail-head pad' }, h('h1', { text: p.name }),
-    h('p', { class: 'species', text: [sp && !sp.generic ? sp.name : p.sci || sp?.groupLabel || 'Custom plant', p.room].filter(Boolean).join(' · ') }),
+    ((t) => t ? h('p', { class: 'species', text: t }) : null)([namedAsType(p) ? '' : sp && !sp.generic ? sp.name : p.sci || sp?.groupLabel || 'Custom plant', p.room].filter(Boolean).join(' · ')),
     p.sample ? h('span', { class: 'tag', text: 'Example plant' }) : withYou(p));
   wrap.append(h('div', { class: 'detail-top' + (hasPhoto(p) ? ' has-photo' : '') },
     h('div', { class: 'detail-bar' },
@@ -3372,14 +3505,13 @@ function docPick() {
   const pick = p => {
     if (pending) return;
     pending = true;
-    for (const button of list.querySelectorAll('.doc-plant')) {
-      button.setAttribute('aria-pressed', String(button.dataset.plant === p?.id));
-    }
+    // 1.20 (Logan): no check mark or lasting selection; the tapped card only marks where the glide starts.
+    for (const button of list.querySelectorAll('.doc-plant')) button.classList.toggle('picked', button.dataset.plant === p?.id);
     const advance = () => {
       if (!wrap.isConnected || route().name !== 'doctor' || route().id) return;
       const current = state.doctor;
       if (!p || p.id !== current.plantId || current.viewing || current.result) startCheckup(p);
-      pickedThumb = list.querySelector('[aria-pressed=true] .thumb')?.getBoundingClientRect();
+      pickedThumb = list.querySelector('.picked .thumb')?.getBoundingClientRect();
       go('#/doctor/see');
       history.replaceState({ ...history.state, fromDoctorPicker: true }, '');
     };
@@ -3404,9 +3536,8 @@ function docPick() {
     for (const { p, days } of batch) {
       const status = p.checkups.some(c => c.followUp && !c.outcome && c.followUp <= todayKey()) ? 'Follow-up due'
         : isSnoozed(p) ? 'Paused' : days < 0 ? (checkSoilFirst(p) ? 'Check soil' : 'Overdue') : p.room;
-      list.append(h('li', null, h('button', { type: 'button', class: 'doc-plant', 'data-plant': p.id, 'aria-pressed': String(st.plantId === p.id), onclick: () => pick(p) },
+      list.append(h('li', null, h('button', { type: 'button', class: 'doc-plant', 'data-plant': p.id, onclick: () => pick(p) },
         thumbEl(p, 'thumb doc-thumb'), h('span', { class: 'doc-plant-name', text: p.name }),
-        h('span', { class: 'doc-plant-check', 'aria-hidden': 'true' }, icon('check')),
         status ? h('span', { class: 'doc-plant-status' + (status === 'Overdue' ? ' late-text' : ''), text: status }) : null)));
     }
     shown += batch.length;
@@ -3923,6 +4054,13 @@ function viewSettings() {
     warning.hidden = !warning.textContent;
   }
   refresh();
+  let theme = getTheme();
+  const lookValue = t => t === 'system' ? 'Auto · matches your phone' : THEMES[t];
+  const look = panel('look', 'sun', 'Light or dark', lookValue(theme),
+    radios('theme', 'Show Windowsill in', Object.entries(THEMES), theme, v => {
+      theme = v; setTheme(v); look.querySelector('.pref-value').textContent = lookValue(v);
+    }, 'Auto follows your phone’s light and dark setting.'));
+  wrap.append(group('Look', look));
   wrap.append(group('Plant care', seasons, reminders,
     h('a', { class: 'pref-link', href: '#/sitter' }, row('print', 'Plant-sitter sheet', 'Printable care instructions'))));
 
@@ -4423,4 +4561,5 @@ async function init() {
   render();
   updateBadge();
 }
+applyTheme(); // Look setting before the first render
 init();

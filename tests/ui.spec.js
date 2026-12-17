@@ -1,6 +1,6 @@
 // UI and accessibility: every route, 8 widths, light + dark; primary actions never hidden; keyboard; axe-core.
 const fs = require('fs'), path = require('path');
-const { test, expect, boot, seed, noHScroll } = require('./helpers');
+const { test, expect, boot, seed, noHScroll, settled } = require('./helpers');
 test.use({ timezoneId: 'America/New_York' });
 const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 
@@ -31,13 +31,13 @@ for (const scheme of ['light', 'dark']) {
       for (const banner of [false, true]) {
         await page.evaluate(b => { upd.ready = b; drawUpdateBanner(); }, banner);
         for (const h of routes(ids)) {
-          await page.evaluate(h => { location.hash = h; }, h); await page.waitForTimeout(60);
+          await page.evaluate(h => { location.hash = h; }, h); await page.waitForTimeout(60); await settled(page);
           if (!(await noHScroll(page))) bad.push(`${w} ${h} scrolls sideways`);
           for (const c of await covered(page, '.btn.water, .btn.feed, .primary-action, .collection-add, .sheet-head button[type="submit"], #update-banner button'))
             bad.push(`${w}${banner ? ' +banner' : ''} ${h}: "${c.text || c.sel}" ${c.inside ? 'covered' : 'off screen'}`);
         }
         if (banner) { // the last plant card must not sit under the FAB or the banner
-          await page.evaluate(() => { location.hash = '#/plants'; }); await page.waitForTimeout(60);
+          await page.evaluate(() => { location.hash = '#/plants'; }); await page.waitForTimeout(60); await settled(page);
           const last = await page.evaluate(() => { scrollTo(0, document.body.scrollHeight); const c = [...document.querySelectorAll('main a[href^="#/plant/"]')].pop(); const r = c.getBoundingClientRect();
             const blockers = ['.collection-add', '#update-banner', '.tabbar'].map(s => document.querySelector(s)).filter(Boolean).map(e => e.getBoundingClientRect());
             return blockers.some(b => !(r.bottom <= b.top || r.top >= b.bottom || r.right <= b.left || r.left >= b.right)); });
@@ -54,7 +54,7 @@ for (const scheme of ['light', 'dark']) {
     const ids = await setup(page);
     const found = {};
     for (const h of routes(ids)) {
-      await page.evaluate(h => { location.hash = h; }, h); await page.waitForTimeout(150);
+      await page.evaluate(h => { location.hash = h; }, h); await page.waitForTimeout(150); await settled(page);
       await page.evaluate(AXE);
       const v = await page.evaluate(async () => (await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] })).violations
         .map(v => `${v.id} (${v.impact}): ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`));

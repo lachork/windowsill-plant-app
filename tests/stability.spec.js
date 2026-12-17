@@ -15,9 +15,9 @@ test('an old editor cannot recreate a deleted plant @webkit', async ({ page, con
   await page.click('.plant-more');
   await page.click('.collection-sheet .delete-plant');
   await page.locator('#dialog').getByText('Delete plant', { exact: true }).click();
-  await page.waitForSelector('.collection-welcome');
+  await page.waitForSelector('.empty');
   await other.click('.sheet-head [type=submit]');
-  await expect(other.locator('.collection-welcome')).toBeVisible();
+  await expect(other.locator('.empty')).toBeVisible();
   expect(await page.evaluate(() => DB.allPlants())).toEqual([]);
 });
 

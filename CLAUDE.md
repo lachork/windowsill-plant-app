@@ -41,7 +41,7 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
 - Dates: always the phone's local date. `todayKey()`, `parseKey()`, `addDays()`, `diffDays()` in app.js.
   Never `toISOString()` for "today"; parse `YYYY-MM-DD` as a local date.
 - No emoji as icons; inline SVG only (`ICONS` map in app.js).
-- Animations: the launch intro, the soil gauge refill (`.gauge-fill` transition), the scanner overlay, the shelf name bubble (1.18.5) and the pot bubble fade (1.19.1). All
+- Animations: screen changes (1.20), the launch intro, the soil gauge refill (`.gauge-fill` transition), the scanner overlay, the shelf name bubble (1.18.5) and the pot bubble fade (1.19.1). All
   respect prefers-reduced-motion (intro becomes a 250ms fade; gauge jumps; no sweep; the leaf trace stands still). Animate transform/opacity only.
 - 44px minimum tap targets; 16px body; nothing under 13px; sentence-case labels; no horizontal scroll at 360px.
 
@@ -66,10 +66,16 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   (`potMarkup()`), leaf shape from the species' `shape` (fan/tall/round/spiky/trail). The pill on the pot is
   the schedule gauge (time until the next soil check, not a measurement): full right after watering, drains. Due → blue drop badge.
   Overdue → droopy, desaturated leaves. Shelf scrolls horizontally with scroll-snap.
-- Bottom tab bar: Today, Plants, Plant doctor, Settings (safe-area padding), warm linen bubble. Add/edit is a full-screen sheet.
-- Stay in the area she is in (1.19.1, Logan): the selected tab changes only when she taps a tab or opens Today, Plants or
-  Settings themselves (`HUB_TABS`). A plant opened from Today stays under Today; a check-up started on a plant stays under
-  Plants. Each history entry stores `wsSection`, `wsDepth` and `wsPrev` (render() writes them with replaceState; never
+- Bottom tab bar (1.20): Home, Plant doctor, Settings (safe-area padding), warm linen bubble. Add/edit is a full-screen sheet.
+- Home (1.20, Logan: an empty Today looked unfinished): one screen = the Today content (greeting, windowsill band, care
+  to do, Coming up only when something is due within 7 days) followed by "Your plants" (`buildCollection`, the old Plants
+  view: search, filters, grid, Scan/Add). Nothing to do = one slim "all caught up" card (`.calm-slim`), so the plants
+  sit high. `#/plants` renders the same view (`views.plants = viewToday`) and scrolls to `#home-plants`; the Home tab
+  link is `#/today`. HUB section for both is 'today'. Coming up rows guess 48px for `content-visibility` so the
+  return position after Back stays put.
+- Stay in the area she is in (1.19.1, Logan): the selected tab changes only when she taps a tab or opens Home or
+  Settings themselves (`HUB_TABS`). A plant opened from Home stays under Home; a check-up started on a plant stays under
+  Home. Each history entry stores `wsSection`, `wsDepth` and `wsPrev` (render() writes them with replaceState; never
   `replaceState(null, …)`, pass `history.state`). Back arrows use `backLink()` (history.back() when there is a screen to
   return to, else `sectionHome()`); finishing an edit or scan uses `returnTo(hash)` so no duplicate entries pile up.
   Use `goReplace()` (it marks the replace) rather than `location.replace`. Fallbacks after a delete go to `sectionHome()`.
@@ -80,6 +86,30 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   timeline (each row: one chevron button, the whole row taps, opens Change date or details / Delete entry via `actionSheet`),
   Last 12 weeks, leaf color checks. Tapping the pot shows `.pot-tip` (4s). `pageTip()` explains the page once
   (`meta.plantTipSeen`; tests set it in `boot()` unless `tip: true`).
+- Look (1.20, Logan): Settings > Look > Light or dark = Auto (match the phone) / Light / Dark (`THEMES`, `getTheme`, `setTheme`). styles.css
+  keeps only `(prefers-color-scheme: dark)` blocks; `applyTheme()` (called before `init()`) rewrites those rules' media
+  text to always/never true, remembering the original in `themeMedia`. Write new dark styles the same way, as
+  `@media (prefers-color-scheme: dark)` blocks; nothing else is needed. Test: tests/look.spec.js.
+- Plant doctor picker cards (1.20): no fixed height; content is centered (Logan: empty space under the names).
+- Screen changes (1.20, Logan: screens "snapped"; `onHashChange`): the new view slides in 36px from the right when going
+  deeper (wsDepth up), from the left going back, and fades up when switching areas (300/240ms, `revealContent`). A plant
+  opened from a Home card or row grows out of that card (`pickedCard` + `growFromCard`, FLIP on `.detail-top`, the rest
+  fades up). Only the incoming view moves; `main` clips sideways overflow. Tests that measure right after navigating
+  call `settled(page)` (helpers.js). Reduced motion: none. Test: tests/transitions.spec.js.
+- Plant doctor picker (1.20, Logan): no check mark and no lasting selection; a tap marks `.picked` only for the glide,
+  then step 2 slides in from the right (Back slides from the left).
+- "All caught up" (1.20, `calmCard`/`playCalm`, Logan: "play on the plants theme"): hidden until the launch intro is gone
+  (no flash), then the card rises, a sprout grows in its badge (stem, two leaves unfurl and sway), the words settle and a
+  vine runs along the bottom edge (a card-colored cover slides off it) with leaves budding one by one. After `CALM_HOLD`
+  (2.1s; Logan found 3.4s too long) it rolls back up into itself, the entrance in reverse (Logan: no flying leaves): the vine's
+  leaves close right to left as the vine pulls back, the words slide into the sprout, it folds into its soil and the
+  card folds into the badge; the content below glides up (FLIP). CSS keyframes
+  `calm-*`. Gone for the rest of the visit (`state.calmSeen`, reset when the app is hidden); a re-render while it shows
+  doesn't replay it. Reduced motion: it stays, still.
+- A plant named by its type (`namedAsType`: species name, botanical or alias) shows no repeated type line on its card
+  or plant page.
+- Plant photo hero (1.20, Logan: "smooshed", only a slice showed): starts under the status bar, about square
+  (`aspect-ratio: 1`, max 56svh), so a phone photo keeps the whole plant.
 - Press feedback: buttons and cards scale to .97 (transform only, none under reduced motion).
 
 ## Data model (IndexedDB `windowsill` v2: stores `plants` keyPath id, `meta` key/value, `photos` keyPath id + index plantId)
@@ -115,6 +145,7 @@ meta.plantnetConsent = true|null    // user tapped Allow on the plant ID explain
 photo  = { id, plantId, kind: "main"|"thumb"|"growth", date, blob }   // JPEG Blob via canvas.toBlob, q0.7
          // main ≤600px, thumb 160px square, growth ≤600px
 localStorage "ws-install-dismissed" = Android/desktop install banner dismissed
+localStorage "ws-theme" = "light"|"dark" (Settings > Look, 1.20; absent = match the phone; not in backups)
 ```
 Photos (v1.3): plant records stay tiny (a few hundred bytes), so watering/editing never rewrites image data.
 - All writes that touch photos go through `DB.putPlantAndPhotos(p, newRecs, deleteIds)` (one transaction);
@@ -353,6 +384,8 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   64px), and the bubble (`.tab-glass`, a real span in the nav) takes the selected tab's exact width, so its padding is even
   and it never reaches the next label (Logan: the fixed-width bubble almost touched "Plant doctor"). Moving between tabs
   is a transform-only FLIP (width set at once, translateX/scaleX animated, 380ms); none under reduced motion.
+  1.20: Logan tried a leaf-shaped bubble (several shapes, warm and green glass, a dark green bar) and went back to this
+  bubble ("the leaf doesn't look as good as I thought"). Don't re-pitch a leaf bubble.
 - Toast: top of screen; bottom in the add/edit sheet and on plant detail (top would cover Back/Edit), lifted
   above the update banner when that shows (`body.has-update`).
 - Coming back to the app (visibilitychange) only re-renders if the day changed (`state.renderedDay`), so focus and
