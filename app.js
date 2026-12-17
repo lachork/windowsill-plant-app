@@ -1757,7 +1757,7 @@ function viewToday(previous) {
   const shelfOrder = tasks.filter(x => x.type === 'water');
   const due = shelfOrder.filter(x => x.d <= 0 && !checkSoilFirst(x.p));
   const sky = state.renderedSky = skyNow();
-  const band = h('section', { class: 'sill ' + sky, 'aria-label': 'Your windowsill' },
+  const band = h('section', { class: 'sill ' + sky + (sky === 'daylight' ? ' ' + skyTone() : ''), 'aria-label': 'Your windowsill' },
     h('div', { class: 'sill-head' },
       h('div', null,
         h('p', { class: 'sill-date', text: fmt(t, { weekday: 'long', month: 'long', day: 'numeric' }) }),
@@ -1783,7 +1783,7 @@ function viewToday(previous) {
     h('ul', { class: 'bullets' }, leftOut.map(({ p }) => h('li', { text: `${p.name}: ${needsSoilCheck(p) ? 'last watering unknown' : 'too wet at its check-up'}` })))));
   if (pending.length) {
     needs.append(swipeTip(),
-      h('ul', { class: 'rows care-list' }, pending.map(task => task.c ? careTask(task, draw) : row(task.p, task.type, () => careTask(task, draw)))));
+      h('ul', { class: 'rows care-list group' }, pending.map(task => task.c ? careTask(task, draw) : row(task.p, task.type, () => careTask(task, draw)))));
     wrap.append(needs);
   } else {
     // 1.20: nothing to do is one quiet line, not a section: her plants below fill the screen. Logan: it pops in when
@@ -1800,17 +1800,21 @@ function viewToday(previous) {
     h('ul', { class: 'rows compact' }, repots.map(p => h('li', null, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm', draw),
       h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), h('span', { class: 'row-sub', text: 'Check if it needs a bigger pot' }))))))));
 
+  // 1.21: Coming up is one grouped list. The day sits at the end of each row (no heading above every row).
   const coming = h('section', { class: 'section', 'aria-labelledby': 'h-coming' }, h('h2', { id: 'h-coming', text: 'Coming up' }));
+  const comingList = h('ul', { class: 'rows compact group coming-list' });
   let any = false;
   for (let i = 1; i <= 7; i++) {
     const day = tasks.filter(x => x.d === i);
     if (!day.length) continue;
     any = true;
     const key = addDays(t, i);
-    coming.append(h('div', { class: 'day' }, h('h3', { class: 'day-label', text: i === 1 ? 'Tomorrow' : fmtLong(key) }),
-      h('ul', { class: 'rows compact' }, day.map(({ p, type }) => row(p, 'upcoming-' + type + i, () => h('li', null, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm', draw),
-        h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), h('span', { class: 'row-sub', text: ({ water: needsSoilCheck(p) ? 'Check soil' : 'Water', feed: 'Feed', check: 'Check-up' })[type] + (p.room ? ' · ' + p.room : '') })))))))));
+    const when = i === 1 ? 'Tomorrow' : fmt(key, { weekday: 'short' });
+    comingList.append(...day.map(({ p, type }) => row(p, 'upcoming-' + type + i, () => h('li', { 'data-day': key }, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm', draw),
+      h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), h('span', { class: 'row-sub', text: ({ water: needsSoilCheck(p) ? 'Check soil' : 'Water', feed: 'Feed', check: 'Check-up' })[type] + (p.room ? ' · ' + p.room : '') })),
+      h('span', { class: 'row-when' }, h('span', { 'aria-hidden': 'true', text: when }), h('span', { class: 'sr-only', text: i === 1 ? 'Tomorrow' : fmtLong(key) })))))));
   }
+  coming.append(comingList);
   if (any) wrap.append(coming);
   const { col, stop } = plantsSection();
   wrap.append(col);
@@ -4540,6 +4544,7 @@ function runIntro() {
 }
 
 function skyNow(hour = new Date().getHours()) { return hour < 5 || hour >= 20 ? 'night' : hour >= 17 ? 'dusk' : 'daylight'; }
+const skyTone = (hour = new Date().getHours()) => hour < 12 ? 'morning' : 'afternoon'; // 1.21 living sky: gold morning, clear afternoon
 function refreshIfNewDay() {
   // A new greeting or sky only matters on Today: elsewhere a re-render would drop focus and the keyboard (1.15.14).
   const todayLooksOld = route().name === 'today' && (state.renderedGreeting !== greeting() || state.renderedSky !== skyNow());
