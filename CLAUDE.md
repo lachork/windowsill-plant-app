@@ -384,8 +384,8 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
 
 ## Launch intro ("Sunrise", 1.22.5) + launch screen
 - Logan asked for an intro that "sells like a commercial" and picked Sunrise from two rounds of storyboards (the first
-  round, one pot and one drop, was "bland"; /mnt/project-files/intro-directions/). About 4s since 1.23.4 (2.8s was
-  "too fast" for the sun and plants to shine: the sun takes 2.3s to rise, the name holds about a second), on every cold launch;
+  round, one pot and one drop, was "bland"; /mnt/project-files/intro-directions/). About 3.7s since 1.23.4 (2.8s was
+  "too fast" for the sun and plants to shine: the sun takes 2.3s to rise, the name holds about half a second), on every cold launch;
   never on visibilitychange/routing, never after an update reload (sessionStorage `ws-reloaded` < 10s).
 - Story: the green launch screen clears to a night window that fills the top 60% of the screen (`--sill-y`); the sun
   rises from behind the sill to the top right; the sky goes navy -> peach -> the sky Home has right now; her plants
@@ -402,7 +402,7 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   start shifts only the script's part): once Home has rendered it copies up to three shelf pots that are fully on
   screen (the middle ones when there are more) into `.intro-pots`: a lit copy and a dark copy each (`copy()`; ids
   renamed, the due badge dropped, every leaf wrapped in `<g class="pl">` so the lift doesn't replace the leaf's own
-  rotation). Pots appear at 350, color from 900, leaves lift from 1350 (one spring curve). At 3350 the sky scales
+  rotation). Pots appear at 350, color from 900, leaves lift from 1350 (one spring curve). At 3000 the sky scales (3350 held the finished picture "just a bit too long" for Logan)
   (scaleY) and the paper panel slides up to the real ledge (700ms, one ease-in-out), pots fly to their real pots, the
   greeting, other pots, the first sections and the tab bar rise in underneath, and the overlay fades over the last
   120ms when everything lines up. Transform + opacity only.

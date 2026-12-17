@@ -4681,7 +4681,7 @@ function guessHemisphere() {
  * the Home band and every pot lands on the real one. Times are ms on the intro's own clock (the sun's animation); a
  * late start shifts this part, never the CSS. It plays in full under Reduce Motion (Logan's request). A tap or a
  * key ends it at once: cancelling every animation leaves the real Home as it is. */
-const INTRO = { pots: 350, color: 900, perk: 1350, settle: 3350, move: 700 }; // 1.23.4: slower (Logan: too fast for the sun and plants to shine)
+const INTRO = { pots: 350, color: 900, perk: 1350, settle: 3000, move: 700 }; // 1.23.4: slower (Logan: too fast for the sun and plants to shine)
 function runIntro() {
   const ov = document.getElementById('intro');
   if (!ov) return;
