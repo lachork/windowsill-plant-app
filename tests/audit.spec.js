@@ -637,6 +637,7 @@ test('A43 installed iPhone: a resize while the search field has focus keeps the 
 });
 
 /* ---- 1.20.1 run-through (after Home = Today + Plants, the back stack and screen transitions) ---- */
+const zonedJune = () => require('./helpers').zoned('2028-06-10T09:00', 'America/New_York');
 const installedPhone = page => page.addInitScript(() => {
   Object.defineProperty(navigator, 'standalone', { get: () => true });
   Object.defineProperty(Screen.prototype, 'height', { get: () => innerHeight });
@@ -723,4 +724,51 @@ test('A48 pot bubble never mentions a question mark the pot does not show; Plant
   await page.click('.tabbar a[data-tab=doctor]');
   await page.fill('.doc-search', 'polystichum');
   await expect(page.locator('.doc-plant')).toHaveCount(1);
+});
+
+/* ---- 1.20.2: the five ideas from the run-through (Logan: "go for all of them") ---- */
+test('A49 tapping the Home tab while on Home scrolls to the top and adds no history entry', async ({ page, errors }) => {
+  await installedPhone(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' }); // instant scroll, so the test doesn't wait on smooth scrolling
+  await boot(page, { time: '2027-06-10T09:00' });
+  await seed(page, Array.from({ length: 24 }, (_, i) => ({ name: 'Plant ' + (i + 1), log: [{ type: 'water', date: '2027-06-09' }] })));
+  await page.locator('a.card', { hasText: 'Plant 20' }).scrollIntoViewIfNeeded();
+  expect(await mainTop(page)).toBeGreaterThan(300);
+  const len = await page.evaluate(() => history.length);
+  await page.click('.tabbar a[data-tab=today]');
+  await expect.poll(() => mainTop(page)).toBe(0);
+  expect(await page.evaluate(() => [history.length, location.hash])).toEqual([len, '']);
+  // From a plant page, the Home tab still goes Home.
+  await page.locator('a.card').first().click();
+  await page.click('.tabbar a[data-tab=today]');
+  await expect(page.locator('h1.greet')).toBeVisible();
+});
+
+test('A50 deleting her only watering entry brings back the "?" and Check soil (no empty bar with "Water in N days")', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const [id] = await seed(page, [{ name: 'Fern', waterEveryDays: 7, acquiredDate: '2027-06-01', log: [{ type: 'water', date: '2027-06-08' }, { type: 'mist', date: '2027-06-09' }] }]);
+  await page.evaluate(id => { const p = byId(id); changeLog(p, p.log[0], true); }, id);
+  await page.locator('dialog[open] button', { hasText: 'Delete' }).click();
+  await expect.poll(() => page.evaluate(id => [byId(id).log.length, needsSoilCheck(byId(id))], id)).toEqual([1, true]);
+  await expect(page.locator('.shelf-pot svg text')).toHaveText('?');
+  await expect(page.locator('.care-list')).toContainText('Check soil');
+  await page.reload(); // it is saved, not only in memory
+  await page.waitForFunction(() => typeof state !== 'undefined' && state.plants.length);
+  expect(await page.evaluate(id => needsSoilCheck(byId(id)), id)).toBe(true);
+});
+
+test('A51 the card menu offers Feed only in the growing season; room chips skip rooms that only archived plants use', async ({ page, errors }) => {
+  await boot(page, { time: '2027-12-10T09:00' }); // winter, north
+  await seed(page, [{ name: 'Fern', room: 'Kitchen' }, { name: 'Ivy', room: 'Attic', archived: { date: '2027-06-01', reason: 'gifted' } }]);
+  await expect(page.locator('.room-strip .chip:visible')).toHaveText(['All rooms', 'Kitchen']);
+  await page.locator('.plant-more').first().click();
+  await expect(page.locator('dialog[open]')).toContainText('Water');
+  await expect(page.locator('dialog[open] button', { hasText: 'Feed' })).toHaveCount(0);
+  await page.locator('dialog[open] button', { hasText: 'Cancel' }).click();
+  await page.evaluate(() => { state.filter.status = 'archived'; render(false); });
+  await expect(page.locator('.room-strip .chip:visible')).toHaveText(['All rooms', 'Attic']);
+  await page.evaluate(() => { state.filter.status = 'all'; });
+  await page.clock.setSystemTime(zonedJune()); await page.evaluate(() => render(false));
+  await page.locator('.plant-more').first().click();
+  await expect(page.locator('dialog[open] button', { hasText: 'Feed' })).toHaveCount(1);
 });

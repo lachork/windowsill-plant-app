@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.20.1';
+const APP_VERSION = '1.20.2';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -1224,6 +1224,9 @@ function render(moveFocus = true, changedPlants = null) {
   // Where this screen sits (see HUB_TABS above). Set before the view is built, so its Back link can use it.
   const hs = history.state || {}, fresh = hs.wsDepth == null, name = own(views, r.name) ? r.name : 'today';
   const depthWas = state.depth || 0;
+  // 1.20.2 (Logan): a plant she opens (a new screen, not Back to it) starts at the top on Overview. Stepping back to
+  // a plant page still returns to the tab and spot she left.
+  if (r.name === 'plant' && fresh && !state.replacing && state.lastHash !== location.hash) profileViews.delete(r.id);
   state.depth = !fresh ? hs.wsDepth : state.replacing ? (state.depth || 1) : (state.depth || 0) + 1;
   state.prev = !fresh ? hs.wsPrev ?? null : state.replacing ? state.prev ?? null : state.lastHash ?? null;
   state.section = HUB_TABS.has(name) ? (name === 'plants' ? 'today' : name) : state.tabTap || (!fresh && hs.wsSection) || state.section ||
@@ -2022,7 +2025,7 @@ function plantActions(p) {
   const id = encodeURIComponent(p.id);
   collectionSheet(p.name, [
     ['Water', 'water', () => logAction(p, 'water')],
-    ['Feed', 'feed', () => logAction(p, 'feed')],
+    ...(growingSeason() ? [['Feed', 'feed', () => logAction(p, 'feed')]] : []), // 1.20.2: out of season it lives in the plant's More, like the tiles
     ['Start check-up', 'doctor', () => go('#/doctor/plant/' + id)],
     [hasPhoto(p) ? 'Change cover photo' : 'Add cover photo', 'camera', () => { state.focusField = 'photo-select'; go('#/edit/' + id); }],
     ['Edit plant', 'edit', () => go('#/edit/' + id)],
@@ -2176,6 +2179,11 @@ function buildCollection(wrap) {
       try { localStorage.setItem('ws-collection', prefs); f.saved = prefs; } catch {}
     }
     layouts.forEach((b, i) => b.setAttribute('aria-pressed', String(layout === (i ? 'list' : 'grid'))));
+    // 1.20.2: only rooms with a plant in this list (her windowsill, or the archive under its filter) get a chip.
+    const used = new Set(state.plants.filter(p => (status === 'archived') === !!p.archived).map(p => p.room.trim()));
+    roomButtons.forEach((b, i) => { if (i) b.hidden = !used.has(rs[i - 1]); });
+    roomsBar.hidden = !rs.some(x => used.has(x));
+    if (f.room && !used.has(f.room)) { f.room = null; return refresh(initial); }
     roomButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(room === (rs[i - 1] || null))));
     sort.classList.toggle('active', order !== 'name' || status !== 'all');
     clear.hidden = status === 'all';
@@ -2390,6 +2398,9 @@ async function changeLog(p, entry, remove) {
   if (!p.log.includes(entry)) return;
   const log = remove ? p.log.filter(e => e !== entry) : p.log.map(e => e === entry ? edited : e);
   const update = { log };
+  // 1.20.2: with her only watering gone (deleted, or changed into something else) the last watering is unknown again:
+  // the pot shows "?" and asks for a soil check, instead of an empty bar next to "Water in N days".
+  if (lastOf(p, 'water') && !log.some(e => e.type === 'water')) update.waterUnknown = true;
   if (edited?.date === todayKey() && ['water', 'feed'].includes(edited.type) && (entry.date !== edited.date || entry.type !== edited.type))
     update[edited.type === 'water' ? 'snoozeUntil' : 'feedSnoozeUntil'] = null;
   try { await savePlant({ ...p, ...update }); } catch (err) { saveFailed(err); return; }
@@ -4556,7 +4567,18 @@ async function init() {
   window.addEventListener('unhandledrejection', e => { const n = e.reason && e.reason.name; if (['QuotaExceededError', 'UnknownError', 'InvalidStateError', 'AbortError'].includes(n)) { e.preventDefault(); saveFailed(e.reason); } });
   document.querySelectorAll('.tabbar [data-icon]').forEach(el => el.replaceWith(icon(el.dataset.icon)));
   // A tab tap is the one thing that changes the area she is in (1.19.1).
-  $('.tabbar').addEventListener('click', e => { const a = e.target.closest('a[data-tab]'); state.tabTap = a && location.hash !== a.getAttribute('href') ? a.dataset.tab : null; });
+  $('.tabbar').addEventListener('click', e => {
+    const a = e.target.closest('a[data-tab]');
+    // 1.20.2 (Logan): tapping the tab of the screen she is already on scrolls it to the top (Home is long now),
+    // instead of doing nothing, or re-opening Home as a second history entry right after launch.
+    const r = route(), here = a && (a.dataset.tab === 'today' ? ['today', 'plants'].includes(r.name) && !r.id : r.name === a.dataset.tab && !r.id);
+    if (here && state.section === a.dataset.tab) {
+      e.preventDefault(); state.tabTap = null;
+      appScroller().scrollTo({ top: 0, behavior: reduceMotion() ? 'auto' : 'smooth' });
+      return;
+    }
+    state.tabTap = a && location.hash !== a.getAttribute('href') ? a.dataset.tab : null;
+  });
   await DB.open();
   const saved = await DB.getMeta('settings');
   if (saved) Object.assign(state.settings, saved);

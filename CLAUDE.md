@@ -102,6 +102,11 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   (`depth`, `direct`) restores Home's scroll when she steps back to that same Home entry, also after deeper screens; a
   tab tap starts Home at the top. A plant page she steps back onto for a deleted plant is skipped (`goneFromHistory`);
   only a freshly opened link says "Plant not found". `logAction` returns its undo (Check soil uses it for one Undo).
+- 1.20.2 (Logan picked all five run-through ideas): tapping the tab of the screen she is already on scrolls to the top
+  (tab bar click handler; no hash change). A plant opened as a new screen starts at the top on Overview (render()
+  drops its `profileViews` entry); Back to a plant keeps its tab and spot. Removing her only watering in History sets
+  `waterUnknown` ("?" + Check soil). The card menu has Feed only in the growing season. Room chips are hidden for
+  rooms with no plant in the current list (active, or archived under its filter).
 - "All caught up" (1.20, `calmCard`/`playCalm`, Logan: "play on the plants theme"): hidden until the launch intro is gone
   (no flash), then the card rises, a sprout grows in its badge (stem, two leaves unfurl and sway), the words settle and a
   vine runs along the bottom edge (a card-colored cover slides off it) with leaves budding one by one. After `CALM_HOLD`

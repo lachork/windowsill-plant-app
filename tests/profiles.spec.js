@@ -35,10 +35,15 @@ test('profile overview, care actions, recovery plan and tab positions @webkit', 
   await expect(page.locator('.journal-day').nth(1)).toHaveText('Yesterday');
   await tab(page, 'Care');
   await expect.poll(() => page.locator('main').evaluate(el => el.scrollTop)).toBe(350);
+  // 1.20.2: stepping back to the plant keeps the tab and spot; opening it again from Home starts at the top on Overview.
+  await page.click('[data-tab=today]');
+  await page.goBack();
+  await expect(page.locator('#profile-tab-1')).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => page.locator('main').evaluate(el => el.scrollTop)).toBe(350);
   await page.click('[data-tab=today]');
   await page.click('.card');
-  await expect(page.locator('#profile-tab-1')).toHaveAttribute('aria-selected', 'true');
-  expect(await page.locator('main').evaluate(el => el.scrollTop)).toBe(350);
+  await expect(page.locator('#profile-tab-0')).toHaveAttribute('aria-selected', 'true');
+  expect(await page.locator('main').evaluate(el => el.scrollTop)).toBe(0);
   expect(await page.evaluate(id => byId(id).favorite, id)).toBe(true);
   expect(errors).toEqual([]);
 });

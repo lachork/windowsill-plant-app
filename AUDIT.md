@@ -60,6 +60,9 @@ tagged `@webkit`). The same suite run against the 1.7.2 files: **35 failing test
 | A46 | Low | Check soil (1.18.6) | Answering both "when did you last water" and how the soil feels showed only the soil toast: the backdated watering had no Undo. One Undo now takes back both. | audit A46 | fixed |
 | A47 | Low | Home / Plant doctor | With every plant archived, Home said "No plants match these filters · Clear filters" (which did nothing) and Plant doctor said "No matches. Try another name or room." | audit A47 | fixed |
 | A48 | Low | Plant page / Plant doctor | The pot bubble said "The question mark means..." on a pot with no question mark (no watering logged, start date known); the Plant doctor search ignored the scanned botanical name (`p.species` never existed). | audit A48 | fixed |
+| A49 | — | Navigation | Improvement (Logan): tapping the tab of the screen she is on scrolls it to the top; no second Home entry right after launch. A plant opened as a new screen starts at the top on Overview (stepping back to it keeps the tab and spot). | audit A49, profiles | added |
+| A50 | Low | Pot gauge | Deleting her only watering entry left an empty bar next to "Water in N days" (counted from the day she got it). The last watering is unknown again: "?" and Check soil. | audit A50 | fixed |
+| A51 | — | Home | Improvement (Logan): the card menu offers Feed only in the growing season; room chips show only rooms with a plant in the current list. | audit A51 | added |
 
 Every fix is the smallest change that makes its test pass; no UI was redesigned and no feature was added.
 

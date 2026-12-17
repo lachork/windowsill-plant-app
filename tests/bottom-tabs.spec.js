@@ -143,8 +143,8 @@ test('glass selection follows rapid changes without moving the menu and respects
 test('profile returns to the same position on Today and keeps the stat rows aligned @webkit', async ({ page }) => {
   await installed(page);
   await page.click('[data-tab=today]');
-  // 1.20: #/plants is Home too, so .shelf is already there before the tab's own render: wait for that render
-  await page.waitForFunction(() => state.lastHash === '#/today');
+  // 1.20.2: on Home already (#/plants is Home at her plants), the Home tab scrolls to the top without a new entry
+  await expect.poll(() => page.evaluate(() => document.querySelector('main').scrollTop)).toBe(0);
   await page.waitForSelector('.shelf');
   const position = () => page.evaluate(() => [document.querySelector('main').scrollTop, document.querySelector('.shelf').scrollLeft]);
   await page.evaluate(() => {
@@ -159,12 +159,12 @@ test('profile returns to the same position on Today and keeps the stat rows alig
   if (await page.locator('.shelf.names-hidden').count()) await page.locator('.shelf-pot').last().click(); // 1.18.5: first tap shows the name
   await page.waitForSelector('.profile-stats');
   await expect(page.locator('.water-card .water-row > button').first()).toBeInViewport();
-  await page.click('[aria-label="Back to Today"]');
+  await page.locator('.detail-bar a').first().click(); // Back (to Home, here opened as #/plants)
   await page.waitForSelector('.shelf');
   expect(await position()).toEqual(before);
   await page.click('[data-tab=today]');
   await page.locator('.card').first().click();
-  await expect(page.locator('.detail-bar a').first()).toHaveAttribute('href', '#/today'); // 1.20: Home holds the plants
+  await expect(page.locator('.detail-bar a').first()).toHaveAttribute('href', /^#\/(today|plants)$/); // 1.20: Home holds the plants
 });
 
 test('control highlights and Doctor progress remain centered at phone widths @webkit', async ({ page }) => {
