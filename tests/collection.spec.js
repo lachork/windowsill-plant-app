@@ -129,6 +129,7 @@ test('grid loads full photos lazily and list uses the smaller thumbnail @webkit'
   await expect.poll(() => photo.evaluate(img => img.naturalWidth)).toBe(600);
   await page.evaluate(() => { state.filter.layout = 'list'; render(false); }); // 1.22: one plant shows no view switch; a saved list view still applies
   await expect(page.locator('.layout-toggle')).toBeVisible();
+  await photo.scrollIntoViewIfNeeded(); // photos load as they near the screen; Home can put the card below the fold
   await expect.poll(() => photo.evaluate(img => img.naturalWidth)).toBe(160);
   expect(errors).toEqual([]);
 });
