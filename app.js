@@ -1128,14 +1128,16 @@ function onHashChange() {
 }
 // 1.18.7: the tab bubble fits the selected tab (its icon and label plus even padding). Its width is set
 // at once and a transform-only animation (FLIP) carries it from where it was: slide, resize, a slight squash.
-/* 1.20 (Logan): the tab bubble is a slim glass leaf, pointed at both ends with a gentle S curve, in green glass.
+/* 1.20 (Logan): the tab bubble is a glass leaf, pointed at both ends, bright green on the dark green tab bar.
    Drawn for the selected tab's exact size (numbers only, so trustedSVG is safe), never stretched: the body covers the
    tab and each tip reaches TAB_LEAF_TIP px past it, so the edge never crosses a letter. Colors are CSS vars. */
 const TAB_LEAF_TIP = 14;
 function tabLeafPath(w, h) {
+  // Four curves through both tips and the top and bottom middle; every control point stays inside the box, so the
+  // leaf never pokes past the tab bar (1.20: the overshooting curves were cut off on the installed iPhone).
   const n = x => Math.round(x * 10) / 10;
-  return `M1 ${n(h * .58)} C${n(w * .1)} ${n(h * -.12)} ${n(w * .7)} ${n(h * -.2)} ${n(w - 1)} ${n(h * .4)} ` +
-    `C${n(w * .86)} ${n(h * 1.2)} ${n(w * .24)} ${n(h * 1.2)} 1 ${n(h * .58)} Z`;
+  return `M1 ${n(h * .56)} C${n(w * .05)} ${n(h * .2)} ${n(w * .24)} 1 ${n(w * .5)} 1 C${n(w * .76)} 1 ${n(w * .95)} ${n(h * .1)} ${n(w - 1)} ${n(h * .42)} ` +
+    `C${n(w * .95)} ${n(h * .82)} ${n(w * .76)} ${n(h - 1)} ${n(w * .5)} ${n(h - 1)} C${n(w * .24)} ${n(h - 1)} ${n(w * .05)} ${n(h * .9)} 1 ${n(h * .56)} Z`;
 }
 function drawTabLeaf(glass, tabW, tabH) {
   const w = Math.round(tabW + 2 * TAB_LEAF_TIP), h = Math.round(tabH + 6), d = tabLeafPath(w, h), n = x => Math.round(x * 10) / 10;

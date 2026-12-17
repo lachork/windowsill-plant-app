@@ -56,10 +56,12 @@ test('installed iPhone handles rotation, safe area, keyboard-sized resizes and r
   // 1.18.1: the tab row sits inside the home-indicator band like native tabs, keeping 18px clear, with no divider line.
   expect(await page.locator('.tabbar').evaluate(el => getComputedStyle(el).paddingBottom)).toBe('16px');
   expect(await page.locator('.tabbar').evaluate(el => getComputedStyle(el).boxShadow)).toBe('none');
-  // 1.18.2: no blur edge either (WebKit drew it as a line), and the bar matches the page.
+  // 1.18.2: no blur edge either (WebKit drew it as a line). 1.20 (Logan): the bar is solid dark green, the leaf's ground.
   expect(await page.locator('.tabbar').evaluate(el => {
-    const cs = getComputedStyle(el);
-    return [cs.backdropFilter || cs.webkitBackdropFilter, cs.backgroundColor === getComputedStyle(document.body).backgroundColor];
+    const cs = getComputedStyle(el), probe = document.createElement('i');
+    probe.style.color = getComputedStyle(document.documentElement).getPropertyValue('--green'); document.body.append(probe);
+    const green = getComputedStyle(probe).color; probe.remove();
+    return [cs.backdropFilter || cs.webkitBackdropFilter, cs.backgroundColor === green];
   })).toEqual(['none', true]);
   await page.emulateMedia({ contrast: 'more' });
   expect(await page.locator('.tabbar').evaluate(el => getComputedStyle(el).boxShadow)).toBe('none');
@@ -278,7 +280,7 @@ test('1.20: the tab bubble is a glass leaf drawn to each tab, never stretched @w
   for (const tab of ['today', 'doctor', 'settings']) {
     await page.click(`[data-tab=${tab}]`);
     await page.waitForFunction(() => !document.querySelector('.tab-glass').getAnimations().length);
-    const m = await page.evaluate(() => {
+    const measure = () => page.evaluate(() => {
       const a = document.querySelector('.tabbar a[aria-current="page"]'), svg = document.querySelector('.tab-glass svg.tab-leaf');
       const r = svg.getBoundingClientRect(), t = a.getBoundingClientRect();
       // 1.20.1: every corner of the icon and the label (2px wider; its line box already has room below the letters) sits inside the leaf, so the edge never crosses a letter
@@ -290,9 +292,15 @@ test('1.20: the tab bubble is a glass leaf drawn to each tab, never stretched @w
           pt.x = x - r.left; pt.y = y - r.top; if (!body.isPointInFill(pt)) outside.push([Math.round(pt.x), Math.round(pt.y)]);
         }
       }
-      return { svgW: r.width, tabW: t.width, left: r.left - t.left, vb: svg.getAttribute('viewBox'), paths: svg.querySelectorAll('path').length, outside };
+      // and the leaf stays inside its own box and the bar (an overshooting curve was cut off on the installed iPhone)
+      const bb = body.getBBox(), bar = document.querySelector('.tabbar').getBoundingClientRect();
+      const inBox = bb.y >= 0 && bb.y + bb.height <= svg.viewBox.baseVal.height && r.top >= bar.top - .5 && r.bottom <= bar.bottom + .5;
+      return { svgW: r.width, tabW: t.width, left: r.left - t.left, vb: svg.getAttribute('viewBox'), paths: svg.querySelectorAll('path').length, outside, inBox };
     });
-    expect(m.outside).toEqual([]);
+    // the leaf is redrawn when the tab width settles (fonts), so give it a moment
+    await expect.poll(async () => { const m = await measure(); return [m.outside, Math.abs(m.svgW - (m.tabW + 28)) < 1.5]; }).toEqual([[], true]);
+    const m = await measure();
+    expect(m.inBox).toBe(true);
     expect(Math.abs(m.svgW - (m.tabW + 28))).toBeLessThan(1.5); // a 14px tip past each side
     expect(Math.abs(m.left + 14)).toBeLessThan(1.5);
     expect(m.vb).toBe(`0 0 ${Math.round(m.svgW)} ${m.vb.split(' ')[3]}`); // drawn at its real size

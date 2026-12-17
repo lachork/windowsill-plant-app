@@ -66,7 +66,7 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   (`potMarkup()`), leaf shape from the species' `shape` (fan/tall/round/spiky/trail). The pill on the pot is
   the schedule gauge (time until the next soil check, not a measurement): full right after watering, drains. Due → blue drop badge.
   Overdue → droopy, desaturated leaves. Shelf scrolls horizontally with scroll-snap.
-- Bottom tab bar (1.20): Home, Plant doctor, Settings (safe-area padding), slim green glass leaf for the selected tab. Add/edit is a full-screen sheet.
+- Bottom tab bar (1.20): Home, Plant doctor, Settings (safe-area padding) on a dark green bar, a green glass leaf for the selected tab. Add/edit is a full-screen sheet.
 - Home (1.20, Logan: an empty Today looked unfinished): one screen = the Today content (greeting, windowsill band, care
   to do, Coming up only when something is due within 7 days) followed by "Your plants" (`buildCollection`, the old Plants
   view: search, filters, grid, Scan/Add). Nothing to do = one slim "all caught up" card (`.calm-slim`), so the plants
@@ -359,13 +359,14 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   64px), and the bubble (`.tab-glass`, a real span in the nav) takes the selected tab's exact width, so its padding is even
   and it never reaches the next label (Logan: the fixed-width bubble almost touched "Plant doctor"). Moving between tabs
   is a transform-only FLIP (width set at once, translateX/scaleX animated, 380ms); none under reduced motion.
-- Leaf bubble (1.20, Logan: "the bubble should be the leaf, not anything additional"): `.tab-glass` draws nothing itself; it
-  holds one SVG (`drawTabLeaf`, `tabLeafPath`) of a slim leaf, pointed at both ends with a gentle S curve and a midrib,
-  in green glass (`--leaf-*` vars; dark = deeper green). Redrawn at the selected tab's width + 2 x `TAB_LEAF_TIP` (14px)
-  whenever that width changes, never stretched; a test checks every corner of the icon and label sits inside the leaf
-  (Logan saw the edge cross the "r" of "Plant doctor" in an earlier shape). High contrast / reduced transparency = plain
-  surface with a text-colored edge and no midrib; forced colors hide it. Rejected first: bubble + sprout, vine, extra
-  leaves, a sideways leaf in warm glass (its tip curved over the label).
+- Leaf bubble (1.20, Logan: "the bubble should be the leaf, not anything additional"): the tab bar is solid dark green
+  (`--bar-bg` = `--green`, deeper in dark mode; labels cream `--bar-ink`, selected white `--bar-on`) and `.tab-glass` holds
+  one SVG (`drawTabLeaf`, `tabLeafPath`) of a bright green glass leaf, pointed at both ends, with a midrib. Redrawn at the
+  selected tab's width + 2 x `TAB_LEAF_TIP` (14px) whenever that width changes, never stretched. Every control point stays
+  inside the box (overshooting curves were cut off on the installed iPhone). A test checks the icon and label corners sit
+  inside the leaf (an earlier shape crossed the "r" of "Plant doctor") and the leaf stays inside the bar. High contrast /
+  reduced transparency (Logan's iPhone uses it) = solid green leaf with a white edge, no midrib; forced colors hide it.
+  Rejected first: bubble + sprout, vine, extra leaves, warm glass leaves on the paper-colored bar.
 - Toast: top of screen; bottom in the add/edit sheet and on plant detail (top would cover Back/Edit), lifted
   above the update banner when that shows (`body.has-update`).
 - Coming back to the app (visibilitychange) only re-renders if the day changed (`state.renderedDay`), so focus and
