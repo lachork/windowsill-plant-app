@@ -2000,6 +2000,24 @@ p.left-out { margin: 0 0 12px; font-size: .9375rem; }
 /* Settings: rows that open in place point down (up when open); the row that leaves the page keeps its arrow */
 .pref-list details .pref-arrow { transform: rotate(90deg); }
 .pref-list details[open] .pref-arrow { transform: rotate(-90deg); }
-button.pref-link { width: 100%; border: 0; background: none; font: inherit; text-align: left; }
+button.pref-link { width: 100%; border: 0; border-top: 1px solid var(--line); background: none; font: inherit; text-align: left; }
 .pref-erase strong, .pref-erase .pref-icon { color: var(--danger); }
 button.fact-row { width: 100%; border-width: 0 0 1px; background: none; font: inherit; text-align: left; cursor: pointer; }
+
+/* ===== 1.22.1 Fine-tuning (Logan: "refine and preserve it") ===== */
+/* Add step 1: the list keeps its rounded corners; "Selected" has room to breathe */
+.sheet-form .add-stage .sp-picker .species-list { overflow: clip; }
+.add-flow .chosen { margin: 4px 0 10px; }
+.sheet-head .link-btn { min-width: 44px; min-height: 44px; }
+.add-flow .archive-plant { margin-top: 12px; }
+/* Plant doctor: "More options" shows that it opens */
+.doc-more-acts summary { list-style: none; gap: 8px; }
+.doc-more-acts summary::-webkit-details-marker { display: none; }
+.doc-more-acts summary::after { content: ''; width: 8px; height: 8px; margin-top: -4px; border-right: 2px solid; border-bottom: 2px solid; transform: rotate(45deg); }
+.doc-more-acts[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
+.collection .collection-add.worded { white-space: nowrap; }
+/* Evening window: the chosen segment and the answer buttons stand out from what is around them */
+@media (prefers-color-scheme: dark) {
+  .seg-opt input:checked + span, .profile-tabs::before { background: color-mix(in srgb, var(--text) 13%, var(--surface)); }
+  .choice-btn { background: color-mix(in srgb, var(--text) 9%, var(--card)); }
+}

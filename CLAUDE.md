@@ -177,6 +177,14 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   - Chips and row links are 44px tall; a toast with Undo stays 8 seconds; back arrows say "Back to Home".
   - Never pass a possibly-null value to `Element.append` (it writes the word "null"; `h()` is safe). Audit A52.
   - Left out: iOS Larger Text support (needs a real iPhone). Test: tests/easy.spec.js.
+  - 1.22.1 fine-tuning (Logan: "refine and preserve it"; found by walking every screen, light and dark): in Add, the
+    keyboard's Go key on step 1 or 2 moves on (`nextFromName`; it used to save and skip the watering step); a name
+    Windowsill filled in follows a new pick (`draft.autoName`), a typed one stays; the preview pot shows "?" only once
+    she has seen the watering question (`draft.waterAsked`); the "Not sure?" line shows only with Not sure. The soil
+    toast names the day the app will really ask again (`dueDate`, "in 20 days" past a week). A `<details>` opened at
+    the bottom edge scrolls into view (one `toggle` listener; not in dialogs or the plant tools). "Add" keeps a word
+    when the list tools appear. The Erase button says "Erase all data". Dark theme: the chosen segment is LIGHTER than
+    its track (`.seg-opt`, `.profile-tabs`), and `.choice-btn` stands out from the dialog. Keep these when restyling.
 
 ## Data model (IndexedDB `windowsill` v2: stores `plants` keyPath id, `meta` key/value, `photos` keyPath id + index plantId)
 ```

@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.22.0';
+const APP_VERSION = '1.22.1';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -1021,7 +1021,9 @@ async function recordSoil(p, condition, until, source, alsoUndo) {
     else if (condition === 'dry' && p.snoozeUntil > t) p.snoozeUntil = null; // dry now: no reason to keep waiting
     try { await savePlant(p); } catch (e) { p.observations = prevObs; p.snoozeUntil = prevSnooze; render(false); saveFailed(e); return; }
     render(false); updateBadge();
-    const msg = until ? `Checking ${p.name} again ${fmt(until, { weekday: 'long' })}`
+    // 1.22.1: the toast names the day the app will really ask again (a watering she just dated can push it past the pause)
+    const next = dueDate(p), away = diffDays(t, next);
+    const msg = (until || alsoUndo) && away > 0 ? `Checking ${p.name} again ${away < 7 ? fmt(next, { weekday: 'long' }) : 'in ' + plural(away, 'day')}`
       : condition === 'dry' ? `Dry soil noted. ${p.name} is ready for water.` : `Soil check saved for ${p.name}`;
     toast(msg, { label: 'Undo', fn: async () => {
       const curObs = p.observations, curSnooze = p.snoozeUntil;
@@ -2277,8 +2279,8 @@ function buildCollection(wrap) {
   wrap.append(h('header', { class: 'page-head with-action' },
     h('div', null, h('h2', { id: 'h-plants', text: 'Your plants' }), summary),
     count && tools ? h('div', { class: 'layout-toggle', role: 'group', 'aria-label': 'Collection view' }, layouts) : null,
-    tools || !count ? button('Add plant', 'plus', addToCollection, 'collection-add')
-      : h('button', { type: 'button', class: 'btn secondary collection-add worded', onclick: addToCollection }, icon('plus'), 'Add plant')));
+    !count ? button('Add plant', 'plus', addToCollection, 'collection-add')
+      : h('button', { type: 'button', class: 'btn secondary collection-add worded', 'aria-label': 'Add plant', onclick: addToCollection }, icon('plus'), tools ? 'Add' : 'Add plant'))); // 1.22.1: the word stays when the tools appear
   if (!count) {
     f.top = 0; f.q = ''; f.status = 'all'; f.room = null;
     wrap.append(h('section', { class: 'collection-welcome' },
@@ -3247,7 +3249,7 @@ function viewEdit(r) {
   function updatePreview() {
     const date = wateringDate(todayKey());
     const log = editing ? editing.log : date ? [{ type: 'water', date }] : [];
-    preview.replaceChildren(potEl({ ...draft, id: draft.previewId, waterUnknown: editing ? editing.waterUnknown : !date, log }));
+    preview.replaceChildren(potEl({ ...draft, id: draft.previewId, waterUnknown: editing ? editing.waterUnknown : !date && !!draft.waterAsked, log })); // no "?" before she has seen the question
   }
   const t = todayKey();
 
@@ -3312,8 +3314,9 @@ function viewEdit(r) {
       const plan = tuneCare(sp, draft);
       draft.waterEveryDays = plan.waterEveryDays; draft.feedEveryDays = plan.feedEveryDays;
       waterI.value = plan.waterEveryDays; feedI.value = plan.feedEveryDays ?? ''; syncPlan();
-      if (!draft.name.trim()) { draft.name = sp.name.replace(/ \(.*\)$/, ''); nameI.value = draft.name; }
+      if (!draft.name.trim() || draft.name === draft.autoName) { draft.name = draft.autoName = sp.name.replace(/ \(.*\)$/, ''); nameI.value = draft.name; } // a name Windowsill filled in follows a new pick; one she typed stays
     }
+    else if (draft.name === draft.autoName) { draft.name = draft.autoName = ''; nameI.value = ''; }
     drawSpecies();
     if (editing) { spPicker.hidden = true; chooseSpecies.lastChild.textContent = 'Change kind of plant'; chooseSpecies.hidden = false; }
     draft.idScore = null; // she chose the species herself (1.18)
@@ -3373,11 +3376,12 @@ function viewEdit(r) {
   draft.waterChoice ||= 'unknown'; // Old drafts defaulted to today without a user choice.
   const choice = segPick('water-choice', 'When did you last water it?', { today: 'Today', yesterday: 'Yesterday', date: 'Earlier', unknown: 'Not sure' }, draft.waterChoice, v => {
     draft.waterChoice = v;
-    dateField.hidden = v !== 'date';
+    dateField.hidden = v !== 'date'; unsureHelp.hidden = v !== 'unknown';
     lastI.max = todayKey();
     if (v === 'date') lastI.focus({ preventScroll: true });
   });
   dateField.hidden = draft.waterChoice !== 'date';
+  const unsureHelp = h('p', { class: 'help seg-help', text: 'Not sure? Windowsill will ask you to check the soil first.', hidden: draft.waterChoice !== 'unknown' });
   const acqI = inp('f-acq', { type: 'date', value: draft.acquiredDate, max: t, oninput: e => { draft.acquiredDate = e.target.value; } });
   const potColorF = h('fieldset', { class: 'seg-field' }, h('legend', { class: 'label', text: 'Pot color' }),
     h('div', { class: 'swatches' }, Object.keys(POT_COLORS).map(c => h('label', { class: 'swatch' },
@@ -3478,12 +3482,13 @@ function viewEdit(r) {
         field.dispatchEvent(new Event('input', { bubbles: true }));
       } }, delta < 0 ? '−' : '+')).flatMap((b, n) => n ? [b] : [b, h('span', { class: 'stepper-value' }, h('span', { 'aria-hidden': 'true', text: 'Every' }), field, h('span', { 'aria-hidden': 'true', text: 'days' }))])),
     help ? h('p', { class: 'help', id: id + '-help', text: help }) : null, h('p', { class: 'field-error', id: id + '-err', hidden: true }));
-  const forward = (text, index) => h('button', { type: 'button', class: 'btn primary add-forward', onclick: () => {
+  const nextFromName = () => {
     if (!editing && !draft.name.trim()) { // 1.22: say so here, not two screens later
       const er = $('#f-name-err'); er.textContent = 'Give your plant a name, even just "Big green one".'; er.hidden = false; nameI.setAttribute('aria-invalid', 'true'); nameI.focus(); return;
     }
-    showStage(index);
-  } }, text);
+    showStage(2);
+  };
+  const forward = text => h('button', { type: 'button', class: 'btn primary add-forward', onclick: nextFromName }, text);
   const heading = text => h('h2', { text, tabindex: '-1' });
   const scanBtn = text => h('button', { type: 'button', class: 'btn secondary', onclick: () => { persistPlantDraft(draft); state.scanFrom = 'add'; go('#/scan'); } }, icon('scan'), text);
   const careTitle = heading(editing ? 'Set up care' : 'Watering');
@@ -3510,10 +3515,10 @@ function viewEdit(r) {
       h('details', { class: 'add-options' }, h('summary', { text: 'Pot and plant details' }), potColorF,
         optionSelect('Pot style', 'potStyle', POT_STYLES, 'classic'), h('label', { class: 'add-select' }, 'Growth stage', stageS),
         field('f-pot', 'Pot size', potS), field('f-acq', 'Date acquired', acqI)),
-      forward('Continue to care', 2)),
+      forward('Continue to care')),
     h('section', { class: 'add-stage' }, careTitle,
       editing ? null : choice, editing ? null : dateField,
-      editing ? null : h('p', { class: 'help seg-help', text: 'Not sure? Windowsill will ask you to check the soil first.' }),
+      editing ? null : unsureHelp,
       lightS,
       stepper('f-water', editing ? 'Water' : 'Remind me to check it', waterI, 'watering interval', 90),
       planWhy[1],
@@ -3547,6 +3552,7 @@ function viewEdit(r) {
       [...stepBar.children].forEach((b, i) => b.classList.toggle('on', i <= index));
       leave.textContent = index ? 'Back' : 'Cancel';
       careTitle.textContent = draft.name.trim() ? `Watering ${draft.name.trim()}` : 'Watering';
+      if (index === 2 && !draft.waterAsked) { draft.waterAsked = true; updatePreview(); }
     }
     draft.stage = index;
     persistPlantDraft(draft);
@@ -3561,6 +3567,8 @@ function viewEdit(r) {
     onchange: () => { updatePreview(); persistPlantDraft(draft); },
     onsubmit: async e => {
       e.preventDefault();
+      // 1.22.1: the keyboard's Go key on an earlier Add step moves on (it used to save and skip the watering step)
+      if (!editing && shown < 2) { if (shown === 1) nextFromName(); return; }
       if (form.dataset.saving) return;
       form.dataset.saving = '1';
       try { await saveForm(); } finally { delete form.dataset.saving; }
@@ -4694,7 +4702,7 @@ async function restoreBackup(e) {
   updateBadge(); render(false); toast(`Imported ${plural(plants.length, 'plant')}`);
 }
 async function resetAll() {
-  const ok = await ask({ title: 'Erase all data?', body: 'This deletes every plant, photo and setting on this phone. Save a backup first if you might want them back.', confirmLabel: 'Delete everything', danger: true, typeToConfirm: 'ERASE' });
+  const ok = await ask({ title: 'Erase all data?', body: 'This deletes every plant, photo and setting on this phone. Save a backup first if you might want them back.', confirmLabel: 'Erase all data', danger: true, typeToConfirm: 'ERASE' });
   if (!ok) return;
   await DB.clearPlants(); await DB.clearPhotos(); await DB.setMeta('scanHistory', []); forgetAllPhotos();
   clearDoctorDraft(); state.doctor = docFresh(); state.plants = [];
@@ -4858,6 +4866,19 @@ async function init() {
   render();
   updateBadge();
 }
+// 1.22.1: a section she opens near the bottom of the screen comes into view (it used to open below the edge, so the
+// tap seemed to do nothing). Only ever scrolls down, and never past the section's own top.
+document.addEventListener('toggle', e => {
+  const d = e.target;
+  if (!(d instanceof HTMLDetailsElement) || !d.open || d.closest('dialog, .profile-tools')) return;
+  requestAnimationFrame(() => {
+    if (!d.isConnected || !d.open) return;
+    const bar = $('.tabbar'), r = d.getBoundingClientRect();
+    const barTop = bar && bar.getClientRects().length ? bar.getBoundingClientRect().top : innerHeight;
+    const by = Math.min(r.bottom - (Math.min(innerHeight, barTop) - 12), r.top - 96);
+    if (by > 1) appScroller().scrollBy({ top: by, behavior: reduceMotion() ? 'auto' : 'smooth' });
+  });
+}, true);
 applyTheme(); // Look setting before the first render
 // 1.20.1: the app places every screen itself. Left on, the browser's own restore scrolled the screen she was leaving
 // just before Back rendered, and a plant page then remembered that spot and opened part-way down next time.

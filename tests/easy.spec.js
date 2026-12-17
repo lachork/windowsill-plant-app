@@ -85,7 +85,7 @@ test('Plant doctor result leads with one action; Settings speaks plainly and Era
   await page.locator('.sym-tile', { hasText: 'Yellow leaves' }).click();
   await page.getByRole('button', { name: 'Next' }).click();
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/doctor/ask');
-  for (let i = 0; i < 6 && (await page.evaluate(() => location.hash)) === '#/doctor/ask'; i++) { await page.locator('.chip', { hasText: 'Not sure' }).click(); await page.clock.runFor(700); }
+  for (let i = 0; i < 6 && (await page.evaluate(() => location.hash)) === '#/doctor/ask'; i++) { await page.locator('.chip', { hasText: 'Not sure' }).click({ timeout: 2000 }).catch(() => {}); await page.clock.runFor(700); } // the last answer moves on by itself
   await page.waitForURL(/doctor\/result/);
   await expect(page.locator('#h-act')).toHaveText('What to do now');
   await expect(page.getByRole('button', { name: 'Remind me to re-check' })).toBeVisible();
@@ -106,5 +106,87 @@ test('Plant doctor result leads with one action; Settings speaks plainly and Era
   await expect(page.locator('#dlg-err')).toContainText('Type ERASE');
   await page.getByRole('button', { name: 'Cancel' }).click();
   expect(await page.evaluate(() => state.plants.length)).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+// 1.22.1 fine-tuning (Logan: "refine and preserve it"): the slips found by walking every screen of 1.22.
+test('Add plant: the keyboard’s Go key moves on instead of saving, and a filled-in name follows a new pick @webkit', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00', hash: '#/add' });
+  const count = page.locator('.add-count .doc-step-label');
+  expect((await page.locator('.sheet-head .link-btn').boundingBox()).width).toBeGreaterThanOrEqual(44);
+  await page.locator('.species-opt', { hasText: 'Monstera' }).click();
+  await expect(page.locator('#f-name')).toHaveValue('Monstera');
+  await expect(page.locator('.add-preview .pot-q, .add-preview [data-unknown]')).toHaveCount(0);
+  expect(await page.locator('.add-preview').innerHTML()).not.toContain('>?<');     // no question mark before the question
+  await page.locator('.sheet-head .link-btn').click();                             // Back to step 1
+  await page.locator('.species-opt', { hasText: 'Snake plant' }).click();
+  await expect(page.locator('#f-name')).toHaveValue('Snake plant');                // the name Windowsill filled in follows
+  await page.fill('#f-name', 'Sid');
+  await page.locator('.sheet-head .link-btn').click();
+  await page.locator('.species-opt', { hasText: 'Pothos' }).click();
+  await expect(page.locator('#f-name')).toHaveValue('Sid');                        // a name she typed stays
+  await page.press('#f-name', 'Enter');
+  await expect(count).toHaveText('Step 3 of 3');
+  expect(await page.evaluate(() => state.plants.length)).toBe(0);                  // not saved behind her back
+  const help = page.locator('.seg-help');
+  await expect(help).toBeVisible();                                                // "Not sure" is chosen
+  await page.locator('#f-water-choice input[value="today"]').check();
+  await expect(help).toBeHidden();
+  await page.locator('#f-water-choice input[value="unknown"]').check();
+  await expect(help).toBeVisible();
+  await page.locator('.sheet-head .link-btn').click();
+  expect(await page.locator('.add-preview').innerHTML()).toContain('>?<');         // she said "Not sure": now the pot shows it
+  await page.fill('#f-name', '');
+  await page.press('#f-name', 'Enter');
+  await expect(page.locator('#f-name-err')).toBeVisible();
+  await expect(count).toHaveText('Step 2 of 3');
+  expect(errors).toEqual([]);
+});
+
+test('the soil toast names the day Windowsill will really ask again; Erase says Erase; Add keeps its word', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const plants = [{ name: 'Spike', speciesKey: 'aloe-vera', waterEveryDays: 21, waterUnknown: true, acquiredDate: '2027-06-01' }];
+  for (let i = 0; i < 8; i++) plants.push({ name: 'Plant ' + i, waterEveryDays: 7, acquiredDate: '2027-05-01', log: [{ type: 'water', date: '2027-06-08' }] });
+  await seed(page, plants);
+  await page.getByRole('button', { name: 'Check soil for Spike' }).click();
+  await page.locator('.choice-btn[data-value="damp"]').click();
+  await page.locator('.choice-btn[data-value="1"]').click();                       // watered yesterday: next check is 20 days off
+  await expect(page.locator('.toast')).toContainText('Checking Spike again in 20 days');
+  await page.locator('.toast button', { hasText: 'Undo' }).click();
+  await expect.poll(() => page.evaluate(() => { const p = state.plants.find(x => x.name === 'Spike'); return [p.log.length, (p.observations || []).length, p.snoozeUntil]; })).toEqual([0, 0, null]);
+  const add = page.locator('.collection-add');
+  await expect(add).toHaveText('Add');                                             // nine plants: the tools appear, the word stays
+  await expect(add).toHaveAccessibleName('Add plant');
+  await expect(page.locator('.collection input[type=search]')).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/settings'; });
+  await page.evaluate(() => document.querySelectorAll('.settings details').forEach(d => { d.open = true; }));
+  await page.locator('.pref-erase').click();
+  await expect(page.locator('#dialog [type=submit]')).toHaveText('Erase all data');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  expect(errors).toEqual([]);
+});
+
+test('a section opened at the bottom edge comes into view; the chosen segment stands out at night', async ({ page, errors }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await boot(page, { time: '2027-06-10T09:00' });
+  const [id] = await seed(page, [{ name: 'Fern', speciesKey: 'boston-fern', acquiredDate: '2027-01-01', log: [{ type: 'water', date: '2027-06-08' }] }]);
+  await page.evaluate(id => { location.hash = '#/doctor/plant/' + id; }, id);
+  await page.locator('.sym-tile', { hasText: 'Yellow leaves' }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/doctor/ask');
+  for (let i = 0; i < 6 && (await page.evaluate(() => location.hash)) === '#/doctor/ask'; i++) { await page.locator('.chip', { hasText: 'Not sure' }).click({ timeout: 2000 }).catch(() => {}); await page.clock.runFor(700); } // the last answer moves on by itself
+  await page.waitForURL(/doctor\/result/);
+  const more = page.locator('.doc-more-acts');
+  // put "More options" on the last line above the tab bar, as it sits on a phone
+  await page.evaluate(() => { const s = document.querySelector('.doc-more-acts summary'), bar = document.querySelector('.tabbar');
+    window.scrollBy(0, s.getBoundingClientRect().bottom - bar.getBoundingClientRect().top + 8); });
+  await more.locator('summary').evaluate(s => s.click());
+  await expect.poll(() => page.evaluate(() => document.querySelector('.doc-more-acts').getBoundingClientRect().bottom <= document.querySelector('.tabbar').getBoundingClientRect().top)).toBe(true);
+  await page.evaluate(id => { location.hash = '#/edit/' + id; }, id);
+  await page.locator('.add-step', { hasText: 'Care' }).click();
+  const colors = await page.evaluate(() => { const on = document.querySelector('#f-light input:checked + span'); return [getComputedStyle(on).backgroundColor, getComputedStyle(on.closest('.seg')).backgroundColor]; });
+  expect(colors[0]).not.toBe(colors[1]);
+  const lum = c => { const [r, g, b] = c.match(/[\d.]+/g).map(Number); return c.startsWith('color(') ? (r + g + b) / 3 * 255 : (r + g + b) / 3; };
+  expect(lum(colors[0])).toBeGreaterThan(lum(colors[1]) + 12);                    // lighter than its track, like iOS at night
   expect(errors).toEqual([]);
 });
