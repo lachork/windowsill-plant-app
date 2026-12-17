@@ -406,7 +406,8 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   greeting, other pots, the first sections and the tab bar rise in underneath, and the overlay fades over the last
   120ms when everything lines up. Transform + opacity only.
 - Home with no plants (no `.sill`; 1.23.1, Logan: without plants the intro "looks empty"): three example pots stand
-  in (monstera, pothos, snake plant, drawn by `potMarkup`, never saved). The middle one is a copy of the pot drawn on
+  in (bird of paradise, monstera, croton since 1.23.4: Logan saw two monsteras and asked for three different,
+  cooler-looking plants; drawn by `potMarkup`, never saved). The middle one is a copy of the pot drawn on
   the empty Home when that is on screen (`landing`). 1.23.3 (Logan: the pot flew over the page and sat on the plant
   already in the window; "a lot cleaner"): Home stays covered by paper (`ov` background) while the sky and the ledge
   shrink onto Home's small window (`.empty-art`), the middle pot rides along, the side pots fade in the first 200ms,

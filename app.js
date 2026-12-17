@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.23.3';
+const APP_VERSION = '1.23.4';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -4727,9 +4727,9 @@ function runIntro() {
     if (!band && !state.plants.length) {
       // 1.23.1 (Logan: an intro without plants "looks empty"): three example plants stand in until she adds her own.
       // The middle one is the pot drawn on the empty Home screen when that is on screen, so it can land there.
-      const example = key => trustedSVG(potMarkup(normalizePlant({ id: 'intro-' + key, name: 'Example', speciesKey: key })), 'potwrap').querySelector('svg');
+      const example = key => trustedSVG(potMarkup(normalizePlant({ id: 'intro-' + key, name: 'Example', speciesKey: key, log: [{ type: 'water', date: todayKey() }] })), 'potwrap').querySelector('svg');
       landing = [...document.querySelectorAll('#main .today svg.pot')].find(seen) || null;
-      picked = [example('monstera'), landing || example('pothos'), example('snake-plant')];
+      picked = [example('bird-of-paradise'), landing || example('monstera'), example('croton')]; // 1.23.4 (Logan: two were the same monstera): three clearly different plants; the middle is Home's own pot
     }
     const mid = (picked.length - 1) / 2;
     const unit = Math.min(1, ov.clientWidth / 390), stage = ov.querySelector('.intro-pots');
