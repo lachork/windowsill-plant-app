@@ -222,6 +222,12 @@ test('Add plant lists every kind in a box that scrolls by itself; the pick stays
   const box = await page.locator('.species-list').evaluate(l => ({ h: l.clientHeight, sh: l.scrollHeight, bottom: l.getBoundingClientRect().bottom, vh: innerHeight }));
   expect(box.sh).toBeGreaterThan(box.h * 3);                                       // it scrolls inside itself
   expect(box.bottom).toBeLessThanOrEqual(box.vh);                                 // and fits on the screen
+  const gap = await page.evaluate(() => {                                        // "I don't know" sits right under the count, on screen
+    const c = document.querySelector('.species-count').getBoundingClientRect(), u = document.querySelector('.add-unknown').getBoundingClientRect();
+    return { gap: u.top - c.bottom, bottom: u.bottom, vh: innerHeight };
+  });
+  expect(gap.gap).toBeLessThanOrEqual(2);
+  expect(gap.bottom).toBeLessThanOrEqual(gap.vh);
   await page.locator('.species-list').evaluate(l => { l.scrollTop = l.scrollHeight; });
   await opts.last().click();
   await page.locator('.sheet-head .link-btn').click();

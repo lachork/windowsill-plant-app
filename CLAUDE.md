@@ -189,8 +189,10 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
     says "Due" in the calm color, the plant page "Feeding is due". Only watering says "N days late".
   - 1.22.3 (Logan: "list all at once ... the size we have now but scrollable"): the Add plant list holds every kind
     (`CARE_LIBRARY` minus generic), the 12 common ones first (`SPECIES_FIRST`), then A to Z, in a box that scrolls by
-    itself (`clamp(300px, 100svh - 380px, 732px)`, overscroll contained) with "All N kinds of plants" under it. Going
+    itself (`clamp(220px, 100svh - 440px, 700px)`, overscroll contained) with "All N kinds of plants" under it. Going
     back to step 1 centers her pick in the box (`showPick`). Search shows every match.
+    1.22.4 (Logan: "I don't know what it is" sat too low): the box leaves room for the count line and that link,
+    which follows the count with no extra margin and stays on screen down to a 667px-tall iPhone.
 
 ## Data model (IndexedDB `windowsill` v2: stores `plants` keyPath id, `meta` key/value, `photos` keyPath id + index plantId)
 ```

@@ -2023,5 +2023,7 @@ button.fact-row { width: 100%; border-width: 0 0 1px; background: none; font: in
 }
 
 /* 1.22.3 (Logan): all kinds in the list, in a box as tall as the old 12 rows that scrolls inside itself */
-.sheet-form .add-stage .sp-picker .species-list { max-height: clamp(300px, calc(100svh - 380px), 732px); /* fits the screen under the search box, the count line below it */ overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
-.species-count { margin: 8px 2px 0; }
+.sheet-form .add-stage .sp-picker .species-list { max-height: clamp(220px, calc(100svh - 440px), 700px); /* fits the screen under the search box, with the count line and "I don't know" below it */ overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.species-count { margin: 6px 2px 0; }
+/* 1.22.4 (Logan): "I don't know what it is" sat too low; it follows the count line closely and stays on screen */
+.add-flow .sp-picker + .add-unknown { margin-top: 0; }
