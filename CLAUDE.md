@@ -402,8 +402,10 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   (scaleY) and the paper panel slides up to the real ledge (600ms, one ease-in-out), pots fly to their real pots, the
   greeting, other pots, the first sections and the tab bar rise in underneath, and the overlay fades over the last
   120ms when everything lines up. Transform + opacity only.
-- Home with no plants (no `.sill`): the sunrise and the name play without pots, then fade. Not on Home (deep link,
-  shortcut): fades out at once.
+- Home with no plants (no `.sill`; 1.23.1, Logan: without plants the intro "looks empty"): three example pots stand
+  in (monstera, pothos, snake plant, drawn by `potMarkup`, never saved). The middle one is a copy of the pot drawn on
+  the empty Home when that is on screen (`landing`) and lands on it while the scene clears; otherwise all three fade.
+  Not on Home (deep link, shortcut): fades out at once.
 - Tap (click, so the tap can't fall through) or any key ends it at once; cancelling every animation leaves the real
   Home as it is. The update banner waits until the overlay is gone.
 - Reduce Motion: the intro plays IN FULL (Logan, 2026-12-17: "I would like the full animation"). It is the one
