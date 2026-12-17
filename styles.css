@@ -1933,13 +1933,14 @@ button.detail-pot:focus-visible { outline: 3px solid var(--blue); outline-offset
 .view.today, .rows.group { position: relative; }
 .pot-leaves { transform-box: fill-box; transform-origin: 50% 100%; }
 .btn.done { background: var(--green); border-color: var(--green); color: #fff; }
-.ghost { pointer-events: none; }
+.closing-copy { pointer-events: none; }
 .today .section-head { min-height: 44px; }
 
 /* Plant page: the name tucks into a slim top bar once it has scrolled away. */
-.detail-mini { position: sticky; top: 0; z-index: 6; height: 0; }
+.detail-mini { position: sticky; top: 0; z-index: 3; height: 0; }
+.profile-tabs { top: calc(env(safe-area-inset-top, 0px) + 58px); background: color-mix(in srgb, var(--text) 5.5%, var(--bg)); backdrop-filter: none; -webkit-backdrop-filter: none; }
 .detail-mini-bar { position: absolute; top: 0; left: 0; right: 0; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px;
-  padding: calc(6px + env(safe-area-inset-top)) 12px 6px; background: var(--bg); border-bottom: 1px solid var(--sep);
+  padding: calc(6px + env(safe-area-inset-top)) 12px 64px; background: var(--bg); border-bottom: 1px solid var(--sep);
   visibility: hidden; opacity: 0; transform: translateY(-8px); }
 .detail-mini.on .detail-mini-bar { visibility: visible; opacity: 1; transform: none; }
 .detail-mini-name { font: 600 1.125rem var(--display); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transform: translateY(10px); opacity: 0; }
@@ -1953,3 +1954,4 @@ button.detail-pot:focus-visible { outline: 3px solid var(--blue); outline-offset
   .doc-progress span.fill::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--green-ink); transform-origin: 0 50%; animation: doc-fill .34s cubic-bezier(.22,.78,.24,1) backwards; }
 }
 @keyframes doc-fill { from { transform: scaleX(0); } }
+.rows.coming-list > li { content-visibility: visible; } /* rows differ in height now (a long room wraps); a guessed height would move the return position after Back */

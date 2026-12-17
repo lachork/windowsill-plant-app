@@ -1286,7 +1286,7 @@ function perkLeaves(root) { // a thirsty plant's leaves lift once it has been wa
 const carryMarks = view => new Map([...view.children].map(el => [el.id || el.getAttribute('aria-labelledby') || '', el]).filter(([k]) => k));
 function ghostOf(node, done) {
   const g = node.cloneNode(true);
-  g.inert = true; g.setAttribute('aria-hidden', 'true'); g.classList.add('ghost');
+  g.inert = true; g.setAttribute('aria-hidden', 'true'); g.classList.add('closing-copy');
   for (const li of [g, ...g.querySelectorAll('[data-key]')]) {
     if (!li.dataset?.key) continue;
     if (done.has(li.dataset.key)) {
@@ -1329,7 +1329,7 @@ function captureCarry(main, r) {
     const ring = today.querySelector('.care-ring'), list = today.querySelector('.care-list'), done = state.careDone || new Set();
     const c = { kind: 'today', done, ring: ring && { fill: ring.style.getPropertyValue('--fill'), text: ring.textContent }, pots: new Map(), late: new Set(), rows: new Map(), tops: new Map() };
     today.querySelectorAll('.shelf-pot[data-id]').forEach(el => { c.pots.set(el.dataset.id, el.getBoundingClientRect().left); if (el.querySelector('.is-overdue')) c.late.add(el.dataset.id); });
-    if (list) {
+    if (list && list.children.length <= 12) { // a long list just updates: copying dozens of rows for a second isn't worth it
       [...list.children].forEach((li, i) => { if (li.dataset.key) c.rows.set(li.dataset.key, { i, ghost: ghostOf(li, done) }); });
       c.section = ghostOf(list.closest('.section'), done);
     }
@@ -1357,13 +1357,13 @@ function playCarry(c, main) {
     return;
   }
   if (c.kind !== 'today' || !view.matches('.today')) return;
-  const acted = c.done.size > 0, list = view.querySelector('.care-list');
+  const acted = c.done.size > 0, list = view.querySelector('.care-list'), extra = Math.min(Math.max(c.done.size - 1, 0), 6) * MOTION.step;
   // The sill: a watered pot refills where it stood, then every pot glides to its new place.
   view.querySelectorAll('.shelf-pot[data-id]').forEach(el => {
     const was = c.pots.get(el.dataset.id);
     if (was == null) return;
     const dx = was - el.getBoundingClientRect().left;
-    if (Math.abs(dx) > 1) el.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 460, delay: acted ? MOTION.glide + (c.done.size - 1) * MOTION.step : 0, easing: EASE, fill: 'backwards' });
+    if (Math.abs(dx) > 1) el.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 460, delay: acted ? MOTION.glide + extra : 0, easing: EASE, fill: 'backwards' });
     if (c.late.has(el.dataset.id) && !el.querySelector('.is-overdue')) perkLeaves(el);
   });
   const ring = view.querySelector('.care-ring');
@@ -1375,7 +1375,7 @@ function playCarry(c, main) {
   // Rows that are gone close in place (a copy that cannot be tapped); new rows (Undo) open and push the rest down.
   const keys = new Set(list ? [...list.children].map(li => li.dataset.key) : []);
   const gone = [...c.rows].filter(([key]) => !keys.has(key));
-  const closeAt = acted ? MOTION.close + (c.done.size - 1) * MOTION.step : 0;
+  const closeAt = acted ? MOTION.close + extra : 0;
   if (gone.length) {
     const ghosts = [];
     if (list) for (const [, { i, ghost }] of gone) { list.insertBefore(ghost, list.children[i] || null); ghosts.push(ghost); }
@@ -1392,7 +1392,7 @@ function playCarry(c, main) {
     const dy = c.tops.has(key) ? c.tops.get(key) - el.getBoundingClientRect().top : 0;
     if (Math.abs(dy) > .5) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 440, easing: EASE });
   });
-  if (list) [...list.children].filter(li => li.dataset.key && !c.rows.has(li.dataset.key)).forEach(li =>
+  if (list && c.rows.size) [...list.children].filter(li => li.dataset.key && !c.rows.has(li.dataset.key)).forEach(li =>
     li.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: 120, easing: EASE, fill: 'backwards' }));
 }
 
@@ -2757,12 +2757,15 @@ function viewPlant(r) {
   const mini = h('div', { class: 'detail-mini' }, h('div', { class: 'detail-mini-bar' },
     backLink('icon-btn'), h('span', { class: 'detail-mini-name', text: p.name }),
     h('a', { class: 'icon-btn', href: '#/edit/' + encodeURIComponent(p.id), 'aria-label': 'Edit ' + p.name }, icon('edit'))));
-  wrap.prepend(mini);
-  const hero = wrap.querySelector('.detail-top'), heroBar = hero.querySelector('.detail-bar'), title = head.querySelector('h1');
-  let stretched = false;
+  const hero = wrap.querySelector('.detail-top');
+  hero.after(mini); // after the window: it only sticks once the window has scrolled away, and the window's own Back and Edit come first
+  const heroBar = hero.querySelector('.detail-bar');
+  let stretched = false, stuckAt = 58;
+  requestAnimationFrame(() => { if (wrap.isConnected) stuckAt = parseFloat(getComputedStyle(tabs).top) || 58; });
   const onScroll = () => {
     const y = position();
-    mini.classList.toggle('on', title.getBoundingClientRect().bottom < (scroller === window ? 0 : scroller.getBoundingClientRect().top) + 52);
+    // The bar appears as the section control reaches its sticky place, and sits behind it: name above, control below.
+    mini.classList.toggle('on', tabs.getBoundingClientRect().top - (scroller === window ? 0 : scroller.getBoundingClientRect().top) <= stuckAt + 1);
     if (y < 0 && !reduceMotion()) {
       const s = 1 - y / (hero.offsetHeight || 1);
       hero.style.transformOrigin = heroBar.style.transformOrigin = '50% 0';
