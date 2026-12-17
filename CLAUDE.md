@@ -12,6 +12,7 @@ plant ID (Pl@ntNet), described under "Scanner" below.
 index.html            shell: <main>, bottom tab bar, toast region (aria-live), <dialog>
 styles.css            all styles; light + dark (prefers-color-scheme); mobile-first 390px
 app.js                everything else: dates, IndexedDB, routing, views, pot SVG, ics, backup
+plant-art.js          what grows out of each pot: `plantArt(key, { muted, tilt })` -> { back, front } SVG for all 161 kinds (1.23)
 care-library.js       CARE_LIBRARY (161 species + 20 general-care entries), CARE_GROUPS, ASPCA_FIXES, GENUS_GROUP/FAMILY_GROUP, CARE_BY_KEY,
                       species traits, and the check-up engine (DOC_SYMPTOMS, DOC_QUESTIONS, CAUSES, diagnose())
 doctor-tools.js       Plant Doctor camera, personal symptom references, drafts, history and recovery photos
@@ -66,6 +67,16 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   (`potMarkup()`), leaf shape from the species' `shape` (fan/tall/round/spiky/trail). The pill on the pot is
   the schedule gauge (time until the next soil check, not a measurement): full right after watering, drains. Due → blue drop badge.
   Overdue → droopy, desaturated leaves. Shelf scrolls horizontally with scroll-snap.
+- Plant drawings (1.23, Logan: three different plants showed the same round-leaf pot; "make it accurate, especially
+  with no photo"). `plant-art.js` draws every kind in the care guide as itself: its habit (trailing vines in front of
+  the pot, a tree on a trunk, a rosette, fronds, cactus forms), leaf shape, color, markings and, where that is how you
+  know it, flowers or fruit. A kind = a palette `c` [light, dark, accent] + parts (`fan`, `fountain`, `trunk`, `cloud`,
+  `along`, `bush`, `fronds`, `vines`, `blooms`, `columns`, `rosette`, `shape`); leaf outlines live in `LEAF`, markings
+  in `pattern()` (mid, veins, bands, melon, two, splash, dots, edge, center). `potMarkup()` uses it when the plant has a
+  kind (a family-only match borrows `GROUP_ART`); a plant with no kind keeps the five simple `SHAPES`. Late plants get
+  `muted` (dull olive colors, wider angles). Same flat pot, numbers and constants only (trustedSVG), no image files. A new
+  kind in care-library.js needs an entry in `ART` (tests/plant-art.spec.js fails otherwise, and when a drawing leaves
+  the picture or two kinds look the same). The launch intro's three pots are still the older static copies.
 - Quiet window (1.21, Logan: "if Apple made Windowsill"; direction: claude.ai/artifact/AJ6hqBWMdB6CzWBVWYjr9E). It
   REPLACES these 1.19 choices (the older lines above and below are history): cards and lists have NO hairline and NO
   3px ledge (a card is `--card` on the paper, radius 20); lists are grouped (`ul.rows.group`: each `li` paints its own
