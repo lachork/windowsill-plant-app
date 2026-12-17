@@ -43,7 +43,7 @@ test('backup round trip is exact: export -> reset -> import (with photos, growth
   });
   const before = await snapshot();
   await page.evaluate(() => { location.hash = '#/settings'; resetAll(); });
-  await page.fill('#dlg-input', 'RESET'); await page.click('dialog[open] .btn.danger');
+  await page.fill('#dlg-input', 'ERASE'); await page.click('dialog[open] .btn.danger');
   await expect(page.locator('#toast')).toContainText('Everything has been reset');
   await expect.poll(() => page.evaluate(() => state.plants.length)).toBe(0);
   await page.evaluate(() => { location.hash = '#/settings'; });

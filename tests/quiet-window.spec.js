@@ -6,19 +6,19 @@ const due = (name, extra = {}) => ({ name, waterEveryDays: 7, acquiredDate: '202
 test('watering on Home: the closing row shows a check and cannot be tapped, then goes; the ring and the list are already real @webkit', async ({ page, errors }) => {
   await boot(page, { time: '2027-06-10T09:00' });
   await seed(page, [due('Aloe'), due('Basil'), due('Cactus')]);
-  await expect(page.locator('.care-ring')).toHaveText('0/3');
+  await expect(page.locator('.care-ring')).toHaveText('0 of 3');
   await page.locator('.care-list .btn.water').first().click();
   const copy = page.locator('.care-list .closing-copy');
   await expect(copy).toHaveCount(1);
   await expect(copy.locator('.btn.done')).toHaveText('Watered');
   expect(await copy.evaluate(el => [el.inert, el.getAttribute('aria-hidden'), el.querySelectorAll('[id]').length])).toEqual([true, 'true', 0]);
   await expect(page.locator('.care-list > li:not(.closing-copy)')).toHaveCount(2); // the real list never waits for the animation
-  await expect(page.locator('.care-ring')).toHaveText(/1\/3/);
+  await expect(page.locator('.care-ring')).toHaveText(/1 of 3/);
   await expect(copy).toHaveCount(0);
-  await expect(page.locator('.care-ring')).toHaveText('1/3'); // the rolled-out "0/3" is gone too
+  await expect(page.locator('.care-ring')).toHaveText('1 of 3'); // the rolled-out "0/3" is gone too
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('.care-list > li')).toHaveCount(3);
-  await expect(page.locator('.care-ring')).toHaveText('0/3');
+  await expect(page.locator('.care-ring')).toHaveText('0 of 3');
   expect(await noHScroll(page)).toBe(true);
 });
 
@@ -38,7 +38,7 @@ test('reduced motion: watering simply shows the result', async ({ page, errors }
   await boot(page, { time: '2027-06-10T09:00' });
   await seed(page, [due('Aloe'), due('Basil')]);
   await page.locator('.care-list .btn.water').first().click();
-  await expect(page.locator('.care-ring')).toHaveText('1/2');
+  await expect(page.locator('.care-ring')).toHaveText('1 of 2');
   expect(await page.locator('.closing-copy').count()).toBe(0);
   expect(await page.locator('#main').evaluate(el => el.getAnimations({ subtree: true }).filter(a => !a.animationName && !(a.transitionProperty)).length)).toBe(0);
   const id = await page.evaluate(() => state.plants[1].id);

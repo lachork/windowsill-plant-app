@@ -51,6 +51,8 @@ test('profile overview, care actions, recovery plan and tab positions @webkit', 
 test('history edit, filter, failed save, reload and delete @webkit', async ({ page, errors }) => {
   await setup(page);
   await tab(page, 'History');
+  await expect(page.getByRole('button', { name: 'Show notes' })).toBeHidden(); // 1.22: a short history has no search or filters
+  await page.evaluate(() => { const p = state.plants[0]; for (let i = 0; i < 10; i++) p.log.push({ type: 'mist', date: '2027-05-' + String(10 + i) }); render(false); });
   await page.getByRole('button', { name: 'Show notes' }).click();
   await expect(page.locator('.tl-item')).toHaveCount(1);
   await entry(page, '.tl-note', 'Change date or details');
@@ -204,7 +206,7 @@ test('1.15.13 overview: water status, Water and Still damp share one card; other
   await page.evaluate(id => { location.hash = '#/plant/' + id; }, fine);
   await expect(page.locator('.stat-water')).toContainText('In 6 days');
   await expect(page.locator('.still-damp')).toHaveCount(0);
-  await expect(page.locator('.profile-facts')).toContainText('No feeding schedule');
+  await expect(page.locator('.profile-facts')).toContainText('No feeding reminders');
   await expect(page.locator('.doctor-row')).toHaveAttribute('href', '#/doctor/plant/' + encodeURIComponent(fine));
   expect(errors).toEqual([]);
 });

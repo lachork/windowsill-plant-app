@@ -46,13 +46,14 @@ test('one recovery signal per card, open follow-ups lead the Plant Doctor picker
   expect(errors).toEqual([]);
 });
 
-test('the swipe hint shows on the first 3 days with care to do, then stays away', async ({ page, errors }) => {
+test('no swipe hint, and never the word "null" where it used to be (1.22)', async ({ page, errors }) => {
   await boot(page, { time: '2027-06-10T09:00' });
   await seed(page, [{ name: 'Thirsty', waterEveryDays: 7, acquiredDate: '2027-01-01', log: [{ type: 'water', date: '2027-05-01' }] }]);
   for (const day of ['10', '11', '12', '13']) {
     await setTime(page, `2027-06-${day}T09:00`);
     await page.evaluate(() => { state.renderedDay = null; render(false); });
-    await expect(page.locator('.swipe-tip')).toHaveCount(day === '13' ? 0 : 1);
+    await expect(page.locator('.swipe-tip')).toHaveCount(0);
+    expect(await page.locator('main').innerText()).not.toMatch(/\bnull\b|undefined/); // before 1.22 the 4th day printed "null" above the list
   }
   expect(errors).toEqual([]);
 });
@@ -91,11 +92,11 @@ test('unknown last watering: Check soil asks roughly when, logs it, and the ? le
   const [id] = await seed(page, [{ name: 'Spider Plant', waterEveryDays: 7, acquiredDate: '2027-06-01', waterUnknown: true, log: [] }]);
   await expect(page.locator('.shelf-pot text')).toHaveText('?');
   await page.locator('.row', { hasText: 'Spider Plant' }).getByRole('button', { name: 'Check soil' }).click();
-  await expect(page.locator('#dialog')).toContainText('Remember when you last watered it?');
-  await page.locator('#dialog [type=submit]').click();
-  await expect(page.locator('#dlg-err')).toContainText('Choose when you last watered');
-  await page.locator('#dialog label', { hasText: '3 days ago' }).click();
-  await page.locator('#dialog [type=submit]').click();
+  await expect(page.locator('#dialog')).toContainText('How does Spider Plant’s soil feel?'); // 1.22: one question at a time
+  await expect(page.locator('#dialog [type=submit]')).toHaveCount(0);                         // a tap answers it: no Save
+  await page.locator('#dialog .choice-btn', { hasText: 'Not sure' }).click();
+  await expect(page.locator('#dialog')).toContainText('when you last watered it?');
+  await page.locator('#dialog .choice-btn', { hasText: '3 days ago' }).click();
   await expect.poll(() => page.evaluate(id => byId(id).log.map(e => e.type + ' ' + e.date), id)).toEqual(['water 2027-06-07']);
   await expect(page.locator('.shelf-pot text')).toHaveCount(0);
   await expect(page.locator('#toast')).toContainText('Undo');

@@ -971,9 +971,9 @@ function viewScan(r) {
     auto: h('button', { type: 'button', class: 'scan-glass scan-auto', 'aria-label': 'Auto capture', 'aria-pressed': 'true', onclick: () => {
       scan.auto = !scan.auto;
       scan.steadyMs = 0;
-      E.auto.textContent = scan.auto ? 'Auto' : 'Manual';
+      E.auto.textContent = scan.auto ? 'Auto on' : 'Auto off';
       E.auto.setAttribute('aria-pressed', String(scan.auto));
-    } }, 'Auto'),
+    } }, 'Auto on'),
     torch: h('button', { type: 'button', class: 'scan-glass torch', hidden: true, 'aria-pressed': 'false', 'aria-label': 'Flashlight', onclick: toggleTorch },
       trustedSVG('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg>', 'ico')),
     stage: h('div', { class: 'scan-stage' }),
@@ -1002,7 +1002,7 @@ function viewScan(r) {
   const fileI = h('input', { type: 'file', accept: 'image/*', multiple: !p, id: 'scan-file', class: 'sr-only',
     onchange: () => { const files = Array.from(fileI.files); fileI.value = ''; fromFiles(files); } });
   E.actions = h('div', { class: 'scan-actions' },
-    h('div', { class: 'scan-side' }, fileI, h('label', { for: 'scan-file', class: 'link-btn scan-glass' }, icon('image'), 'Photos')),
+    h('div', { class: 'scan-side' }, fileI, h('label', { for: 'scan-file', class: 'link-btn scan-glass' }, icon('image'), 'Choose photo')),
     E.shutter, h('div', { class: 'scan-side right' }, E.torch, E.auto));
   const wrap = h('div', { class: 'view scan' },
     E.stage,

@@ -14,7 +14,7 @@ test('a plant opened from Today stays under Today, and Back returns there', asyn
   await page.evaluate(id => { location.hash = '#/plant/' + id; }, id);
   await page.waitForSelector('.profile-stats');
   await expect(tabOn(page)).toHaveAttribute('data-tab', 'today');
-  await expect(page.locator('.detail-bar a').first()).toHaveAttribute('aria-label', 'Back to Today');
+  await expect(page.locator('.detail-bar a').first()).toHaveAttribute('aria-label', 'Back to Home'); // 1.22: the tab is called Home
   // Edit and save comes back to the plant without leaving a second copy of it behind
   await page.locator('.detail-bar .text-btn').click();
   await page.waitForSelector('#f-name');
@@ -121,7 +121,9 @@ test('first-visit tip shows once, Got it is remembered', async ({ page, errors }
   await boot(page, { time: '2027-06-10T09:00', tip: true });
   const [id] = await seed(page, [PLANT]);
   await page.evaluate(id => { location.hash = '#/plant/' + id; }, id);
-  await expect(page.locator('.page-tip')).toContainText('How this page works');
+  await expect(page.locator('.page-tip')).toContainText('Tap Water when you water');
+  // 1.22: one line under the water card (four bullets used to push the card down)
+  expect(await page.evaluate(() => document.querySelector('.page-tip').getBoundingClientRect().top > document.querySelector('.water-card').getBoundingClientRect().bottom - 1)).toBe(true);
   await page.getByRole('button', { name: 'Got it' }).click();
   await expect(page.locator('.page-tip')).toHaveCount(0);
   await page.reload();

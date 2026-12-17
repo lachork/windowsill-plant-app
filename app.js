@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.21.0';
+const APP_VERSION = '1.22.0';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -104,6 +104,7 @@ function trustedSVG(markup, cls = 'svgwrap') { const s = document.createElement(
 const ICONS = {
   grid: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
   list: '<path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/>',
+  filter: '<path d="M4 7h16M7 12h10M10 17h4"/>', // 1.22: Sort and filter no longer looks like the Settings tab
   sort: '<path d="M4 7h4m4 0h8M4 17h8m4 0h4"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/>',
   more: '<path stroke-width="3" d="M5 12h.1M12 12h.1M19 12h.1"/>',
   today: '<rect class="duo" x="5" y="3" width="14" height="14.5" rx="1.5"/><path d="M12 3v14.5M5 10h14M3 20.5h18"/>',
@@ -843,19 +844,20 @@ function toast(msg, action) {
   if (action) kids.push(h('button', { class: 'toast-btn', type: 'button', onclick: () => { hideToast(); action.fn(); } }, action.label));
   t.replaceChildren(...kids);
   t.hidden = false;
-  toastTimer = setTimeout(hideToast, action ? 5000 : 3200);
+  toastTimer = setTimeout(hideToast, action ? 8000 : 3200); // 1.22: Undo stays 8 seconds (5 was short for a slower reader)
 }
 function hideToast() { clearTimeout(toastTimer); const t = $('#toast'); t.hidden = true; t.replaceChildren(); }
 
 /* opts: { title, body, confirmLabel, danger, typeToConfirm, textarea:{label,value},
  *         content:[nodes], collect:() => value | {error, el} } -> Promise<true|false|string|value|null> */
+let askClosing = 0;
 function ask(opts) {
   return new Promise(resolve => {
     const d = $('#dialog');
     let done = false, field = null;
-    const cancelValue = opts.textarea || opts.collect ? null : false;
+    const cancelValue = opts.textarea || opts.collect || opts.choices ? null : false;
     const err = h('p', { class: 'field-error', id: 'dlg-err', hidden: true });
-    const finish = v => { if (done) return; done = true; if (d.open) d.close(); resolve(v); setTimeout(drawUpdateBanner, 0); };
+    const finish = v => { if (done) return; done = true; if (d.open) { askClosing++; d.close(); } resolve(v); setTimeout(drawUpdateBanner, 0); };
     if (opts.typeToConfirm) field = h('input', { id: 'dlg-input', class: 'input', autocomplete: 'off', autocapitalize: 'characters', 'aria-describedby': 'dlg-err' });
     if (opts.textarea) field = h('textarea', { id: 'dlg-input', class: 'input', rows: 4, maxlength: 500, value: opts.textarea.value || '' });
     const form = h('form', { method: 'dialog', class: 'dialog-form', onsubmit: e => {
@@ -874,17 +876,21 @@ function ask(opts) {
       h('h2', { id: 'dialog-title', class: 'dialog-title', text: opts.title }),
       opts.body ? (Array.isArray(opts.body) ? opts.body.map(b => h('p', { class: 'dialog-body', text: b })) : h('p', { class: 'dialog-body', text: opts.body })) : null,
       opts.content || null,
+      // 1.22: a question whose answers are the buttons. A tap answers it (no Save); Cancel is the only other button.
+      opts.choices ? h('div', { class: 'choice-list' }, opts.choices.map(c => h('button', { type: 'button', class: 'choice-btn', 'data-value': String(c.value), onclick: () => finish(c.value) },
+        h('strong', { text: c.label }), c.sub ? h('small', { text: c.sub }) : null))) : null,
       field ? h('label', { class: 'label', for: 'dlg-input', text: opts.typeToConfirm ? `Type ${opts.typeToConfirm} to confirm` : opts.textarea.label }) : null,
       field, err,
       h('div', { class: 'dialog-actions' },
         opts.alert ? null : h('button', { type: 'button', class: 'btn ghost', onclick: () => finish(cancelValue) }, opts.cancelLabel || 'Cancel'),
-        h('button', { type: 'submit', class: 'btn ' + (opts.danger ? 'danger' : 'primary') }, opts.confirmLabel || 'OK')));
+        opts.choices ? null : h('button', { type: 'submit', class: 'btn ' + (opts.danger ? 'danger' : 'primary') }, opts.confirmLabel || 'OK')));
     d.replaceChildren(form);
-    d.onclose = () => finish(cancelValue);
+    // Our own close() fires `close` a moment later: by then the next question may be open (Check soil asks two), so skip it.
+    d.onclose = () => { if (askClosing) { askClosing--; return; } finish(cancelValue); };
     d.oncancel = () => finish(cancelValue);
     if (d.showModal) d.showModal(); else d.setAttribute('open', '');
     drawUpdateBanner();
-    (field || form.querySelector('input:checked, input, select') || form.querySelector('.btn.ghost, .btn.primary')).focus();
+    (field || form.querySelector('input:checked, input, select, .choice-btn') || form.querySelector('.btn.ghost, .btn.primary')).focus();
   });
 }
 
@@ -980,43 +986,28 @@ async function snooze(p, type = 'water', c) {
 /* Check soil (1.16): she says what the soil feels like. Dry never logs a watering (only the Water button does);
  * damp or wet pauses watering for 1-3 days like "Still damp". Every answer is kept in p.observations. */
 async function checkSoil(p) {
-  const radio = (name, value, text) => h('label', { class: 'seg-opt' }, h('input', { type: 'radio', name, value }), h('span', { text }));
-  const soil = h('div', { class: 'seg soil-seg', role: 'radiogroup', 'aria-label': 'How does the soil feel?' },
-    Object.entries(SOIL).map(([k, text]) => radio('soil', k, text)));
-  const daysLabel = h('p', { class: 'label', id: 'soil-days-label', text: 'Check again in', hidden: true });
-  const days = h('div', { class: 'seg', role: 'radiogroup', 'aria-labelledby': 'soil-days-label', hidden: true },
-    CARE_DELAYS.stillDamp.map(n => radio('soil-days', n, n === 1 ? '1 day' : `${n} days`)));
-  const picked = () => soil.querySelector('input:checked')?.value;
-  soil.addEventListener('change', () => {
-    const v = picked(), wait = v === 'damp' || v === 'wet';
-    days.hidden = daysLabel.hidden = !wait;
-    if (wait) days.querySelector(`input[value="${v === 'wet' ? 3 : 2}"]`).checked = true;
-  });
+  // 1.22: one question, and the answer is the button (each says what happens next). Damp waits 2 days and wet 3;
+  // "Still damp" still lets her choose the days.
+  const wait = { damp: CARE_DELAYS.stillDamp.includes(2) ? 2 : CARE_DELAYS.stillDamp[0], wet: Math.max(...CARE_DELAYS.stillDamp) };
+  const condition = await ask({ title: `How does ${p.name}’s soil feel?`, body: 'Push a finger about an inch into the soil.',
+    choices: [{ value: 'dry', label: SOIL.dry, sub: 'Time to water' },
+      { value: 'damp', label: SOIL.damp, sub: `Check again in ${plural(wait.damp, 'day')}` },
+      { value: 'wet', label: SOIL.wet, sub: `Check again in ${plural(wait.wet, 'day')}` },
+      { value: 'unsure', label: SOIL.unsure, sub: 'Leave it for now' }] });
+  if (!condition) return;
   // Last watering unknown (1.18.6): she can say roughly when, so the gauge gets a real start date and the ? goes away.
-  const unknown = needsSoilCheck(p), t = todayKey();
-  const lastLabel = h('p', { class: 'label', id: 'soil-last-label', text: 'Remember when you last watered it?' });
-  const lastDate = h('input', { class: 'input', type: 'date', max: t, 'aria-label': 'Last watered on', hidden: true });
-  const last = h('div', { class: 'seg wrap', role: 'radiogroup', 'aria-labelledby': 'soil-last-label' },
-    [['0', 'Today'], ['1', 'Yesterday'], ['3', '3 days ago'], ['7', 'A week ago'], ['date', 'Other day'], ['', 'Not sure']].map(([v, text]) => radio('soil-last', v, text)));
-  last.addEventListener('change', () => { lastDate.hidden = last.querySelector('input:checked')?.value !== 'date'; });
-  const lastPicked = () => {
-    const v = last.querySelector('input:checked')?.value;
-    return !v ? null : v === 'date' ? (isKey(lastDate.value) && lastDate.value <= t ? lastDate.value : 'bad') : addDays(t, -Number(v));
-  };
-  const why = whyRows(p);
-  const res = await ask({ title: `Check ${p.name}’s soil`, body: unknown ? 'Pick roughly when you last watered it, how the soil feels (push a finger about an inch in), or both.' : 'Push a finger about an inch into the soil. How does it feel?',
-    content: [unknown ? [lastLabel, last, lastDate] : null, unknown ? h('p', { class: 'label', text: 'How does the soil feel?' }) : null, soil, daysLabel, days, why.length ? h('details', { class: 'why why-dialog' }, h('summary', { text: 'Why today?' }),
-      h('ul', { class: 'bullets' }, why.map(text => h('li', { text })))) : null],
-    collect: () => {
-      const v = picked(), watered = unknown ? lastPicked() : null;
-      if (watered === 'bad') return { error: 'Pick a date that is today or earlier.', el: lastDate };
-      if (!v && !watered) return { error: unknown ? 'Choose when you last watered, or how the soil feels.' : 'Choose how the soil feels.', el: (unknown ? last : soil).querySelector('input') };
-      return { condition: v, watered, days: days.hidden ? 0 : Number(days.querySelector('input:checked').value) };
-    }, confirmLabel: 'Save' });
-  if (!res) return;
-  const undoWater = res.watered ? await logAction(p, 'water', null, res.watered) : null;   // a real (backdated) watering: the gauge starts from it
-  // 1.20.1: both answers = one Save, so one Undo takes back both (the soil toast used to replace the watering's Undo).
-  if (res.condition) recordSoil(p, res.condition, res.days ? addDays(todayKey(), res.days) : null, 'check', undoWater);
+  // Asked second, and not after "Dry" (she is about to water, which ends the "?" by itself).
+  let watered = null;
+  if (needsSoilCheck(p) && condition !== 'dry') {
+    const ago = await ask({ title: 'Do you remember when you last watered it?', body: 'A rough answer is fine. It tells Windowsill where to start counting.',
+      choices: [{ value: 0, label: 'Today' }, { value: 1, label: 'Yesterday' }, { value: 3, label: 'About 3 days ago' }, { value: 7, label: 'About a week ago' }],
+      cancelLabel: 'Not sure' });
+    if (ago != null && ago >= 0) watered = addDays(todayKey(), -ago);
+  }
+  const undoWater = watered ? await logAction(p, 'water', null, watered) : null;   // a real (backdated) watering: the gauge starts from it
+  // 1.20.1: both answers = one Undo (the soil toast used to replace the watering's Undo).
+  const days = wait[condition] || 0;
+  recordSoil(p, condition, days ? addDays(todayKey(), days) : null, 'check', undoWater);
 }
 async function recordSoil(p, condition, until, source, alsoUndo) {
   const key = p.id + ':soil';
@@ -1104,10 +1095,10 @@ const canGoBack = () => state.prev != null && state.depth > 1;
 // Return to a screen: step back when it is the one she came from (no duplicate entries), else replace this one.
 function returnTo(hash) { if (canGoBack() && state.prev === hash) history.back(); else goReplace(hash); }
 function backLabel() {
-  if (!canGoBack()) return { today: 'Back to Today', plants: 'Back to plants', doctor: 'Back to Plant doctor', settings: 'Back to Settings' }[state.section] || 'Back';
+  if (!canGoBack()) return { today: 'Back to Home', plants: 'Back to Home', doctor: 'Back to Plant doctor', settings: 'Back to Settings' }[state.section] || 'Back';
   const [name, id] = state.prev.replace(/^#\/?/, '').split('/');
   if (name === 'plant') { let p; try { p = byId(decodeURIComponent(id)); } catch (e) { /* malformed */ } return p ? 'Back to ' + p.name : 'Back'; }
-  return { '': 'Back to Today', today: 'Back to Today', plants: 'Back to plants', doctor: 'Back to Plant doctor', settings: 'Back to Settings' }[name] || 'Back';
+  return { '': 'Back to Home', today: 'Back to Home', plants: 'Back to Home', doctor: 'Back to Plant doctor', settings: 'Back to Settings' }[name] || 'Back';
 }
 function backLink(cls) {
   return h('a', { class: cls, href: canGoBack() ? state.prev || '#/today' : sectionHome(), 'aria-label': backLabel(),
@@ -1677,7 +1668,7 @@ function iosInstallSteps() {
 function safariNotice() { // persistent on purpose: plants in Safari are at risk
   return h('aside', { class: 'notice', 'aria-label': 'Using Windowsill in Safari' },
     h('p', { text: "You're using Windowsill in Safari. Install it, then use Settings → Backup to move your plants over." }),
-    h('button', { class: 'btn secondary small', type: 'button', onclick: exportJSON }, icon('download'), 'Export backup'));
+    h('button', { class: 'btn secondary small', type: 'button', onclick: exportJSON }, icon('download'), 'Save a backup'));
 }
 function backupNudge() {
   if (!state.plants.length || safariMode()) return null;
@@ -1688,7 +1679,7 @@ function backupNudge() {
   return h('aside', { class: 'install-banner', 'aria-label': 'Backup reminder' },
     h('div', { class: 'banner-row' },
       h('p', { text: m.lastBackup ? `Last backup: ${fmt(m.lastBackup, { month: 'short', day: 'numeric', year: 'numeric' })}. Save a fresh one in case you change phones.` : 'Last backup: never. Save one in case you change phones.' }),
-      h('button', { class: 'btn primary small', type: 'button', onclick: exportJSON }, 'Export backup')),
+      h('button', { class: 'btn primary small', type: 'button', onclick: exportJSON }, 'Save a backup')),
     h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Hide backup reminder for 2 weeks', onclick: async () => {
       m.backupNudgeUntil = addDays(t, 14); await DB.setMeta('backupNudgeUntil', m.backupNudgeUntil); render(false);
     } }, icon('close')));
@@ -1712,11 +1703,12 @@ function dailyCare(items, t, sort = true) {
   return { done, pending: tasks.filter(x => x.d <= 0), tasks };
 }
 
+const listWords = a => a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
 function careRing(done, left) {
   const total = done + left;
   const ring = h('div', { class: 'care-ring', role: 'img',
     'aria-label': total ? done + ' of ' + total + ' care tasks complete' : 'No tasks due' },
-    h('span', null, total ? done + '/' + total : '✓'));
+    h('span', null, total ? done + ' of ' + total : '✓')); // 1.22: "0 of 3", not "0/3"
   ring.style.setProperty('--fill', (total ? done / total : 1) * 100 + '%');
   return ring;
 }
@@ -1786,15 +1778,17 @@ function careTask({ p, c, type, d }, draw) {
   const soilFirst = water && checkSoilFirst(p); // 1.16: these ask what the soil feels like instead of "Still damp"
   const later = () => soilFirst ? checkSoil(p) : snooze(p, type, c);
   const complete = () => c ? chooseOutcome(p, c) : logAction(p, type);
-  const delay = h('button', { class: 'link-btn', type: 'button', onclick: later,
-    'aria-label': soilFirst ? 'Check soil for ' + p.name : water ? p.name + ': soil still damp, check again later' : 'Postpone ' + label.toLowerCase() + ' for ' + p.name },
-    soilFirst ? 'Check soil' : water ? 'Still damp' : 'Later');
+  // 1.22: when the row says "Check soil first", Check soil is the big button and Water the small one.
+  const delay = soilFirst ? h('button', { class: 'link-btn', type: 'button', onclick: complete, 'aria-label': 'Water ' + p.name }, 'Water')
+    : h('button', { class: 'link-btn', type: 'button', onclick: later,
+      'aria-label': water ? p.name + ': soil still damp, check again later' : 'Postpone ' + label.toLowerCase() + ' for ' + p.name }, water ? 'Still damp' : 'Later');
   const row = c ? followUpCard(p, c, delay) : h('div', { class: 'row' },
     h('a', { class: 'row-link', href: '#/plant/' + encodeURIComponent(p.id) }, thumbEl(p, 'thumb', draw),
       h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }),
         h('span', { class: 'row-sub' }, p.room ? h('span', { class: 'row-room', text: p.room }) : null,
           h('span', { class: d < 0 && !(water && checkSoilFirst(p)) ? 'late-text' : 'due-text', text: water && checkSoilFirst(p) ? 'Check soil first' : d < 0 ? dueText(d) : 'Due today' })))),
-    h('button', { class: 'btn ' + type, type: 'button', 'aria-label': label + ' ' + p.name, onclick: complete }, icon(type), label),
+    soilFirst ? h('button', { class: 'btn water check-soil', type: 'button', 'aria-label': 'Check soil for ' + p.name, onclick: later }, 'Check soil')
+      : h('button', { class: 'btn ' + type, type: 'button', 'aria-label': label + ' ' + p.name, onclick: complete }, icon(type), label),
     h('div', { class: 'row-extra' }, delay));
   const item = swipeTask(row, label, complete, later);
   item.dataset.key = careKey(p, type, c);
@@ -1828,19 +1822,6 @@ function plantArtwork(wrap) {
 }
 
 /* The swipe hint shows on the first 3 days she has care to do, then stays away (1.18.4). */
-const SWIPE_TIP_DAYS = 3;
-function swipeTip() {
-  let days = [];
-  try { days = JSON.parse(localStorage.getItem('ws-swipe-tip')) || []; } catch (e) { /* storage off: keep showing it */ }
-  if (!Array.isArray(days)) days = [];
-  const t = todayKey();
-  if (!days.includes(t)) {
-    if (days.length >= SWIPE_TIP_DAYS) return null;
-    days.push(t);
-    try { localStorage.setItem('ws-swipe-tip', JSON.stringify(days)); } catch (e) { /* fine */ }
-  }
-  return h('p', { class: 'swipe-tip muted', text: 'Swipe right to log care or left to postpone.' });
-}
 
 /* Shelf names (1.18.5). When every name fits on screen at full length, the shelf shows them all (each slot as
  * wide as its name, 72-150px, up to 2 lines). When they don't, names hide and the first tap on a pot gives it a
@@ -1964,12 +1945,14 @@ function viewToday(previous) {
     h('div', { class: 'section-head' }, h('h2', { id: 'h-needs', text: 'Today’s care' }),
       due.length >= 2 ? h('button', { class: 'btn water small water-all', type: 'button', onclick: () => waterAll(due.map(x => x.p)) }, `Water all (${due.length})`) : null));
   const leftOut = shelfOrder.filter(x => x.d <= 0 && checkSoilFirst(x.p));
-  if (due.length >= 2 && leftOut.length) needs.append(h('details', { class: 'left-out' }, // 1.16: say who Water all skips, and why
-    h('summary', { text: `Water all leaves out ${plural(leftOut.length, 'plant')}` }),
-    h('p', { class: 'muted', text: 'Check the soil of these first:' }),
-    h('ul', { class: 'bullets' }, leftOut.map(({ p }) => h('li', { text: `${p.name}: ${needsSoilCheck(p) ? 'last watering unknown' : 'too wet at its check-up'}` })))));
+  // 1.16: say who Water all skips, and why. 1.22: in plain words, on the page (it was a fold named "Water all leaves out 1 plant").
+  if (due.length >= 2 && leftOut.length) {
+    const names = leftOut.map(x => x.p.name), one = names.length === 1;
+    needs.append(h('p', { class: 'left-out muted', text: `${listWords(names)} ${one ? 'is' : 'are'} not included. Check ${one ? 'its' : 'their'} soil first.` }));
+  }
   if (pending.length) {
-    needs.append(swipeTip(),
+    // 1.22: no swipe hint (every swipe has a button; and from its 4th day the hint was null, which append() wrote as the word "null")
+    needs.append(
       h('ul', { class: 'rows care-list group' }, pending.map(task => task.c ? careTask(task, draw) : row(task.p, task.type, () => careTask(task, draw)))));
     wrap.append(needs);
   } else {
@@ -2280,8 +2263,12 @@ function collectionPress(grid) {
 
 // 1.20: Today and Plants are one Home screen. The plant collection is a section of it (`#home-plants`);
 // #/plants opens Home scrolled to it. Returns the cleanup for state.leave.
+const COLLECTION_TOOLS_FROM = 9;
 function buildCollection(wrap) {
   const f = state.filter, count = state.plants.length;
+  // 1.22: a small windowsill needs no search, sort, view switch or room chips. They appear from 9 plants, and stay
+  // whenever one of them is in use (a search, a filter, list view, an archive to reach).
+  const tools = count >= COLLECTION_TOOLS_FROM || !!(f.q || f.room) || f.status !== 'all' || f.sort !== 'name' || f.layout === 'list' || state.plants.some(p => p.archived);
   const summary = h('p', { class: 'muted', 'aria-live': 'polite' });
   const button = (label, glyph, run, cls = '') => h('button', { type: 'button', class: 'glass-control ' + cls,
     'aria-label': label, onclick: run }, icon(glyph));
@@ -2289,8 +2276,9 @@ function buildCollection(wrap) {
     () => { if (mode !== f.layout) { f.layout = mode; refresh(); } }));
   wrap.append(h('header', { class: 'page-head with-action' },
     h('div', null, h('h2', { id: 'h-plants', text: 'Your plants' }), summary),
-    count ? h('div', { class: 'layout-toggle', role: 'group', 'aria-label': 'Collection view' }, layouts) : null,
-    button('Add plant', 'plus', addToCollection, 'collection-add')));
+    count && tools ? h('div', { class: 'layout-toggle', role: 'group', 'aria-label': 'Collection view' }, layouts) : null,
+    tools || !count ? button('Add plant', 'plus', addToCollection, 'collection-add')
+      : h('button', { type: 'button', class: 'btn secondary collection-add worded', onclick: addToCollection }, icon('plus'), 'Add plant')));
   if (!count) {
     f.top = 0; f.q = ''; f.status = 'all'; f.room = null;
     wrap.append(h('section', { class: 'collection-welcome' },
@@ -2321,7 +2309,7 @@ function buildCollection(wrap) {
     ...(archivedCount ? [['archived', 'Archived', 'plants']] : [])];
   const options = (choices, key) => choices.map(([value, label, glyph]) =>
     [label, glyph, () => { f[key] = value; refresh(); }, f[key] === value]);
-  const sort = button('Sort and filter', 'sort', () => collectionSheet('Sort and filter',
+  const sort = button('Sort and filter', 'filter', () => collectionSheet('Sort and filter',
     [...options(sorts, 'sort'), ...options(filters, 'status')]));
   const roomsBar = h('div', { class: 'room-strip', role: 'group', 'aria-label': 'Filter by room' });
   const roomButtons = [null, ...rs].map(room => h('button', { type: 'button', class: 'chip',
@@ -2333,8 +2321,7 @@ function buildCollection(wrap) {
     const showArchived = clear.textContent === 'Show archived plants';
     f.room = null; input.value = f.q = ''; f.status = showArchived ? 'archived' : 'all'; refresh();
   } });
-  wrap.append(h('div', { class: 'collection-tools' }, h('div', { class: 'search' }, icon('search'), input), sort),
-    roomsBar, clear, grid, more);
+  wrap.append(...(tools ? [h('div', { class: 'collection-tools' }, h('div', { class: 'search' }, icon('search'), input), sort), roomsBar] : []), clear, grid, more);
   let matches, drawn, sortedBy, renderedLayout;
   const byName = new Intl.Collator(undefined, { numeric: true });
   const stopPress = collectionPress(grid);
@@ -2526,12 +2513,13 @@ function profileStats(p) {
       h('progress', { max: length, value: Math.max(0, Math.min(length, length - d)), 'aria-label': 'Watering cycle elapsed' })];
   // Not due yet: a quiet link instead of the big blue button (1.18.3, Logan found it "in your face").
   const water = d > 0 ? h('button', { type: 'button', class: 'link-btn water-early', onclick: () => logAction(p, 'water') }, 'Watered it early? Log it')
+    : checkSoilFirst(p) ? h('button', { type: 'button', class: 'btn water check-soil primary-action', onclick: () => checkSoil(p) }, 'Check soil') // 1.22: the button matches the headline
     : h('button', { type: 'button', class: 'btn water primary-action', onclick: () => logAction(p, 'water') }, icon('water'), 'Water');
   return h('section', { class: 'profile-stats pad', 'aria-label': 'Watering' },
     h('div', { class: 'water-card stat stat-water' },
       h('span', { class: 'stat-label' }, icon('water'), label), h('strong', { text: value }), h('small', { text: sub }), bar || null,
       h('div', { class: 'water-row' }, water,
-        d <= 0 ? checkSoilFirst(p) ? h('button', { type: 'button', class: 'btn secondary still-damp', onclick: () => checkSoil(p) }, 'Check soil')
+        d <= 0 ? checkSoilFirst(p) ? h('button', { type: 'button', class: 'btn secondary still-damp water-instead', onclick: () => logAction(p, 'water') }, 'Water')
           : h('button', { type: 'button', class: 'btn secondary still-damp', onclick: () => snooze(p) }, 'Still damp') : null),
       h('details', { class: 'why' }, h('summary', { text: d <= 0 ? 'Why today?' : 'Why this date?' }),
         h('ul', { class: 'bullets' }, whyRows(p).map(text => h('li', { text }))),
@@ -2541,10 +2529,12 @@ function profileStats(p) {
 function profileFacts(p) {
   const feed = feedDays(p);
   const when = n => n < 0 ? (n === -1 ? '1 day late' : -n + ' days late') : n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'in ' + plural(n, 'day');
-  const row = (glyph, title, sub) => h('div', { class: 'fact-row fact-' + glyph }, icon(glyph), h('span', null, h('strong', { text: title }), sub ? h('small', { text: sub }) : null));
+  // 1.22: a row that says "turn it on" does it when tapped (it used to point at Edit in words).
+  const row = (glyph, title, sub, field) => h(field ? 'button' : 'div', { class: 'fact-row fact-' + glyph, ...(field ? { type: 'button', onclick: () => { state.focusField = field; go(`#/edit/${encodeURIComponent(p.id)}`); } } : {}) },
+    icon(glyph), h('span', null, h('strong', { text: title }), sub ? h('small', { text: sub }) : null), field ? icon('next', 'ico chev') : null);
   return h('div', { class: 'profile-facts' },
-    row('feed', feed == null ? 'No feeding schedule' : !growingSeason() ? 'Feeding paused' : feed < 0 ? 'Feeding ' + when(feed) : 'Feed ' + when(feed),
-      feed == null ? 'Turn it on in Edit' : growingSeason() ? 'Every ' + plural(p.feedEveryDays, 'day') : 'Out of season'),
+    row('feed', feed == null ? 'No feeding reminders' : !growingSeason() ? 'No feeding until spring' : feed < 0 ? 'Feeding ' + when(feed) : 'Feed ' + when(feed),
+      feed == null ? 'Tap to turn them on' : growingSeason() ? 'Every ' + plural(p.feedEveryDays, 'day') : 'Plants rest in the cooler months', feed == null && !p.archived ? 'f-feed' : null),
     row('sun', ({ 'bright indirect': 'Bright, indirect light' })[p.light] || LIGHT_LABEL[p.light] || 'Light not set', p.light ? '' : 'Set it in Edit'));
 }
 
@@ -2639,6 +2629,7 @@ function historyEvents(p) {
   if (p.archived) add(p.archived.date, 'notes', 7, 0, 'Archived', { text: ARCHIVE_REASONS[p.archived.reason], glyph: 'plants' });
   return ev.sort((a, b) => b.date.localeCompare(a.date) || a.rank - b.rank || b.i - a.i);
 }
+const HISTORY_TOOLS_FROM = 10;
 function profileHistory(p, prefs) {
   prefs.hq ??= ''; prefs.hkind ??= ''; prefs.hlimit ??= 20;
   const all = historyEvents(p);
@@ -2657,6 +2648,8 @@ function profileHistory(p, prefs) {
       onclick: e => { prefs.hkind = value; prefs.hlimit = 20; chips.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(c === e.currentTarget))); draw(); } })));
   const status = h('p', { class: 'sr-only', 'aria-live': 'polite' });
   const items = h('div');
+  // 1.22: a short history needs no search box or filters. They appear from 10 entries (or while one is in use).
+  if (all.length < HISTORY_TOOLS_FROM && !prefs.hq && !prefs.hkind) search.hidden = chips.hidden = true;
   section.append(search, chips, status, items);
   function draw() {
     const q = prefs.hq.trim().toLowerCase();
@@ -2798,11 +2791,11 @@ function viewPlant(r) {
     panel.setAttribute('aria-labelledby', 'profile-tab-' + index);
     panel.replaceChildren();
     if (index === 0) {
-      panel.append(pageTip(p) || '', profileStats(p), profileFacts(p), profileActions(p), profileDoctor(p));
+      panel.append(profileStats(p), pageTip(p) || '', profileFacts(p), profileActions(p), profileDoctor(p)); // 1.22: the tip sits under the water card, never above it
       const latest = profilePhotos(p).at(-1);
       if (latest) panel.append(h('section', { class: 'section latest-photo' },
         h('h2', { text: 'Latest growth photo' }), photoButton(p, latest, 'latest-img'), h('small', { text: fmtLong(latest.date) })));
-      panel.append(latestActivity(p, () => { tabs.children[2].focus({ preventScroll: true }); show(2); }));
+      panel.append(latestActivity(p, () => { tabs.children[2].focus({ preventScroll: true }); show(2); }) || ''); // '' : append(null) writes the word "null" (1.22)
     } else if (index === 1) panel.append(profileCare(p, sp));
     else panel.append(growthGallery(p), profileHistory(p, prefs), calendarSection(p), healthSection(p));
     if (index === 2) requestAnimationFrame(() => {
@@ -2856,15 +2849,11 @@ function potButton(p) {
 // 1.19.1: shown on the first plant she opens, once. "Got it" hides it for good.
 function pageTip(p) {
   if (state.meta.plantTipSeen) return null;
-  return h('aside', { class: 'page-tip pad', 'aria-labelledby': 'h-tip' },
-    h('div', { class: 'page-tip-card' },
-      h('h2', { id: 'h-tip', text: 'How this page works' }),
-      h('ul', { class: 'bullets' },
-        h('li', { text: 'The blue card says when to water. Tap Water when you do.' }),
-        h('li', { text: 'Log care: tap what you did (mist, a photo, a note).' }),
-        h('li', { text: `Care: how to look after ${p.name}.` }),
-        h('li', { text: 'History: everything you have done, with dates.' })),
-      h('button', { type: 'button', class: 'btn secondary small', onclick: async () => {
+  // 1.22: one line under the water card (four bullets used to push the card off the screen). Gone after "Got it".
+  return h('aside', { class: 'page-tip pad', 'aria-label': 'Tip' },
+    h('div', { class: 'page-tip-card slim' },
+      h('p', { text: `Tap Water when you water ${p.name}. Care and History are at the top.` }),
+      h('button', { type: 'button', class: 'link-btn', onclick: async () => {
         state.meta.plantTipSeen = true;
         try { await DB.setMeta('plantTipSeen', true); } catch (e) { /* shown again next time: harmless */ }
         render(false);
@@ -3266,13 +3255,19 @@ function viewEdit(r) {
   const inp = (id, attrs) => h('input', { id, class: 'input', ...attrs, 'aria-describedby': `${id}-err${attrs.help ? ' ' + id + '-help' : ''}` });
 
   // Species picker
-  const spSearch = h('input', { id: 'f-species', class: 'input', type: 'search', placeholder: 'Search, e.g. monstera', autocomplete: 'off', 'aria-controls': 'species-list', 'aria-describedby': 'f-species-help' });
+  const spSearch = h('input', { id: 'f-species', class: 'input', type: 'search', placeholder: 'Search, for example “pothos”', autocomplete: 'off', 'aria-controls': 'species-list', 'aria-describedby': 'f-species-help' });
   const spList = h('div', { id: 'species-list', class: 'species-list', role: 'group', 'aria-label': 'Species' });
   const spChosen = h('p', { class: 'chosen', 'aria-live': 'polite' });
   const nameI = inp('f-name', { type: 'text', maxlength: 40, value: draft.name, autocomplete: 'off', autocapitalize: 'words', oninput: e => { draft.name = e.target.value; } });
   const waterI = inp('f-water', { type: 'number', inputmode: 'numeric', min: 1, max: 90, value: draft.waterEveryDays, oninput: e => { draft.waterEveryDays = e.target.value; syncPlan(); } });
-  const feedI = inp('f-feed', { type: 'number', inputmode: 'numeric', min: 1, max: 180, value: draft.feedEveryDays ?? '', placeholder: 'Leave empty to skip', oninput: e => { draft.feedEveryDays = e.target.value; syncPlan(); } });
-  const lightS = h('select', { id: 'f-light', class: 'input', onchange: e => setCare('light', e.target.value) }, LIGHTS.map(l => h('option', { value: l, selected: draft.light === l }, LIGHT_LABEL[l])));
+  const feedI = inp('f-feed', { type: 'number', inputmode: 'numeric', min: 1, max: 180, value: draft.feedEveryDays ?? '', oninput: e => { draft.feedEveryDays = e.target.value; syncPlan(); } });
+  // 1.22: one-tap choices instead of dropdowns (light, last watered). `segPick` = a radio group drawn as tiles.
+  const segPick = (name, label, options, current, onpick) => h('fieldset', { class: 'seg-field', id: 'f-' + name },
+    h('legend', { class: 'label', text: label }),
+    h('div', { class: 'seg grid2' }, Object.entries(options).map(([value, text]) => h('label', { class: 'seg-opt' },
+      h('input', { type: 'radio', name, value, checked: current === value, onchange: () => onpick(value) }), h('span', { text })))));
+  const lightS = segPick('light', 'How much light does it get?', { low: 'Low', medium: 'Medium', 'bright indirect': 'Bright', direct: 'Direct sun' }, draft.light, v => setCare('light', v));
+  const setLight = () => lightS.querySelectorAll('input').forEach(i => { i.checked = i.value === draft.light; });
   // Care plan (1.15.9): guide care fitted to pot size, plant size and light (tuneCare). A number she typed is kept.
   const setCare = (key, value) => {
     const before = planFor();
@@ -3287,7 +3282,7 @@ function viewEdit(r) {
   const planWhy = [h('p', { class: 'plan-why' }), h('p', { class: 'help plan-why' })];
   const careText = h('p', { class: 'scan-result-care', 'aria-live': 'polite' });
   function syncPlan() {
-    potS.value = draft.potSize || ''; stageS.value = draft.plantStage || 'medium'; lightS.value = draft.light;
+    potS.value = draft.potSize || ''; stageS.value = draft.plantStage || 'medium'; setLight();
     form.querySelectorAll('.plan-opt').forEach(b => b.setAttribute('aria-pressed', String((draft[b.dataset.key] || (b.dataset.key === 'plantStage' ? 'medium' : '')) === b.dataset.value)));
     if (fs) careText.textContent = careSummary(fs, draft);
     const plan = planFor();
@@ -3295,6 +3290,7 @@ function viewEdit(r) {
     const text = !plan ? '' : own ? 'Using the numbers you set. The suggestion for this plant is water every ' + plural(plan.waterEveryDays, 'day') + (plan.feedEveryDays ? ', feed every ' + plural(plan.feedEveryDays, 'day') : '') + '.'
       : plan.why.length ? 'Adjusted because ' + plan.why.join(', and ') + '.' : '';
     planWhy.forEach(el => { el.textContent = text; el.hidden = !text; });
+    if (plan && !text && !editing) { planWhy[1].textContent = `This suits most ${CARE_BY_KEY[draft.speciesKey].name.replace(/ \(.*\)$/, '')} plants. You can change it any time.`.replace(/ plant plants/i, ' plants'); planWhy[1].hidden = false; }
   }
   const drawSpecies = () => {
     const q = spSearch.value.trim().toLowerCase();
@@ -3302,7 +3298,8 @@ function viewEdit(r) {
     const opt = (key, label, sub) => h('button', { type: 'button', class: 'species-opt', 'aria-pressed': String(draft.speciesChosen && draft.speciesKey === key), onclick: () => pick(key) },
       key ? potEl({ id: key, speciesKey: key, acquiredDate: todayKey(), log: [] }) : icon('plants'),
       h('span', null, h('span', { class: 'sp-name', text: label }), sub ? h('span', { class: 'sp-bot', text: sub }) : null), icon('check', 'ico tick'));
-    spList.replaceChildren(...matches.slice(0, q ? 30 : 8).map(s => opt(s.key, s.name, s.botanical)));
+    spList.replaceChildren(...matches.slice(0, q ? 30 : editing ? 8 : 12).map(s => opt(s.key, s.name, q || editing ? s.botanical : null))); // 1.22: Latin names only while searching
+    if (!matches.length) spList.append(h('p', { class: 'muted species-none', text: editing ? 'No plant with that name.' : 'No plant with that name. Try another word, or tap “I don’t know what it is”.' }));
     const cur = draft.speciesChosen ? (CARE_BY_KEY[draft.speciesKey] ? CARE_BY_KEY[draft.speciesKey].name : 'Other / not sure') : null;
     spChosen.textContent = cur ? `Selected: ${cur}` : '';
   };
@@ -3318,9 +3315,7 @@ function viewEdit(r) {
       if (!draft.name.trim()) { draft.name = sp.name.replace(/ \(.*\)$/, ''); nameI.value = draft.name; }
     }
     drawSpecies();
-    spPicker.hidden = true;
-    chooseSpecies.lastChild.textContent = 'Change species';
-    chooseSpecies.hidden = false;
+    if (editing) { spPicker.hidden = true; chooseSpecies.lastChild.textContent = 'Change kind of plant'; chooseSpecies.hidden = false; }
     draft.idScore = null; // she chose the species herself (1.18)
     carePet.textContent = sp ? petText(sp) : 'Pet safety depends on the species.';
     updatePreview();
@@ -3330,8 +3325,8 @@ function viewEdit(r) {
   drawSpecies();
   // After a scan the kind is already chosen: show it, keep the full list one tap away.
   const fs = !editing && draft.fromScan;
-  const spPicker = h('div', { class: 'sp-picker', hidden: true }, spSearch, spList);
-  const chooseSpecies = h('button', { type: 'button', class: 'btn secondary', onclick: () => { spPicker.hidden = false; chooseSpecies.hidden = true; spSearch.focus(); } }, icon('search'), draft.speciesChosen ? 'Change species' : 'Plant library');
+  const spPicker = h('div', { class: 'sp-picker', hidden: !!editing }, spSearch, spList); // 1.22: Add shows the list right away
+  const chooseSpecies = h('button', { type: 'button', class: 'btn secondary', onclick: () => { spPicker.hidden = false; chooseSpecies.hidden = true; spSearch.focus(); } }, icon('search'), draft.speciesChosen ? 'Change kind of plant' : 'Plant library');
   const knownSpecies = CARE_BY_KEY[draft.speciesKey];
   const carePet = h('p', { class: 'hint', text: knownSpecies ? petText(knownSpecies, editing ? draft.idScore : fs?.score) : 'Pet safety depends on the species.' });
   const planPick = (label, key, options) => h('div', { class: 'plan-pick', role: 'group', 'aria-label': label },
@@ -3353,7 +3348,7 @@ function viewEdit(r) {
       planPick('Light where it lives', 'light', { low: 'Low', medium: 'Medium', 'bright indirect': 'Bright', direct: 'Direct sun' }),
       planWhy[0]),
     fs.score < 0.3 ? h('p', { class: 'scan-result-next', text: 'This was a weak match. If this looks wrong, tap Scan again in good light.' }) : null,
-    h('p', { class: 'scan-result-next', text: 'Add a room if you like, then tap Save.' }),
+    h('p', { class: 'scan-result-next', text: 'Add a room if you like, then tap Continue.' }),
     h('div', { class: 'scan-result-btns' },
       h('button', { type: 'submit', class: 'btn primary' }, 'Save plant'),
       h('button', { type: 'button', class: 'btn ghost', onclick: () => { state.scanFrom = 'add'; go('#/scan'); } }, icon('scan'), 'Scan again')));
@@ -3376,12 +3371,12 @@ function viewEdit(r) {
   const lastI = inp('f-last', { type: 'date', value: draft.lastWatered, max: t, oninput: e => { draft.lastWatered = e.target.value; } });
   const dateField = field('f-last', 'Watering date', lastI);
   draft.waterChoice ||= 'unknown'; // Old drafts defaulted to today without a user choice.
-  const choice = h('select', { class: 'input', id: 'f-water-choice', onchange: e => {
-    draft.waterChoice = e.target.value;
-    dateField.hidden = draft.waterChoice !== 'date';
+  const choice = segPick('water-choice', 'When did you last water it?', { today: 'Today', yesterday: 'Yesterday', date: 'Earlier', unknown: 'Not sure' }, draft.waterChoice, v => {
+    draft.waterChoice = v;
+    dateField.hidden = v !== 'date';
     lastI.max = todayKey();
-  } }, Object.entries({ unknown: 'I’m not sure', today: 'Today', yesterday: 'Yesterday', date: 'Pick a date' })
-    .map(([value, text]) => h('option', { value, text, selected: draft.waterChoice === value })));
+    if (v === 'date') lastI.focus({ preventScroll: true });
+  });
   dateField.hidden = draft.waterChoice !== 'date';
   const acqI = inp('f-acq', { type: 'date', value: draft.acquiredDate, max: t, oninput: e => { draft.acquiredDate = e.target.value; } });
   const potColorF = h('fieldset', { class: 'seg-field' }, h('legend', { class: 'label', text: 'Pot color' }),
@@ -3474,22 +3469,36 @@ function viewEdit(r) {
   const optionSelect = (label, key, options, fallback) => h('label', { class: 'add-select' }, label,
     h('select', { class: 'input', onchange: e => { draft[key] = e.target.value; } },
       Object.entries(options).map(([value, text]) => h('option', { value, text, selected: value === (draft[key] || fallback) }))));
-  const adjust = (field, name, max) => h('div', { class: 'add-adjust' }, [-1, 1].map(delta =>
-    h('button', { type: 'button', class: 'btn secondary small', 'aria-label': (delta < 0 ? 'Decrease ' : 'Increase ') + name,
+  // 1.22: "Every [9] days" with − and + on either side (the number can still be typed).
+  const stepper = (id, label, field, name, max, help) => h('div', { class: 'field stepper-field' },
+    h('label', { class: 'label', for: id, text: label }),
+    h('div', { class: 'stepper' }, [-1, 1].map(delta => h('button', { type: 'button', class: 'btn secondary stepper-btn', 'aria-label': (delta < 0 ? 'Decrease ' : 'Increase ') + name,
       onclick: () => {
         field.value = Math.max(field === feedI ? 0 : 1, Math.min(max, (+field.value || 0) + delta)) || '';
         field.dispatchEvent(new Event('input', { bubbles: true }));
-      } }, delta < 0 ? '−' : '+')));
-  const forward = (text, index) => h('button', { type: 'button', class: 'btn primary add-forward', onclick: () => showStage(index) }, text);
+      } }, delta < 0 ? '−' : '+')).flatMap((b, n) => n ? [b] : [b, h('span', { class: 'stepper-value' }, h('span', { 'aria-hidden': 'true', text: 'Every' }), field, h('span', { 'aria-hidden': 'true', text: 'days' }))])),
+    help ? h('p', { class: 'help', id: id + '-help', text: help }) : null, h('p', { class: 'field-error', id: id + '-err', hidden: true }));
+  const forward = (text, index) => h('button', { type: 'button', class: 'btn primary add-forward', onclick: () => {
+    if (!editing && !draft.name.trim()) { // 1.22: say so here, not two screens later
+      const er = $('#f-name-err'); er.textContent = 'Give your plant a name, even just "Big green one".'; er.hidden = false; nameI.setAttribute('aria-invalid', 'true'); nameI.focus(); return;
+    }
+    showStage(index);
+  } }, text);
   const heading = text => h('h2', { text, tabindex: '-1' });
+  const scanBtn = text => h('button', { type: 'button', class: 'btn secondary', onclick: () => { persistPlantDraft(draft); state.scanFrom = 'add'; go('#/scan'); } }, icon('scan'), text);
+  const careTitle = heading(editing ? 'Set up care' : 'Watering');
   const stages = [
-    h('section', { class: 'add-stage' }, heading('Identify your plant'),
-      h('p', { class: 'help', id: 'f-species-help', text: 'Choose a species to get suggested care.' }), spChosen,
-      h('div', { class: 'add-methods' }, editing ? null : h('button', { type: 'button', class: 'btn secondary',
-        onclick: () => { persistPlantDraft(draft); state.scanFrom = 'add'; go('#/scan'); } }, icon('scan'), 'Scan a plant'),
-        chooseSpecies, h('button', { type: 'button', class: 'btn secondary', onclick: () => pick(null) }, icon('edit'), 'Add manually')),
-      spPicker),
-    h('section', { class: 'add-stage' }, heading('Make it yours'), scanCard, preview, field('f-name', 'Nickname', nameI), field('f-room', 'Room', roomI),
+    editing ? h('section', { class: 'add-stage' }, heading('Identify your plant'),
+      h('p', { class: 'help', id: 'f-species-help', text: 'Choose the kind of plant to get suggested care.' }), spChosen,
+      h('div', { class: 'add-methods' }, chooseSpecies, h('button', { type: 'button', class: 'btn secondary', onclick: () => pick(null) }, icon('edit'), 'Not sure what it is')),
+      spPicker)
+    // 1.22 Add: one question, the list on screen right away, one way out for "no idea"
+    : h('section', { class: 'add-stage' }, heading('What kind of plant is it?'),
+      h('p', { class: 'help', id: 'f-species-help', text: 'Pick it from the list and Windowsill sets up its care for you.' }), spChosen,
+      h('div', { class: 'add-methods one' }, scanBtn('Find it with the camera')),
+      spPicker,
+      h('button', { type: 'button', class: 'link-btn add-unknown', onclick: () => pick(null) }, 'I don’t know what it is')),
+    h('section', { class: 'add-stage' }, heading('Make it yours'), scanCard, preview, field('f-name', 'Name', nameI), field('f-room', 'Room', roomI),
       rooms().length ? h('div', { class: 'add-rooms' }, rooms().map(room => h('button', { type: 'button', class: 'chip',
         onclick: () => { roomI.value = room; roomI.dispatchEvent(new Event('input', { bubbles: true })); } }, room))) : null,
       h('div', { class: 'field' }, h('span', { class: 'label', text: 'Photo' }), photoPrev,
@@ -3502,27 +3511,43 @@ function viewEdit(r) {
         optionSelect('Pot style', 'potStyle', POT_STYLES, 'classic'), h('label', { class: 'add-select' }, 'Growth stage', stageS),
         field('f-pot', 'Pot size', potS), field('f-acq', 'Date acquired', acqI)),
       forward('Continue to care', 2)),
-    h('section', { class: 'add-stage' }, heading('Set up care'),
-      h('div', { class: 'two' },
-        h('div', null, field('f-water', 'Water every (days)', waterI), adjust(waterI, 'watering interval', 90)),
-        h('div', null, field('f-feed', 'Feed every (days)', feedI), adjust(feedI, 'feeding interval', 180))),
+    h('section', { class: 'add-stage' }, careTitle,
+      editing ? null : choice, editing ? null : dateField,
+      editing ? null : h('p', { class: 'help seg-help', text: 'Not sure? Windowsill will ask you to check the soil first.' }),
+      lightS,
+      stepper('f-water', editing ? 'Water' : 'Remind me to check it', waterI, 'watering interval', 90),
       planWhy[1],
-      editing ? null : field('f-water-choice', 'Last watered', choice, 'If you’re unsure, we’ll remind you to check the soil first.'),
-      editing ? null : dateField,
-      field('f-light', 'Light where it lives', lightS), carePet,
-      h('details', { class: 'add-options' }, h('summary', { text: 'Notes' }), field('f-notes', 'Plant notes', notesI)),
+      editing ? stepper('f-feed', 'Feed', feedI, 'feeding interval', 180, 'Leave empty for no feeding reminders.') : null,
+      carePet,
+      editing ? h('details', { class: 'add-options' }, h('summary', { text: 'Notes' }), field('f-notes', 'Plant notes', notesI))
+        : h('details', { class: 'add-options' }, h('summary', { text: 'More options: feeding, notes' }),
+          stepper('f-feed', 'Feed in spring and summer', feedI, 'feeding interval', 180, 'Leave empty for no feeding reminders.'), field('f-notes', 'Plant notes', notesI)),
       h('button', { type: 'submit', class: 'btn primary wide' }, editing ? 'Save changes' : 'Add to my windowsill'))
   ];
-  const controls = ['Identify', 'Customize', 'Care'].map((label, index) => h('button', {
+  // Edit keeps its three sections (she jumps to one field). Add is three steps in order (1.22): a count, a bar,
+  // Cancel on the first step and Back after it, one button at the bottom of each step.
+  const controls = !editing ? [] : ['Identify', 'Customize', 'Care'].map((label, index) => h('button', {
     type: 'button', class: 'add-step', onclick: () => showStage(index)
   }, label));
+  const stepLabel = h('p', { class: 'doc-step-label' });
+  const stepBar = h('div', { class: 'doc-progress', role: 'progressbar', 'aria-label': 'Add plant progress', 'aria-valuemin': '1', 'aria-valuemax': '3' }, h('span'), h('span'), h('span'));
+  const leave = h('button', { type: 'button', class: 'link-btn', onclick: () => { if (!editing && draft.stage > 0) showStage(draft.stage - 1); else close(); } }, 'Cancel');
+  let shown = -1;
   function showStage(index, focus = true) {
-    if (!stages[index] || (focus && controls[index].hasAttribute('aria-current'))) return;
+    if (!stages[index] || (focus && shown === index)) return;
+    shown = index;
     stages.forEach((section, i) => { section.hidden = i !== index; });
     controls.forEach((button, i) => {
       if (i === index) button.setAttribute('aria-current', 'step');
       else button.removeAttribute('aria-current');
     });
+    if (!editing) {
+      stepLabel.textContent = `Step ${index + 1} of 3`;
+      stepBar.setAttribute('aria-valuenow', String(index + 1)); stepBar.setAttribute('aria-valuetext', stepLabel.textContent);
+      [...stepBar.children].forEach((b, i) => b.classList.toggle('on', i <= index));
+      leave.textContent = index ? 'Back' : 'Cancel';
+      careTitle.textContent = draft.name.trim() ? `Watering ${draft.name.trim()}` : 'Watering';
+    }
     draft.stage = index;
     persistPlantDraft(draft);
     if (focus) {
@@ -3541,10 +3566,11 @@ function viewEdit(r) {
       try { await saveForm(); } finally { delete form.dataset.saving; }
     } },
     h('header', { class: 'sheet-head' },
-      h('button', { type: 'button', class: 'link-btn', onclick: close }, 'Cancel'),
+      leave,
       h('h1', { text: editing ? 'Edit plant' : 'Add plant' }),
-      h('button', { type: 'submit', class: 'btn primary small' }, 'Save')),
-    h('div', { class: 'sheet-body add-flow' }, restoredNote(), h('nav', { class: 'add-progress', 'aria-label': 'Add plant steps' }, controls), stages,
+      editing ? h('button', { type: 'submit', class: 'btn primary small' }, 'Save') : h('span')),
+    h('div', { class: 'sheet-body add-flow' }, restoredNote(),
+      editing ? h('nav', { class: 'add-progress', 'aria-label': 'Edit plant sections' }, controls) : h('div', { class: 'add-count' }, stepLabel, stepBar), stages,
       editing ? archivePlantButton(editing, 'btn secondary wide') : null, editing ? deletePlantButton(editing, 'btn danger-outline wide') : null));
   const focus = state.focusField;
   const focusStage = focus ? stages.findIndex(stage => stage.querySelector('#' + CSS.escape(focus))) : -1; // e.g. f-water from Plant Doctor
@@ -3790,10 +3816,10 @@ function docPick() {
     const first = shown;
     for (const { p, days } of batch) {
       const status = p.checkups.some(c => c.followUp && !c.outcome && c.followUp <= todayKey()) ? 'Follow-up due'
-        : isSnoozed(p) ? 'Paused' : days < 0 ? (checkSoilFirst(p) ? 'Check soil' : 'Overdue') : p.room;
+        : isSnoozed(p) ? 'Paused' : days < 0 ? (checkSoilFirst(p) ? 'Check soil' : 'Needs water') : p.room;
       list.append(h('li', null, h('button', { type: 'button', class: 'doc-plant', 'data-plant': p.id, onclick: () => pick(p) },
         thumbEl(p, 'thumb doc-thumb'), h('span', { class: 'doc-plant-name', text: p.name }),
-        status ? h('span', { class: 'doc-plant-status' + (status === 'Overdue' ? ' late-text' : ''), text: status }) : null)));
+        status ? h('span', { class: 'doc-plant-status' + (status === 'Needs water' ? ' late-text' : ''), text: status }) : null)));
     }
     shown += batch.length;
     more.hidden = shown >= matches.length;
@@ -3827,7 +3853,7 @@ function docPick() {
     doctorResume(), ...follow,
     state.plants.some(p => p.checkups.length) ? h('a', { class: 'doc-history-link', href: '#/doctor/history' }, 'Check-up history', icon('next')) : null,
     search, h('div', { class: 'doc-count-row' }, count,
-      h('button', { type: 'button', class: 'link-btn doc-none', onclick: () => pick(null) }, 'Check another plant'))), list, h('div', { class: 'pad' }, more));
+      h('button', { type: 'button', class: 'link-btn doc-none', onclick: () => pick(null) }, 'A plant that isn’t in Windowsill'))), list, h('div', { class: 'pad' }, more));
   filter();
   return wrap;
 }
@@ -4074,14 +4100,17 @@ function docResult() {
     // An old thirsty result must not suggest watering a plant that has had water since.
     const thirsty = dry && lastOf(p, 'water') !== todayKey() && (!rec || rec.date === todayKey() || daysUntil(p) <= 0);
     const pause = cls => act('water', 'Pause watering', () => docPause(p, status, cause.key === 'rootrot' ? 7 : 5), cls);
-    body.append(h('section', { class: 'section', 'aria-labelledby': 'h-act' }, h('h2', { id: 'h-act', text: 'Keep track' }),
+    body.append(h('section', { class: 'section', 'aria-labelledby': 'h-act' }, h('h2', { id: 'h-act', text: 'What to do now' }),
+      // 1.22: the action that fits the cause and the re-check reminder; the rest waits under "More options".
       h('div', { class: 'btn-col' },
         wet ? pause('primary') : thirsty ? (checkFirst ? act('water', 'I checked the soil', () => docCheckSoil(p), 'primary') : act('water', 'Water now', () => logAction(p, 'water'), 'water')) : null,
-        act('note', 'Log what I did', () => docLogNote(p, cause, status)),
-        wet || dry ? null : pause(),
-        act('edit', 'Change watering schedule', () => { state.focusField = 'f-water'; go(`#/edit/${encodeURIComponent(p.id)}`); }),
         act('today', 'Remind me to re-check', () => docRemind(p, status))),
-      status));
+      status,
+      h('details', { class: 'doc-more-acts' }, h('summary', { text: 'More options' }),
+        h('div', { class: 'btn-col' },
+          act('note', 'Log what I did', () => docLogNote(p, cause, status)),
+          wet || dry ? null : pause(),
+          act('edit', 'Change watering schedule', () => { state.focusField = 'f-water'; go(`#/edit/${encodeURIComponent(p.id)}`); })))));
   }
   if (rec) body.append(doctorRecovery(p, rec, st));
   const others = order.slice(1, 4).filter(x => x.score > 0);
@@ -4273,11 +4302,11 @@ function viewSettings() {
     h('div', { class: 'seg' }, opts.map(([v, label]) => h('label', { class: 'seg-opt' },
       h('input', { type: 'radio', name, value: v, checked: val === v, onchange: () => onPick(v) }), h('span', { text: label })))));
 
-  const seasons = panel('season', 'water', 'Seasonal watering', seasonValue(),
-    radios('winter', 'Winter pace', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']], s.winterMode, v => changed('winterMode', v),
-      'Winter pace adds 30% more time between waterings. Auto follows your hemisphere.'),
-    radios('hemi', 'Hemisphere', [['north', 'Northern'], ['south', 'Southern']], s.hemisphere, v => changed('hemisphere', v),
-      'Winter runs November–February in the north and May–August in the south.'));
+  const seasons = panel('season', 'water', 'Winter watering', seasonValue(),
+    radios('winter', 'Water less often in winter', [['auto', 'Auto'], ['on', 'Always'], ['off', 'Never']], s.winterMode, v => changed('winterMode', v),
+      'Plants drink less in winter, so reminders come a little less often (about a third more days between them). Auto follows the seasons where you live.'),
+    radios('hemi', 'Which half of the world do you live in?', [['north', 'North'], ['south', 'South']], s.hemisphere, v => changed('hemisphere', v),
+      'Winter is November to February in the north (USA, Canada, Europe) and May to August in the south (Australia, South America).'));
   const timeI = h('input', { id: 's-time', type: 'time', class: 'input', value: s.reminderTime });
   function saveTime() {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(timeI.value)) return;
@@ -4287,25 +4316,25 @@ function viewSettings() {
   timeI.addEventListener('change', () => { saveTime(); timeI.value = s.reminderTime; });
   const lastIcs = state.meta.lastIcsExport;
   const warning = h('p', { class: 'notice', role: 'status' });
-  const exportButton = h('button', { type: 'button', class: 'btn primary wide', onclick: exportICS }, icon('calendar'), 'Export to calendar');
+  const exportButton = h('button', { type: 'button', class: 'btn primary wide', onclick: exportICS }, icon('calendar'), 'Add to my calendar');
   const modeHelp = help('');
-  const reminders = panel('rem', 'calendar', 'Calendar reminders', 'Set up calendar export',
+  const reminders = panel('rem', 'calendar', 'Calendar reminders', 'Not set up yet',
     radios('calmode', 'Reminder schedule', [['daily', 'Daily'], ['plant', 'Per plant']], s.calendarMode, v => changed('calendarMode', v)),
     modeHelp, h('div', { class: 'pref-time' }, h('label', { class: 'label', for: 's-time', text: 'Reminder time' }), timeI),
     warning, exportButton, isIOS ? help(IOS_ICS_HINT) : null,
-    lastIcs ? help('Last exported ' + date(lastIcs.date) + '.') : null);
+    lastIcs ? help('Last added ' + date(lastIcs.date) + '.') : null);
   function refresh() {
     seasons.querySelector('.pref-value').textContent = seasonValue();
     const daily = s.calendarMode === 'daily';
-    modeHelp.textContent = daily ? 'Export one daily reminder to check Windowsill.' : 'Fixed watering reminders only. Export again after postponing, changing seasons or watering off schedule. Use Daily for feeding and check-ups too.';
+    modeHelp.textContent = daily ? 'One reminder a day to open Windowsill.' : 'A reminder for each plant’s watering day only. Add them again after postponing, a change of season or watering off schedule. Daily also covers feeding and check-ups.';
     exportButton.disabled = !daily && !activePlants().length;
     const switched = lastIcs && lastIcs.mode !== s.calendarMode;
     const stale = lastIcs && !switched && lastIcs.signature !== (daily ? s.reminderTime : icsSignature());
-    reminders.querySelector('.pref-value').textContent = !lastIcs ? 'Set up calendar export' :
-      switched || stale ? 'Changes to export' : reminderValue();
+    reminders.querySelector('.pref-value').textContent = !lastIcs ? 'Not set up yet' :
+      switched || stale ? 'Needs updating' : reminderValue();
     warning.textContent = exportButton.disabled ? 'Add a plant first or choose Daily.' :
       switched ? 'Remove the old reminders in your calendar before switching schedules.' :
-      stale ? 'Export again to update your calendar.' : '';
+      stale ? 'Tap Add to my calendar again to update it.' : '';
     warning.hidden = !warning.textContent;
   }
   refresh();
@@ -4320,14 +4349,14 @@ function viewSettings() {
     h('a', { class: 'pref-link', href: '#/sitter' }, row('print', 'Plant-sitter sheet', 'Printable care instructions'))));
 
   const importI = h('input', { type: 'file', accept: 'application/json,.json', id: 's-import', class: 'sr-only', onchange: importJSON });
-  const backup = panel('backup', 'download', 'Backup & restore', state.meta.lastBackup ? 'Last saved ' + date(state.meta.lastBackup) : 'No backup yet',
-    help('Your plants and photos are stored on this device. Export a copy before changing phones. Recent scans are not part of backups: the last eight stay on this device only. Importing replaces your current collection.'),
+  const backup = panel('backup', 'download', 'Backup', state.meta.lastBackup ? 'Last saved ' + date(state.meta.lastBackup) : 'No backup yet',
+    help('Your plants and photos live on this phone only. Save a backup before changing phones. Restoring a backup replaces the plants in the app now. Recent scans are not part of backups: the last eight stay on this phone only.'),
     h('div', { class: 'btn-col' },
-      h('button', { type: 'button', class: 'btn secondary wide', onclick: exportJSON }, icon('download'), 'Export backup'),
+      h('button', { type: 'button', class: 'btn secondary wide', onclick: exportJSON }, icon('download'), 'Save a backup'),
       state.plants.length ? h('p', { class: 'muted small backup-counts', text: backupCounts() }) : null,
-      importI, h('label', { for: 's-import', class: 'btn secondary wide' }, icon('upload'), 'Import backup'),
-      state.plants.length ? h('button', { type: 'button', class: 'btn secondary wide', onclick: exportCSV }, icon('download'), 'Export care log (CSV)') : null,
-      state.plants.length ? help('A spreadsheet of care dates and notes. It is not a backup: it has no photos and can’t be imported.') : null));
+      importI, h('label', { for: 's-import', class: 'btn secondary wide' }, icon('upload'), 'Restore from a backup'),
+      state.plants.length ? h('button', { type: 'button', class: 'btn secondary wide', onclick: exportCSV }, icon('download'), 'Save care log as a spreadsheet') : null,
+      state.plants.length ? help('A spreadsheet of care dates and notes. It is not a backup: it has no photos and can’t be restored.') : null));
 
   const samples = state.plants.filter(p => p.sample);
   const examples = samples.length ? h('div', { class: 'pref-samples' },
@@ -4348,20 +4377,21 @@ function viewSettings() {
   const storeP = h('p', { class: 'help' });
   if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(({ usage = 0 }) => { storeP.textContent = `Windowsill is using about ${(usage / 1048576).toFixed(1)} MB on this phone.`; }).catch(() => {});
   const consent = state.meta.plantnetConsent === true;
-  const privacy = panel('privacy', 'scan', 'Plant ID', !plantnetReady() ? 'Unavailable' : consent ? 'Photo sharing allowed' : 'Ask before sharing',
+  const privacy = panel('privacy', 'scan', 'Plant ID', !plantnetReady() ? 'Unavailable' : consent ? 'Sends photos to name a plant' : 'Asks before sending a photo',
     help(!plantnetReady() ? 'Plant ID is unavailable. You can still check leaf colors offline.' :
       consent ? 'When you identify a plant, Windowsill sends the photos you picked (up to five) to Pl@ntNet. Leaf color checks stay on this device.' :
       'The scanner asks before sending your photos to Pl@ntNet for identification. Leaf color checks stay on this device.'),
     plantnetReady() && consent ? h('button', { type: 'button', class: 'btn secondary', onclick: async () => { state.meta.plantnetConsent = null; await DB.setMeta('plantnetConsent', null); render(false); toast('Plant ID turned off'); } }, 'Turn off plant ID') : null);
-  wrap.append(group('Data & privacy', backup, privacy, examples));
+  // 1.22: "Erase all data" closes this group (it sat alone in red right above the tab bar as "Reset everything").
+  wrap.append(group('Data & privacy', backup, privacy, examples,
+    h('button', { type: 'button', class: 'pref-link pref-erase', onclick: resetAll }, h('span', { class: 'pref-icon' }, icon('trash')), h('span', { class: 'pref-caption' }, h('strong', { text: 'Erase all data' }), h('span', { class: 'pref-value', text: 'Remove every plant and start over' })))));
   const about = panel('about', 'heart', 'About Windowsill', 'Version ' + APP_VERSION,
     isStandalone() ? help('Installed on this device.') : null,
     PERSONAL_NOTE.text ? h('div', { class: 'note-card quiet' }, h('h3', { class: 'note-h' }, icon('heart'), `A note for you, ${OWNER}`), h('p', { class: 'note-text', text: PERSONAL_NOTE.text }),
       PERSONAL_NOTE.from ? h('p', { class: 'note-from', text: `– ${PERSONAL_NOTE.from}` }) : null) : null,
     help('No accounts or tracking. Plant ID is the only feature that sends a photo to Pl@ntNet.'), storeP,
     help('Plant ID by Pl@ntNet (plantnet.org). Pet safety follows the ASPCA plant lists.'));
-  wrap.append(group('Windowsill', install, about),
-    h('div', { class: 'pref-reset' }, h('button', { type: 'button', class: 'link-btn', onclick: resetAll }, 'Reset everything')));
+  wrap.append(group('Windowsill', install, about));
   return wrap;
 }
 
@@ -4495,7 +4525,7 @@ async function exportCSV() {
   inFlight.add('csv');
   try {
     const how = await saveFile(`windowsill-care-log-${todayKey()}.csv`, 'text/csv', careCSV(), 'Windowsill care log');
-    if (how && how !== 'cancelled') toast('Care log saved. Keep using Export backup for a real backup.');
+    if (how && how !== 'cancelled') toast('Care log saved. Keep using Save a backup for a real backup.');
   } catch (e) { toast('Couldn’t make the care log. Please try again.'); }
   finally { inFlight.delete('csv'); }
 }
@@ -4664,7 +4694,7 @@ async function restoreBackup(e) {
   updateBadge(); render(false); toast(`Imported ${plural(plants.length, 'plant')}`);
 }
 async function resetAll() {
-  const ok = await ask({ title: 'Reset everything?', body: 'This deletes every plant, photo and setting on this phone. Export a backup first if you might want them back.', confirmLabel: 'Delete everything', danger: true, typeToConfirm: 'RESET' });
+  const ok = await ask({ title: 'Erase all data?', body: 'This deletes every plant, photo and setting on this phone. Save a backup first if you might want them back.', confirmLabel: 'Delete everything', danger: true, typeToConfirm: 'ERASE' });
   if (!ok) return;
   await DB.clearPlants(); await DB.clearPhotos(); await DB.setMeta('scanHistory', []); forgetAllPhotos();
   clearDoctorDraft(); state.doctor = docFresh(); state.plants = [];

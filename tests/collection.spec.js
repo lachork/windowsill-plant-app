@@ -28,6 +28,12 @@ test('search, room, sort, recovery and favorites through reload @webkit', async 
     { name: 'ZZ', room: 'Office', acquiredDate: '2027-06-10' }]);
   const names = page.locator('.card-name');
   await expect(names).toHaveText(['Aloe', 'Monty', 'ZZ']);
+  // 1.22: three plants need no search, sort, view switch or room chips; Add has its word. From 9 plants they appear.
+  await expect(page.locator('.collection-tools, .room-strip, .layout-toggle')).toHaveCount(0);
+  await expect(page.locator('.collection-add')).toHaveText('Add plant');
+  await seed(page, Array.from({ length: 6 }, (_, i) => ({ name: 'Extra ' + i, archived: { date: '2027-06-01', reason: 'gifted' } }))); // 9 in all; the archive keeps the lists below as they were
+  await expect(page.locator('.collection-tools')).toBeVisible();
+  await expect(names).toHaveText(['Aloe', 'Monty', 'ZZ']);
   await button(page, 'Sort and filter');
   await choose(page, 'Recently added');
   await expect(names.first()).toHaveText('ZZ');
@@ -121,7 +127,8 @@ test('grid loads full photos lazily and list uses the smaller thumbnail @webkit'
   const photo = page.locator('.card-img');
   await expect(photo).toHaveAttribute('loading', 'lazy');
   await expect.poll(() => photo.evaluate(img => img.naturalWidth)).toBe(600);
-  await button(page, 'List view');
+  await page.evaluate(() => { state.filter.layout = 'list'; render(false); }); // 1.22: one plant shows no view switch; a saved list view still applies
+  await expect(page.locator('.layout-toggle')).toBeVisible();
   await expect.poll(() => photo.evaluate(img => img.naturalWidth)).toBe(160);
   expect(errors).toEqual([]);
 });

@@ -63,6 +63,8 @@ tagged `@webkit`). The same suite run against the 1.7.2 files: **35 failing test
 | A49 | — | Navigation | Improvement (Logan): tapping the tab of the screen she is on scrolls it to the top; no second Home entry right after launch. A plant opened as a new screen starts at the top on Overview (stepping back to it keeps the tab and spot). | audit A49, profiles | added |
 | A50 | Low | Pot gauge | Deleting her only watering entry left an empty bar next to "Water in N days" (counted from the day she got it). The last watering is unknown again: "?" and Check soil. | audit A50 | fixed |
 | A51 | — | Home | Improvement (Logan): the card menu offers Feed only in the growing season; room chips show only rooms with a plant in the current list. | audit A51 | added |
+| A52 | Medium | Plant page, Home | A plant with no care logged yet showed the word "null" on its page (`latestActivity` returned null into `append`), and Home showed "null" from the fourth day with care to do (the swipe hint). Fixed; the swipe hint is gone. | audit A52 | fixed |
+| A53 | — | Whole app | Ease-of-use review (Logan, 1.22): Add plant in three steps, Check soil as the main button, one-question soil sheet, fewer controls on small windowsills, plain Settings words, 44px chips and links, 8 second Undo. | tests/easy.spec.js | added |
 
 Every fix is the smallest change that makes its test pass; no UI was redesigned and no feature was added.
 

@@ -51,7 +51,22 @@ async function settled(page) {
     .some(a => !a.animationName && a.playState === 'running'));
 }
 
-module.exports = { test, expect, zoned, boot, seed, setTime, noHScroll, settled };
+/** 1.22: Add plant is three steps in order. Step 1 -> 2 without choosing a kind of plant, then the name. */
+async function addName(page, name) {
+  await page.getByRole('button', { name: 'I don’t know what it is' }).click();
+  if (name != null) await page.fill('#f-name', name);
+}
+/** Step 2 -> 3 (the name must be filled in). */
+const addCare = page => page.getByRole('button', { name: 'Continue to care' }).click();
+/** Finish Add from step 2 or 3. */
+async function addSave(page) {
+  if (await page.getByRole('button', { name: 'Continue to care' }).isVisible()) await addCare(page);
+  await page.getByRole('button', { name: 'Add to my windowsill' }).click();
+}
+/** "When did you last water it?" on step 3: today | yesterday | date | unknown. */
+const lastWatered = (page, value) => page.locator(`#f-water-choice input[value="${value}"]`).check();
+
+module.exports = { test, expect, zoned, boot, seed, setTime, noHScroll, settled, addName, addCare, addSave, lastWatered };
 
 // Serve a folder on a port in a child process (for migration / update tests that swap app versions on one origin).
 const { spawn, execFileSync } = require('child_process'); const path = require('path'); const fs = require('fs');

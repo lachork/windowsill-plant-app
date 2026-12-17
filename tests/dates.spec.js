@@ -1,5 +1,5 @@
 // Dates and time: the most bug-prone area. Every check uses the app's own functions on the phone's local day.
-const { test, expect, boot, seed, setTime } = require('./helpers');
+const { test, expect, boot, seed, setTime, addName, addSave } = require('./helpers');
 
 // Pure calendar arithmetic done in Node (UTC, no time zones) to compare against the app.
 const keyAdd = (k, n) => { const [y, m, d] = k.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1, d + n)); return t.toISOString().slice(0, 10); };
@@ -42,8 +42,8 @@ test.describe('calendar edge cases', () => {
 
   test('plant added at 11:59pm is acquired today, and is due exactly one interval later', async ({ page, errors }) => {
     await boot(page, { time: '2027-06-10T23:59', hash: '#/add' });
-    await page.getByRole('button', { name: 'Customize', exact: true }).click(); await page.fill('#f-name', 'Late night fern');
-    await page.click('.sheet-head button[type="submit"]');
+    await addName(page, 'Late night fern');
+    await addSave(page);
     await page.waitForSelector('.detail-head');
     const p = await page.evaluate(() => { const p = state.plants[0]; return { acq: p.acquiredDate, due: dueDate(p), iv: p.waterEveryDays }; });
     expect(p.acq).toBe('2027-06-10');
