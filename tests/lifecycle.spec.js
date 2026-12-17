@@ -18,19 +18,45 @@ for (const n of [0, 1, 3, 7]) {
   });
 }
 
-test('skipping the zoom restores Today immediately @webkit', async ({ page }) => {
-  await page.goto('./');
-  await page.waitForFunction(() => document.querySelector('.today')?.getAnimations()
-    .some(a => a.effect.getComputedTiming().progress > 0), null, { timeout: 5500 });
+test('skipping the intro while Home settles in restores Today immediately @webkit', async ({ page: first }) => {
+  await boot(first, { time: '2027-06-10T09:00' });
+  await seed(first, [{ name: 'Fern', waterEveryDays: 3, acquiredDate: '2027-06-01', log: [{ type: 'water', date: '2027-06-09' }] }]);
+  const page = await first.context().newPage(); await page.goto('./');
+  await page.waitForFunction(() => document.querySelector('.today')?.getAnimations({ subtree: true })
+    .some(a => !a.animationName && a.effect.getComputedTiming().progress > 0), null, { timeout: 5500 });
   await page.keyboard.press('Enter');
   await expect(page.locator('#intro')).toHaveCount(0);
   for (const selector of ['.today', '.tabbar']) {
     await expect(page.locator(selector)).toHaveCSS('opacity', '1');
-    expect(await page.locator(selector).evaluate(el => el.getAnimations().length)).toBe(0);
+    expect(await page.locator(selector).evaluate(el => el.getAnimations({ subtree: true }).filter(a => !a.animationName).length)).toBe(0);
   }
 });
 
-test('intro: tap skips at once and the tap does not fall through; reduced motion is a short fade; deep link fades', async ({ page: first, browser, errors }) => {
+test('intro stars her own plants: up to three pots, each lands on its real pot; night shows the moon', async ({ page: first, errors }) => {
+  let page = first;
+  await boot(page, { time: '2027-06-10T09:00' });
+  await seed(page, ['monstera', 'pothos', 'snake-plant', 'zz-plant', 'aloe-vera'].map((speciesKey, i) => ({ name: 'P' + i, speciesKey, waterEveryDays: 9, acquiredDate: '2027-06-01', log: [{ type: 'water', date: '2027-06-09' }] })));
+  page = await page.context().newPage(); await page.goto('./');
+  await page.waitForSelector('.intro-pot');
+  await expect(page.locator('.intro-pot')).toHaveCount(3);
+  expect(await page.evaluate(() => document.getElementById('intro').className)).toBe('intro');
+  const gap = await page.evaluate(() => { // jump to the moment the window has become the Home band
+    const moves = [...document.querySelectorAll('.intro-pot')].map(el => el.getAnimations().find(a => a.effect.getKeyframes()[1]?.transform?.includes('translate')));
+    for (const a of moves) { a.pause(); a.currentTime = a.effect.getComputedTiming().endTime; }
+    const real = [...document.querySelectorAll('.sill .shelf-pot svg.pot')].map(s => s.getBoundingClientRect());
+    return [...document.querySelectorAll('.intro-pot')].map(el => { const r = el.getBoundingClientRect();
+      return Math.min(...real.map(t => Math.abs(t.left - r.left) + Math.abs(t.top - r.top) + Math.abs(t.width - r.width))); });
+  });
+  for (const g of gap) expect(g).toBeLessThan(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#intro')).toHaveCount(0);
+  await page.clock.setSystemTime(new Date('2027-06-11T03:30:00Z')); // 11:30 PM in New York
+  page = await page.context().newPage(); await page.goto('./'); await page.waitForSelector('#intro');
+  expect(await page.evaluate(() => document.getElementById('intro').className)).toBe('intro night');
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.intro-dusk')).display)).toBe('none');
+});
+
+test('intro: tap skips at once and the tap does not fall through; reduced motion still plays it in full; deep link fades', async ({ page: first, browser, errors }) => {
   let page = first;
   await boot(page, { time: '2027-06-10T09:00' });
   const [id] = await seed(page, [{ name: 'Skip me', waterEveryDays: 3, acquiredDate: '2027-06-01', log: [{ type: 'water', date: '2027-06-01' }] }]);
@@ -44,10 +70,12 @@ test('intro: tap skips at once and the tap does not fall through; reduced motion
   page = await page.context().newPage(); await page.goto(`./#/plant/${id}`);
   await page.waitForSelector('#intro', { state: 'detached', timeout: 8000 });
   await expect(page.locator('.detail-head h1')).toHaveText('Skip me');
-  // reduced motion
+  // reduced motion: the whole intro still plays (Logan asked for the full animation, 1.22.5)
   const ctx = await browser.newContext({ reducedMotion: 'reduce' }); const p2 = await ctx.newPage();
-  const t0 = Date.now(); await p2.goto('./'); await p2.waitForSelector('#intro', { state: 'detached', timeout: 3000 });
-  expect(Date.now() - t0).toBeLessThan(2000);
+  const t0 = Date.now(); await p2.goto('./'); await p2.waitForSelector('#intro');
+  expect(await p2.evaluate(() => document.getElementById('intro').getAnimations({ subtree: true }).length)).toBeGreaterThan(10);
+  await p2.waitForSelector('#intro', { state: 'detached', timeout: 8000 });
+  expect(Date.now() - t0).toBeGreaterThan(2000);
   await ctx.close();
 });
 

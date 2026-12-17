@@ -4672,8 +4672,13 @@ function guessHemisphere() {
     return south.some(z => tz.startsWith(z)) ? 'south' : 'north';
   } catch (e) { return 'north'; }
 }
-/* Cold launch: the scene is already visible before JavaScript loads.
- * Cancelling every animation also restores the live dashboard on skip. */
+/* Cold launch, "Sunrise" (1.22.5). The night window, the sun and the name are CSS and already playing when this
+ * runs (styles.css .intro). Once Home has rendered, her own plants (up to three pots that are on screen) are copied
+ * onto the big sill as silhouettes, take color as the sun passes and lift their leaves; then the window settles into
+ * the Home band and every pot lands on the real one. Times are ms on the intro's own clock (the sun's animation); a
+ * late start shifts this part, never the CSS. It plays in full under Reduce Motion (Logan's request). A tap or a
+ * key ends it at once: cancelling every animation leaves the real Home as it is. */
+const INTRO = { pots: 300, color: 620, perk: 880, settle: 2180, move: 600 };
 function runIntro() {
   const ov = document.getElementById('intro');
   if (!ov) return;
@@ -4688,66 +4693,86 @@ function runIntro() {
   };
   ov.addEventListener('click', finish);            // click (not pointerdown) so the tap can't fall through to a button
   document.addEventListener('keydown', finish, true);
-  if (!ov.animate) { timer = setTimeout(finish, 1800); return; }
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const a = ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, easing: 'ease-out', fill: 'forwards' });
-    anims.push(a); a.onfinish = finish; return;
-  }
+  if (!ov.animate) { timer = setTimeout(finish, 2600); return; }
+  const started = performance.now();
+  const clock = () => Number(ov.querySelector('.intro-orbit')?.getAnimations?.()[0]?.currentTime) || performance.now() - started;
   const enter = () => {
     if (done) return;
-    if (!state.renderedDay && performance.now() - started < 4000) {
-      timer = setTimeout(enter, 50);
-      return;
-    }
-    const dashboard = document.querySelector('#main .today');
-    const animate = (el, frames, duration, delay = 0, easing = 'cubic-bezier(.22,.8,.28,1)') => {
-      const animation = el.animate(frames, { duration, delay, easing, fill: 'both' });
+    if (!state.renderedDay && performance.now() - started < 4000) { timer = setTimeout(enter, 30); return; }
+    const now = clock(), late = Math.min(1500, Math.max(0, now - INTRO.pots));
+    const arrive = 'cubic-bezier(.2,.9,.25,1)', spring = 'cubic-bezier(.3,1.45,.45,1)', glide = 'cubic-bezier(.6,0,.2,1)', soft = 'cubic-bezier(.4,0,.2,1)';
+    const animate = (el, frames, duration, at, easing = arrive, fill = 'both') => {
+      const animation = el.animate(frames, { duration, delay: Math.max(0, at + late - now), easing, fill });
       anims.push(animation);
       return animation;
     };
-    if (!dashboard) {
-      animate(ov, [{ opacity: 1 }, { opacity: 0 }], 320).onfinish = finish;
+    const sill = document.querySelector('#main .today .sill');
+    if (route().name !== 'today') { // a deep link (a plant, Add, Settings): no story to tell, just get out of the way
+      animate(ov, [{ opacity: 1 }, { opacity: 0 }], 320, now - late, 'ease-out').onfinish = finish;
+      return;
+    }
+    const ledge = sill?.querySelector('.ledge')?.getBoundingClientRect();
+    const sky = ov.querySelector('.intro-sky'), panel = ov.querySelector('.intro-panel');
+    const sillY = panel.getBoundingClientRect().top - ov.getBoundingClientRect().top;
+    const T = INTRO.settle, D = INTRO.move;
+    if (!ledge || ledge.top < 40 || ledge.top > sillY) { // no windowsill yet (no plants), or a very short screen: the sunrise plays, then fades
+      animate(ov, [{ opacity: 1 }, { opacity: 0 }], 360, T, 'ease-out').onfinish = finish;
       return;
     }
 
-    // Move through the open space above the pots. The near shelf crosses
-    // the camera faster than the panes, while Today comes into focus.
-    const glide = 'cubic-bezier(.52,.04,.24,1)';
-    for (const detail of ov.querySelectorAll('.ibr, .ibadge')) {
-      animate(detail, [{ opacity: 1 }, { opacity: 0 }], 180);
-    }
-    animate(ov.querySelector('.intro-word'), [
-      { opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(1.09)' }
-    ], 290);
-    animate(ov.querySelector('.intro-bg'), [
-      { transform: 'scale(1)', opacity: 1 }, { opacity: 1, offset: .28 },
-      { transform: 'scale(1.85)', opacity: 0 }
-    ], 820, 0, glide);
-    animate(ov.querySelector('.intro-sun'), [{ opacity: 1 }, { opacity: 0 }], 490);
-    const horizon = ov.clientHeight * .4;
-    const middle = ov.clientWidth / 2;
-    for (const el of ov.querySelectorAll('.ip, .intro-ledge')) {
-      el.style.transformOrigin = (middle - el.offsetLeft) + 'px ' + (horizon - el.offsetTop) + 'px';
-      animate(el, [
-        { transform: 'scale(1)', opacity: 1 }, { opacity: 1, offset: .42 },
-        { transform: 'scale(3.15)', opacity: 0 }
-      ], 865, 0, glide);
-    }
-    animate(dashboard, [
-      { transform: 'scale(.86)', opacity: .25 }, { transform: 'scale(1)', opacity: 1 }
-    ], 740, 210);
-    const sections = dashboard.querySelectorAll(':scope > .section, :scope > .pad, :scope > .shelf, .sill-head, .shelf-track');
-    [...sections].slice(0, 5).forEach((el, i) => {
-      animate(el, [{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], 390, 350 + i * 50);
+    // Her plants: up to three pots that are fully on screen, the middle ones when there are more.
+    const onScreen = [...sill.querySelectorAll('.shelf-pot svg.pot')].filter(svg => { const r = svg.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth; });
+    const first = Math.max(0, Math.floor((onScreen.length - 3) / 2));
+    const picked = onScreen.slice(first, first + 3), mid = (picked.length - 1) / 2;
+    const unit = Math.min(1, ov.clientWidth / 390), stage = ov.querySelector('.intro-pots');
+    const copy = (svg, n, dark) => {
+      const c = svg.cloneNode(true);
+      c.removeAttribute('class'); c.querySelector('.due-badge')?.remove();
+      for (const el of c.querySelectorAll('[id]')) el.id = 'i' + n + el.id;           // keep the copy's clip path its own
+      for (const el of c.querySelectorAll('[clip-path]')) el.setAttribute('clip-path', el.getAttribute('clip-path').replace('#', '#i' + n));
+      if (dark) for (const el of c.querySelectorAll('*')) {
+        if (el.hasAttribute('fill') && el.getAttribute('fill') !== 'none') el.setAttribute('fill', '#0a1820');
+        if (el.hasAttribute('stroke')) el.setAttribute('stroke', '#0a1820');
+        el.removeAttribute('fill-opacity'); el.removeAttribute('stroke-opacity');
+      }
+      const leaves = [...c.querySelectorAll('.pot-leaves > g')].map(g => { // a wrapper, so the lift doesn't replace the leaf's own rotation
+        const wrap = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        wrap.setAttribute('class', 'pl'); g.before(wrap); wrap.append(g);
+        const angle = Number((/rotate\((-?[\d.]+)/.exec(g.getAttribute('transform') || '') || [0, 0])[1]);
+        return { wrap, low: `rotate(${(angle >= 0 ? 1 : -1) * Math.min(34, 14 + Math.abs(angle) * .35)}deg) scale(.86)` };
+      });
+      return { svg: c, leaves };
+    };
+    const heroes = picked.map((svg, i) => {
+      const w = (picked.length !== 2 && i === Math.round(mid) ? 150 : 124) * unit, h = w * 1.22;
+      const x = ov.clientWidth / 2 + (i - mid) * 124 * unit - w / 2, y = sillY - h * (119.6 / 122); // 119.6 = the pot's foot in its 122-tall drawing
+      const el = document.createElement('div');
+      el.className = 'intro-pot'; el.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
+      const lit = copy(svg, i, false), shade = copy(svg, i + 'd', true);
+      el.append(lit.svg, shade.svg); stage.append(el);
+      animate(el, [{ opacity: 0 }, { opacity: 1 }], 220, INTRO.pots, 'linear');
+      animate(shade.svg, [{ opacity: 1 }, { opacity: 0 }], 700, INTRO.color + i * 90, soft);
+      for (const part of [lit, shade]) part.leaves.forEach((leaf, j) =>
+        animate(leaf.wrap, [{ transform: leaf.low }, { transform: 'rotate(0deg) scale(1)' }], 720, INTRO.perk + i * 110 + Math.abs(j - (part.leaves.length - 1) / 2) * 50, spring));
+      return { el, x, y, w, to: svg.getBoundingClientRect() };
     });
-    animate($('.tabbar'), [{ opacity: 0 }, { opacity: 1 }], 350, 600).onfinish = finish;
+
+    // The window becomes the Home band; Home settles in underneath and is uncovered once everything lines up.
+    animate(ov.querySelector('.intro-word'), [{ opacity: 1 }, { opacity: 0 }], 200, T, 'ease-out');
+    animate(sky, [{ transform: 'scaleY(1)' }, { transform: `scaleY(${ledge.top / sillY})` }], D, T, glide);
+    animate(panel, [{ transform: 'none' }, { transform: `translateY(${ledge.top - sillY}px)` }], D, T, glide);
+    heroes.forEach((p, i) => animate(p.el, [{ transform: 'none' }, { transform: `translate(${p.to.left - p.x}px,${p.to.top - p.y}px) scale(${p.to.width / p.w})` }], D - 60, T + i * 30, glide));
+    const under = T + D - 150, rise = [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }];
+    sill.querySelectorAll('.sill-head p, .sill-head h1, .care-ring').forEach((el, i) => animate(el, rise, 380, under + i * 40));
+    for (const pot of sill.querySelectorAll('.shelf-pot')) if (!picked.some(svg => pot.contains(svg))) animate(pot, rise, 380, under + 60);
+    for (const name of sill.querySelectorAll('.shelf-pot .shelf-name')) animate(name, [{ opacity: 0 }, { opacity: 1 }], 300, under + 120);
+    [...document.querySelectorAll('#main .today > *')].filter(el => el !== sill).slice(0, 4).forEach((el, i) =>
+      animate(el, [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], 400, under + 60 + i * 50));
+    animate($('.tabbar'), [{ opacity: 0 }, { opacity: 1 }], 320, under + 150);
+    animate(ov, [{ opacity: 1 }, { opacity: 0 }], 120, T + D - 20, 'linear').onfinish = () => { ov.style.pointerEvents = 'none'; };
+    timer = setTimeout(finish, Math.max(0, under + 660 + late - now)); // after the last piece of Home has settled
   };
-  const started = performance.now();
-  // Keep the first-paint artwork in sync even when the script loads late.
-  const sun = ov.querySelector('.intro-sun').getAnimations?.()[0];
-  const elapsed = sun?.currentTime || 0;
-  for (const animation of ov.getAnimations?.({ subtree: true }) || []) animation.playbackRate = 1.6;
-  timer = setTimeout(enter, Math.max(0, 2210 - elapsed / 1.6));
+  enter();
 }
 
 function skyNow(hour = new Date().getHours()) { return hour < 5 || hour >= 20 ? 'night' : hour >= 17 ? 'dusk' : 'daylight'; }
