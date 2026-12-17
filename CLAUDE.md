@@ -98,6 +98,10 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   call `settled(page)` (helpers.js). Reduced motion: none. Test: tests/transitions.spec.js.
 - Plant doctor picker (1.20, Logan): no check mark and no lasting selection; a tap marks `.picked` only for the glide,
   then step 2 slides in from the right (Back slides from the left).
+- Back stack (1.20.1): `history.scrollRestoration = 'manual'` (the app places every screen itself). `state.todayReturn`
+  (`depth`, `direct`) restores Home's scroll when she steps back to that same Home entry, also after deeper screens; a
+  tab tap starts Home at the top. A plant page she steps back onto for a deleted plant is skipped (`goneFromHistory`);
+  only a freshly opened link says "Plant not found". `logAction` returns its undo (Check soil uses it for one Undo).
 - "All caught up" (1.20, `calmCard`/`playCalm`, Logan: "play on the plants theme"): hidden until the launch intro is gone
   (no flash), then the card rises, a sprout grows in its badge (stem, two leaves unfurl and sway), the words settle and a
   vine runs along the bottom edge (a card-colored cover slides off it) with leaves budding one by one. After `CALM_HOLD`

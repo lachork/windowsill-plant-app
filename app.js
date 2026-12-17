@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.20.0';
+const APP_VERSION = '1.20.1';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -904,13 +904,15 @@ async function logAction(p, type, text, date) {
     if (entry.date === todayKey() && (type === 'water' || type === 'feed')) careFeedback();
     const when = entry.date === todayKey() ? '' : ` on ${fmt(entry.date)}`;
     const msg = type === 'note' ? `Note added to ${p.name}${when}` : `${LOG_LABEL[type]} ${p.name}${when}`;
-    toast(msg, { label: 'Undo', fn: async () => {
+    const undo = async () => {
       const i = p.log.indexOf(entry); if (i < 0) return;
       const nowSnooze = p[field];
       p.log.splice(i, 1); if (type === 'water' || type === 'feed') p[field] = prevSnooze;
       try { await savePlant(p); } catch (e) { p.log.push(entry); p[field] = nowSnooze; render(false); saveFailed(e); return; }
       render(false, new Set([p])); updateBadge(); toast('Undone');
-    } });
+    };
+    toast(msg, { label: 'Undo', fn: undo });
+    return undo;
   } finally { inFlight.delete(key); }
 }
 async function waterAll(plants) {
@@ -1004,10 +1006,11 @@ async function checkSoil(p) {
       return { condition: v, watered, days: days.hidden ? 0 : Number(days.querySelector('input:checked').value) };
     }, confirmLabel: 'Save' });
   if (!res) return;
-  if (res.watered) await logAction(p, 'water', null, res.watered);   // a real (backdated) watering: the gauge starts from it
-  if (res.condition) recordSoil(p, res.condition, res.days ? addDays(todayKey(), res.days) : null, 'check');
+  const undoWater = res.watered ? await logAction(p, 'water', null, res.watered) : null;   // a real (backdated) watering: the gauge starts from it
+  // 1.20.1: both answers = one Save, so one Undo takes back both (the soil toast used to replace the watering's Undo).
+  if (res.condition) recordSoil(p, res.condition, res.days ? addDays(todayKey(), res.days) : null, 'check', undoWater);
 }
-async function recordSoil(p, condition, until, source) {
+async function recordSoil(p, condition, until, source, alsoUndo) {
   const key = p.id + ':soil';
   if (inFlight.has(key)) return;
   inFlight.add(key);
@@ -1025,6 +1028,7 @@ async function recordSoil(p, condition, until, source) {
       const curObs = p.observations, curSnooze = p.snoozeUntil;
       p.observations = (p.observations || []).filter(x => x.id !== o.id); p.snoozeUntil = prevSnooze;
       try { await savePlant(p); } catch (e) { p.observations = curObs; p.snoozeUntil = curSnooze; saveFailed(e); return; }
+      if (alsoUndo) { await alsoUndo(); return; } // the watering saved with it: its undo renders and says "Undone"
       render(false); updateBadge(); toast('Undone');
     } });
   } finally { inFlight.delete(key); }
@@ -1219,6 +1223,7 @@ function render(moveFocus = true, changedPlants = null) {
   const view = own(views, r.name) ? views[r.name] : viewToday;
   // Where this screen sits (see HUB_TABS above). Set before the view is built, so its Back link can use it.
   const hs = history.state || {}, fresh = hs.wsDepth == null, name = own(views, r.name) ? r.name : 'today';
+  const depthWas = state.depth || 0;
   state.depth = !fresh ? hs.wsDepth : state.replacing ? (state.depth || 1) : (state.depth || 0) + 1;
   state.prev = !fresh ? hs.wsPrev ?? null : state.replacing ? state.prev ?? null : state.lastHash ?? null;
   state.section = HUB_TABS.has(name) ? (name === 'plants' ? 'today' : name) : state.tabTap || (!fresh && hs.wsSection) || state.section ||
@@ -1238,11 +1243,15 @@ function render(moveFocus = true, changedPlants = null) {
   if (main.querySelector('.collection')) state.filter.top = currentTop;
   const fromToday = main.querySelector('.today');
   if (fromToday && r.name === 'plant') {
-    state.todayReturn = { id: r.id, top: currentTop, left: fromToday.querySelector('.shelf')?.scrollLeft || 0 };
+    state.todayReturn = { id: r.id, top: currentTop, left: fromToday.querySelector('.shelf')?.scrollLeft || 0, depth: depthWas, direct: true };
   }
-  const returning = (r.name === 'today' || r.name === 'plants') && state.todayReturn;
+  const hub = r.name === 'today' || r.name === 'plants';
+  // 1.20.1: Home keeps her place after a longer trip too (plant -> check-up or scan -> Back, Back). `direct` = she is
+  // still on that plant or its edit sheet; otherwise only stepping back to that same Home entry restores it.
+  const returning = hub && state.todayReturn && (state.todayReturn.direct || (!fresh && state.depth === state.todayReturn.depth)) ? state.todayReturn : null;
   const shelfLeft = returning ? returning.left : fromToday?.querySelector('.shelf')?.scrollLeft;
-  if (!['plant', 'edit'].includes(r.name) || state.todayReturn?.id !== r.id) state.todayReturn = null;
+  if (hub || (state.todayReturn && state.depth <= state.todayReturn.depth)) state.todayReturn = null;
+  else if (state.todayReturn && (!['plant', 'edit'].includes(r.name) || state.todayReturn.id !== r.id)) state.todayReturn.direct = false;
   const keepScroll = returning ? returning.top : moveFocus ? 0 : currentTop;
   const reuse = changedPlants && fromToday && state.renderedDay === todayKey() ? todayRows.get(fromToday) : null;
   if (reuse) for (const plant of changedPlants) reuse.delete(plant);
@@ -2127,7 +2136,8 @@ function buildCollection(wrap) {
   const grid = h('div', { class: 'grid', role: 'list', 'aria-label': 'Plant collection' });
   const more = h('button', { type: 'button', class: 'btn secondary load-plants', text: 'Show more plants', onclick: appendBatch });
   const clear = h('button', { type: 'button', class: 'link-btn', onclick: () => {
-    f.room = null; input.value = f.q = ''; f.status = 'all'; refresh();
+    const showArchived = clear.textContent === 'Show archived plants';
+    f.room = null; input.value = f.q = ''; f.status = showArchived ? 'archived' : 'all'; refresh();
   } });
   wrap.append(h('div', { class: 'collection-tools' }, h('div', { class: 'search' }, icon('search'), input), sort),
     roomsBar, clear, grid, more);
@@ -2196,9 +2206,11 @@ function buildCollection(wrap) {
     appendBatch(initial ? f.limit : 24, reuse);
     if (reuse.size) grid.querySelectorAll('img[data-photo-id]').forEach(img => photoIO?.observe(img));
     if (!drawn) {
-      grid.append(h('p', { role: 'listitem', class: 'muted grid-empty', text: 'No plants match these filters.' }));
+      // 1.20.1: with every plant archived, "No plants match these filters · Clear filters" led nowhere.
+      const onlyArchived = status === 'all' && !room && !q && archivedCount === count;
+      grid.append(h('p', { role: 'listitem', class: 'muted grid-empty', text: onlyArchived ? 'All your plants are archived.' : 'No plants match these filters.' }));
       clear.hidden = false;
-      clear.textContent = 'Clear filters';
+      clear.textContent = onlyArchived ? 'Show archived plants' : 'Clear filters';
     }
     if (!initial && document.activeElement !== input) revealContent(grid, { opacity: .8 }, 200);
   }
@@ -2510,7 +2522,7 @@ function latestActivity(p, open) {
 
 function viewPlant(r) {
   const p = byId(r.id);
-  if (!p) return notFound();
+  if (!p) return goneFromHistory() || notFound();
   const sp = CARE_BY_KEY[p.speciesKey], prefs = profileState(p.id);
   const wrap = h('div', { class: 'view detail' + (state.welcomePlant === p.id ? ' plant-welcome' : ''), 'data-plant': p.id });
   state.welcomePlant = null;
@@ -2592,7 +2604,8 @@ function potButton(p) {
   let timer;
   const text = () => {
     const last = lastOf(p, 'water');
-    if (!last || needsSoilCheck(p)) return 'The question mark means no watering is logged yet.';
+    if (needsSoilCheck(p)) return 'The question mark means no watering is logged yet.';
+    if (!last) return 'The bar is empty: no watering is logged yet.'; // e.g. her only watering entry was deleted (no "?" on this pot)
     const total = intervalOn(p, last), left = Math.max(0, total - diffDays(last, todayKey()));
     return left ? `The blue bar: ${plural(left, 'day')} left until the next soil check.` : 'The bar is empty: time to check the soil.';
   };
@@ -2906,6 +2919,13 @@ function petText(sp, score) {
   let s = `Cats: ${w(sp.cats)}. Dogs: ${w(sp.dogs)}.`;
   if (sp.petNote) s += ' ' + sp.petNote;
   return sp.generic ? s : s + ' (ASPCA)';
+}
+// 1.20.1: Back after deleting a plant used to land on its old page ("Plant not found"). A page she steps back onto
+// (it already has its place in history) for a plant that is gone is skipped: one more step back, or Home.
+function goneFromHistory() {
+  if (history.state?.wsDepth == null) return null; // a link opened fresh: say that it wasn't found
+  setTimeout(() => { if (canGoBack()) history.back(); else goReplace(sectionHome()); }, 0);
+  return h('div', { class: 'view pad', 'aria-hidden': 'true' });
 }
 function notFound() {
   return h('div', { class: 'view pad' }, h('h1', { text: 'Plant not found' }), h('p', { class: 'muted', text: 'It may have been deleted.' }), h('a', { class: 'btn primary', href: sectionHome() }, 'Go back'));
@@ -3527,7 +3547,7 @@ function docPick() {
   const names = new Intl.Collator(undefined, { numeric: true });
   const rows = activePlants().map(p => ({
     p, days: daysUntil(p),
-    text: [p.name, p.room, p.species, CARE_BY_KEY[p.speciesKey]?.name].join(' ').toLowerCase()
+    text: [p.name, p.room, p.sci, CARE_BY_KEY[p.speciesKey]?.name, CARE_BY_KEY[p.speciesKey]?.botanical].join(' ').toLowerCase()
   })).sort((a, b) => a.days - b.days || names.compare(a.p.name, b.p.name));
   let matches, shown;
   function append(moveFocus) {
@@ -3547,7 +3567,7 @@ function docPick() {
   function filter() {
     const term = search.value.trim().toLowerCase();
     matches = term ? rows.filter(row => row.text.includes(term)) : rows;
-    count.textContent = matches.length ? plural(matches.length, 'plant') : 'No matches. Try another name or room.';
+    count.textContent = matches.length ? plural(matches.length, 'plant') : rows.length ? 'No matches. Try another name or room.' : 'No plants on your windowsill right now.';
     list.querySelectorAll('img').forEach(img => photoIO?.unobserve(img));
     list.replaceChildren();
     shown = 0;
@@ -4562,4 +4582,7 @@ async function init() {
   updateBadge();
 }
 applyTheme(); // Look setting before the first render
+// 1.20.1: the app places every screen itself. Left on, the browser's own restore scrolled the screen she was leaving
+// just before Back rendered, and a plant page then remembered that spot and opened part-way down next time.
+try { history.scrollRestoration = 'manual'; } catch (e) { /* older browsers */ }
 init();

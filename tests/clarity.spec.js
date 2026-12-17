@@ -105,7 +105,7 @@ test('history rows: one button opens Change / Delete', async ({ page, errors }) 
 
 test('tap the pot: a bubble says what the bar means', async ({ page, errors }) => {
   await boot(page, { time: '2027-06-10T09:00' });
-  const [a, b] = await seed(page, [PLANT, { name: 'New', waterEveryDays: 7, acquiredDate: '2027-06-01' }]);
+  const [a, b] = await seed(page, [PLANT, { name: 'New', waterEveryDays: 7, acquiredDate: '2027-06-01', waterUnknown: true }]); // "not sure" when added: the pot shows "?"
   await page.evaluate(id => { location.hash = '#/plant/' + id; }, a);
   await page.click('button.detail-pot');
   await expect(page.locator('.pot-tip')).toHaveText('The blue bar: 5 days left until the next soil check.');
