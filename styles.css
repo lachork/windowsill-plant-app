@@ -820,12 +820,12 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .doc-follow small { color: var(--muted); font-size: .875rem; }
 .doc-follow > .ico:last-child { width: 20px; height: 20px; flex: none; color: var(--muted); }
 .doc-plants { list-style: none; margin: 8px 0 0; padding: 4px 16px 12px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
-.doc-plant { width: 100%; height: 100%; min-height: 150px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 8px; border-radius: var(--radius); border: 1.5px solid var(--line); background: var(--card); color: var(--text); font: inherit; cursor: pointer; text-align: center; }
+.doc-plant { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; /* 1.20: no fixed 150px height (Logan: empty space under the names) */ padding: 10px 8px; border-radius: var(--radius); border: 1.5px solid var(--line); background: var(--card); color: var(--text); font: inherit; cursor: pointer; text-align: center; }
 .doc-plant[aria-pressed="true"] { border-color: var(--green-ink); background: var(--green-soft); }
 .doc-plant:active { transform: scale(.97); }
 .doc-thumb { width: 76px; height: 76px; border-radius: 16px; }
 .doc-plant-name { font: 600 .9375rem/1.25 var(--head); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.doc-plant-status { font-size: .8125rem; color: var(--muted); margin-top: auto; }
+.doc-plant-status { font-size: .8125rem; color: var(--muted); }
 .doc-plant-status, .soil-log, .doc-saved { overflow-wrap: anywhere; }
 .doctor [hidden] { display: none; }
 
@@ -1689,35 +1689,18 @@ details.why { padding-left: 0; }
 .tabbar { --glass-fill: linear-gradient(165deg, #ffffffd0, #ffffff20 50%, #e7d8bd55), #efe6d4;
   --glass-rim: inset 0 1px 1px #fff, inset 0 -1px 2px #a7865a33, 0 1px 4px #4a361a1c; }
 .tab-glass { border-color: #c9b48f55; }
-/* 1.20 (Logan): the tab bar is dark green and the selected tab is a bright green glass leaf (drawTabLeaf in app.js).
-   The span keeps the tab's box for placement and the FLIP; the leaf's tips reach 14px past each side, it fills the bar's
-   height (3px above and below the span) and never goes past it, and the box itself draws nothing. */
-.tabbar { --bar-bg: var(--green); --bar-ink: var(--sill); --bar-on: #ffffff;
-  --leaf-top: #63ad7f; --leaf-bottom: #2f7a4f; --leaf-shine: #ffffff59; --leaf-line: #ffffff2e; --leaf-shadow: #0b1f1440; }
-.tabbar, .iphone-shell .tabbar { background: var(--bar-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
-.tab-glass { background: none; border: 0; box-shadow: none; border-radius: 0; overflow: visible; }
-.tab-leaf-wrap { position: absolute; left: -14px; top: -3px; /* TAB_LEAF_TIP in app.js */ display: block; line-height: 0; }
-.tab-leaf { display: block; overflow: visible; filter: drop-shadow(0 1px 2px var(--leaf-shadow)); }
-.tab-leaf .leaf-top { stop-color: var(--leaf-top); }
-.tab-leaf .leaf-bottom { stop-color: var(--leaf-bottom); }
-.tab-leaf .leaf-shine { fill: none; stroke: var(--leaf-shine); stroke-width: 2.4; }
-.tab-leaf .leaf-rib { fill: none; stroke: var(--leaf-line); stroke-width: 1.2; stroke-linecap: round; }
-.tab-leaf .leaf-edge { fill: none; stroke: var(--leaf-line); stroke-width: .9; }
-.tabbar a { font-family: var(--head); font-weight: 700; color: var(--bar-ink); }
-.tabbar a[aria-current="page"] { color: var(--bar-on); }
-.tabbar a[aria-current="page"] .ico { color: var(--bar-on); }
-.tabbar a[aria-current="page"] .ico svg .duo { fill: var(--bar-on); fill-opacity: .3; }
+.tabbar a { font-family: var(--head); font-weight: 700; }
+.tabbar a[aria-current="page"] { color: var(--text); }
+.tabbar a[aria-current="page"] .ico { color: var(--terra-ink); }
+.tabbar a[aria-current="page"] .ico svg .duo { fill: var(--terra); fill-opacity: .3; }
 @media (prefers-color-scheme: dark) {
-  .tabbar { --bar-bg: #173a28; --bar-ink: #e9dfc9;
-    --leaf-top: #4f9a6b; --leaf-bottom: #25603d; --leaf-shine: #ffffff38; --leaf-line: #ffffff24; --leaf-shadow: #0008; }
+  .tabbar { --glass-fill: linear-gradient(165deg, #fff3dc1e, #0000 50%, #e0b48a1c), #26241e;
+    --glass-rim: inset 0 1px 1px #fff1d830, inset 0 -1px 2px #0008, 0 1px 5px #0005; }
+  .tab-glass { border-color: #ffffff14; }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .tabbar, .iphone-shell .tabbar { background: var(--bar-bg); }
-  .tabbar { --bar-ink: #ffffff; --leaf-top: #2f7a4f; --leaf-bottom: #2f7a4f; --leaf-shine: transparent; --leaf-line: #ffffff; --leaf-shadow: transparent; }
-  .tab-leaf .leaf-rib { display: none; } /* the line would cross the label */
-  .tab-leaf .leaf-edge { stroke-width: 1.5; }
+  .tab-glass { background: var(--surface); border-color: var(--text); box-shadow: none; }
 }
-@media (forced-colors: active) { .tab-leaf { display: none; } }
 
 /* Press feedback */
 @media (prefers-reduced-motion: no-preference) {

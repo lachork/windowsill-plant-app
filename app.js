@@ -55,6 +55,32 @@ const fmtLong = key => fmt(key, { weekday: 'long', month: 'short', day: 'numeric
 
 /* ---------------- Tiny DOM helper (safe by default) ---------------- */
 const $ = s => document.querySelector(s);
+/* Look (1.20, Logan): Auto (match the phone) / Light / Dark. styles.css keeps its "(prefers-color-scheme: dark)" blocks; this
+   rewrites their media text at run time (always / never true), so there is still one set of dark rules. Saved on this
+   phone only (localStorage 'ws-theme'; not in backups). Runs at startup before the first paint of the app. */
+const THEMES = { system: 'Auto', light: 'Light', dark: 'Dark' }; // Auto = match the phone
+const DARK_Q = '(prefers-color-scheme: dark)';
+const themeMedia = new WeakMap(); // CSSMediaRule -> its original media text
+function getTheme() { try { const t = localStorage.getItem('ws-theme'); return own(THEMES, t) ? t : 'system'; } catch (e) { return 'system'; } }
+function applyTheme(theme = getTheme()) {
+  const swap = theme === 'dark' ? '(min-width: 0px)' : theme === 'light' ? '(max-width: 0px)' : DARK_Q;
+  const walk = rules => { for (const rule of rules) {
+    if (rule.media && rule.cssRules) {
+      if (!themeMedia.has(rule) && rule.media.mediaText.includes(DARK_Q)) themeMedia.set(rule, rule.media.mediaText);
+      const orig = themeMedia.get(rule);
+      if (orig) { const next = orig.split(DARK_Q).join(swap); if (rule.media.mediaText !== next) rule.media.mediaText = next; }
+    }
+    if (rule.cssRules) walk(rule.cssRules);
+  } };
+  for (const sheet of document.styleSheets) { try { walk(sheet.cssRules); } catch (e) { /* not ours */ } }
+  document.documentElement.style.colorScheme = theme === 'system' ? '' : theme; // form controls and scrollbars
+  document.documentElement.dataset.theme = theme;
+}
+function setTheme(theme) {
+  try { if (theme === 'system') localStorage.removeItem('ws-theme'); else localStorage.setItem('ws-theme', theme); } catch (e) { /* storage blocked: still applies now */ }
+  applyTheme(theme);
+}
+
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
   if (props) for (const [k, v] of Object.entries(props)) {
@@ -1128,28 +1154,6 @@ function onHashChange() {
 }
 // 1.18.7: the tab bubble fits the selected tab (its icon and label plus even padding). Its width is set
 // at once and a transform-only animation (FLIP) carries it from where it was: slide, resize, a slight squash.
-/* 1.20 (Logan): the tab bubble is a glass leaf, pointed at both ends, bright green on the dark green tab bar.
-   Drawn for the selected tab's exact size (numbers only, so trustedSVG is safe), never stretched: the body covers the
-   tab and each tip reaches TAB_LEAF_TIP px past it, so the edge never crosses a letter. Colors are CSS vars. */
-const TAB_LEAF_TIP = 14;
-function tabLeafPath(w, h) {
-  // Four curves through both tips and the top and bottom middle; every control point stays inside the box, so the
-  // leaf never pokes past the tab bar (1.20: the overshooting curves were cut off on the installed iPhone).
-  const n = x => Math.round(x * 10) / 10;
-  return `M1 ${n(h * .56)} C${n(w * .05)} ${n(h * .2)} ${n(w * .24)} 1 ${n(w * .5)} 1 C${n(w * .76)} 1 ${n(w * .95)} ${n(h * .1)} ${n(w - 1)} ${n(h * .42)} ` +
-    `C${n(w * .95)} ${n(h * .82)} ${n(w * .76)} ${n(h - 1)} ${n(w * .5)} ${n(h - 1)} C${n(w * .24)} ${n(h - 1)} ${n(w * .05)} ${n(h * .9)} 1 ${n(h * .56)} Z`;
-}
-function drawTabLeaf(glass, tabW, tabH) {
-  const w = Math.round(tabW + 2 * TAB_LEAF_TIP), h = Math.round(tabH + 6), d = tabLeafPath(w, h), n = x => Math.round(x * 10) / 10;
-  const rib = `M6 ${n(h * .57)} C${n(w * .35)} ${n(h * .5)} ${n(w * .65)} ${n(h * .45)} ${n(w - 6)} ${n(h * .41)}`;
-  glass.replaceChildren(trustedSVG(`<svg class="tab-leaf" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true" focusable="false">` +
-    `<defs><linearGradient id="tab-leaf-fill" x1="0" y1="0" x2=".25" y2="1"><stop offset="0" class="leaf-top"/><stop offset="1" class="leaf-bottom"/></linearGradient>` +
-    `<clipPath id="tab-leaf-clip"><path d="${d}"/></clipPath></defs>` +
-    `<path class="leaf-body" d="${d}" fill="url(#tab-leaf-fill)"/>` +
-    `<g clip-path="url(#tab-leaf-clip)"><path class="leaf-shine" d="${d}" transform="translate(0 1.2)"/><path class="leaf-rib" d="${rib}"/></g>` +
-    `<path class="leaf-edge" d="${d}"/></svg>`, 'tab-leaf-wrap'));
-}
-
 function placeTabGlass(animate) {
   const bar = $('.tabbar'), glass = bar && bar.querySelector('.tab-glass');
   if (!glass) return;
@@ -1160,7 +1164,6 @@ function placeTabGlass(animate) {
   const r = glass.getBoundingClientRect(), b = bar.getBoundingClientRect();
   const from = glass.dataset.placed && r.width ? { x: r.left - b.left - bar.clientLeft, w: r.width } : null;
   glass.getAnimations().forEach(a => a.cancel());
-  if (glass.dataset.leafW !== String(w)) { drawTabLeaf(glass, w, glass.offsetHeight || 50); glass.dataset.leafW = w; }
   glass.style.width = w + 'px';
   glass.style.transform = 'translateX(' + x + 'px)';
   glass.dataset.placed = '1';
@@ -3956,6 +3959,13 @@ function viewSettings() {
     warning.hidden = !warning.textContent;
   }
   refresh();
+  let theme = getTheme();
+  const lookValue = t => t === 'system' ? 'Auto · matches your phone' : THEMES[t];
+  const look = panel('look', 'sun', 'Light or dark', lookValue(theme),
+    radios('theme', 'Show Windowsill in', Object.entries(THEMES), theme, v => {
+      theme = v; setTheme(v); look.querySelector('.pref-value').textContent = lookValue(v);
+    }, 'Auto follows your phone’s light and dark setting.'));
+  wrap.append(group('Look', look));
   wrap.append(group('Plant care', seasons, reminders,
     h('a', { class: 'pref-link', href: '#/sitter' }, row('print', 'Plant-sitter sheet', 'Printable care instructions'))));
 
@@ -4456,4 +4466,5 @@ async function init() {
   render();
   updateBadge();
 }
+applyTheme(); // Look setting before the first render
 init();

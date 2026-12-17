@@ -56,7 +56,7 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   `--body`) for everything you tap, names in lists at 800. Small labels ("Step 2 of 4", settings groups, "Water")
   are Fraunces italic in clay, sentence case: no ALL CAPS.
 - Shapes: buttons are 12px rectangles; filter chips 10px; cards and lists 14px with a 1px hairline and a 3px ledge,
-  no drop shadows. Pills only for the shelf name bubble; the tab bubble is a glass leaf (1.20). Section switches (plant page
+  no drop shadows. Pills only for the tab bubble and the shelf name bubble. Section switches (plant page
   Overview/Care/History, Add/Edit steps) are underlines with a clay bar.
 - Windows: plant cards, the plant hero (no photo), the add/edit preview, the Plants welcome and the empty Today art
   share one background (`--win-*` vars, `.window-bg`): glass, two bars, cream sill. Small pot thumbnails get glass
@@ -66,7 +66,7 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   (`potMarkup()`), leaf shape from the species' `shape` (fan/tall/round/spiky/trail). The pill on the pot is
   the schedule gauge (time until the next soil check, not a measurement): full right after watering, drains. Due → blue drop badge.
   Overdue → droopy, desaturated leaves. Shelf scrolls horizontally with scroll-snap.
-- Bottom tab bar (1.20): Home, Plant doctor, Settings (safe-area padding) on a dark green bar, a green glass leaf for the selected tab. Add/edit is a full-screen sheet.
+- Bottom tab bar (1.20): Home, Plant doctor, Settings (safe-area padding), warm linen bubble. Add/edit is a full-screen sheet.
 - Home (1.20, Logan: an empty Today looked unfinished): one screen = the Today content (greeting, windowsill band, care
   to do, Coming up only when something is due within 7 days) followed by "Your plants" (`buildCollection`, the old Plants
   view: search, filters, grid, Scan/Add). Nothing to do = one slim "all caught up" card (`.calm-slim`), so the plants
@@ -86,6 +86,11 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   timeline (each row: one chevron button, the whole row taps, opens Change date or details / Delete entry via `actionSheet`),
   Last 12 weeks, leaf color checks. Tapping the pot shows `.pot-tip` (4s). `pageTip()` explains the page once
   (`meta.plantTipSeen`; tests set it in `boot()` unless `tip: true`).
+- Look (1.20, Logan): Settings > Look > Light or dark = Auto (match the phone) / Light / Dark (`THEMES`, `getTheme`, `setTheme`). styles.css
+  keeps only `(prefers-color-scheme: dark)` blocks; `applyTheme()` (called before `init()`) rewrites those rules' media
+  text to always/never true, remembering the original in `themeMedia`. Write new dark styles the same way, as
+  `@media (prefers-color-scheme: dark)` blocks; nothing else is needed. Test: tests/look.spec.js.
+- Plant doctor picker cards (1.20): no fixed height; content is centered (Logan: empty space under the names).
 - Press feedback: buttons and cards scale to .97 (transform only, none under reduced motion).
 
 ## Data model (IndexedDB `windowsill` v2: stores `plants` keyPath id, `meta` key/value, `photos` keyPath id + index plantId)
@@ -121,6 +126,7 @@ meta.plantnetConsent = true|null    // user tapped Allow on the plant ID explain
 photo  = { id, plantId, kind: "main"|"thumb"|"growth", date, blob }   // JPEG Blob via canvas.toBlob, q0.7
          // main ≤600px, thumb 160px square, growth ≤600px
 localStorage "ws-install-dismissed" = Android/desktop install banner dismissed
+localStorage "ws-theme" = "light"|"dark" (Settings > Look, 1.20; absent = match the phone; not in backups)
 ```
 Photos (v1.3): plant records stay tiny (a few hundred bytes), so watering/editing never rewrites image data.
 - All writes that touch photos go through `DB.putPlantAndPhotos(p, newRecs, deleteIds)` (one transaction);
@@ -359,14 +365,8 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   64px), and the bubble (`.tab-glass`, a real span in the nav) takes the selected tab's exact width, so its padding is even
   and it never reaches the next label (Logan: the fixed-width bubble almost touched "Plant doctor"). Moving between tabs
   is a transform-only FLIP (width set at once, translateX/scaleX animated, 380ms); none under reduced motion.
-- Leaf bubble (1.20, Logan: "the bubble should be the leaf, not anything additional"): the tab bar is solid dark green
-  (`--bar-bg` = `--green`, deeper in dark mode; labels cream `--bar-ink`, selected white `--bar-on`) and `.tab-glass` holds
-  one SVG (`drawTabLeaf`, `tabLeafPath`) of a bright green glass leaf, pointed at both ends, with a midrib. Redrawn at the
-  selected tab's width + 2 x `TAB_LEAF_TIP` (14px) whenever that width changes, never stretched. Every control point stays
-  inside the box (overshooting curves were cut off on the installed iPhone). A test checks the icon and label corners sit
-  inside the leaf (an earlier shape crossed the "r" of "Plant doctor") and the leaf stays inside the bar. High contrast /
-  reduced transparency (Logan's iPhone uses it) = solid green leaf with a white edge, no midrib; forced colors hide it.
-  Rejected first: bubble + sprout, vine, extra leaves, warm glass leaves on the paper-colored bar.
+  1.20: Logan tried a leaf-shaped bubble (several shapes, warm and green glass, a dark green bar) and went back to this
+  bubble ("the leaf doesn't look as good as I thought"). Don't re-pitch a leaf bubble.
 - Toast: top of screen; bottom in the add/edit sheet and on plant detail (top would cover Back/Edit), lifted
   above the update banner when that shows (`body.has-update`).
 - Coming back to the app (visibilitychange) only re-renders if the day changed (`state.renderedDay`), so focus and

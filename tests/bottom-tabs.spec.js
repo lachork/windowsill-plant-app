@@ -56,12 +56,10 @@ test('installed iPhone handles rotation, safe area, keyboard-sized resizes and r
   // 1.18.1: the tab row sits inside the home-indicator band like native tabs, keeping 18px clear, with no divider line.
   expect(await page.locator('.tabbar').evaluate(el => getComputedStyle(el).paddingBottom)).toBe('16px');
   expect(await page.locator('.tabbar').evaluate(el => getComputedStyle(el).boxShadow)).toBe('none');
-  // 1.18.2: no blur edge either (WebKit drew it as a line). 1.20 (Logan): the bar is solid dark green, the leaf's ground.
+  // 1.18.2: no blur edge either (WebKit drew it as a line), and the bar matches the page.
   expect(await page.locator('.tabbar').evaluate(el => {
-    const cs = getComputedStyle(el), probe = document.createElement('i');
-    probe.style.color = getComputedStyle(document.documentElement).getPropertyValue('--green'); document.body.append(probe);
-    const green = getComputedStyle(probe).color; probe.remove();
-    return [cs.backdropFilter || cs.webkitBackdropFilter, cs.backgroundColor === green];
+    const cs = getComputedStyle(el);
+    return [cs.backdropFilter || cs.webkitBackdropFilter, cs.backgroundColor === getComputedStyle(document.body).backgroundColor];
   })).toEqual(['none', true]);
   await page.emulateMedia({ contrast: 'more' });
   expect(await page.locator('.tabbar').evaluate(el => getComputedStyle(el).boxShadow)).toBe('none');
@@ -272,39 +270,4 @@ test('1.18.7: the tab bubble hugs each tab with even padding and never reaches a
       expect(m.fits).toBe(true);
     }
   }
-});
-
-test('1.20: the tab bubble is a glass leaf drawn to each tab, never stretched @webkit', async ({ page, errors }) => {
-  await installed(page);
-  await page.evaluate(() => document.fonts.ready); // the leaf is redrawn once the real font sets the tab widths
-  for (const tab of ['today', 'doctor', 'settings']) {
-    await page.click(`[data-tab=${tab}]`);
-    await page.waitForFunction(() => !document.querySelector('.tab-glass').getAnimations().length);
-    const measure = () => page.evaluate(() => {
-      const a = document.querySelector('.tabbar a[aria-current="page"]'), svg = document.querySelector('.tab-glass svg.tab-leaf');
-      const r = svg.getBoundingClientRect(), t = a.getBoundingClientRect();
-      // 1.20.1: every corner of the icon and the label (2px wider; its line box already has room below the letters) sits inside the leaf, so the edge never crosses a letter
-      const body = svg.querySelector('.leaf-body'), pt = svg.createSVGPoint(), outside = [];
-      for (const el of [a.querySelector('.ico'), ...[...a.childNodes].filter(c => c.nodeType === 3 || c.tagName === 'SPAN')]) {
-        const range = document.createRange(); range.selectNodeContents(el);
-        const b = range.getBoundingClientRect(); if (!b.width) continue;
-        for (const [x, y] of [[b.left - 2, b.top], [b.right + 2, b.top], [b.left - 2, b.bottom], [b.right + 2, b.bottom]]) {
-          pt.x = x - r.left; pt.y = y - r.top; if (!body.isPointInFill(pt)) outside.push([Math.round(pt.x), Math.round(pt.y)]);
-        }
-      }
-      // and the leaf stays inside its own box and the bar (an overshooting curve was cut off on the installed iPhone)
-      const bb = body.getBBox(), bar = document.querySelector('.tabbar').getBoundingClientRect();
-      const inBox = bb.y >= 0 && bb.y + bb.height <= svg.viewBox.baseVal.height && r.top >= bar.top - .5 && r.bottom <= bar.bottom + .5;
-      return { svgW: r.width, tabW: t.width, left: r.left - t.left, vb: svg.getAttribute('viewBox'), paths: svg.querySelectorAll('path').length, outside, inBox };
-    });
-    // the leaf is redrawn when the tab width settles (fonts), so give it a moment
-    await expect.poll(async () => { const m = await measure(); return [m.outside, Math.abs(m.svgW - (m.tabW + 28)) < 1.5]; }).toEqual([[], true]);
-    const m = await measure();
-    expect(m.inBox).toBe(true);
-    expect(Math.abs(m.svgW - (m.tabW + 28))).toBeLessThan(1.5); // a 14px tip past each side
-    expect(Math.abs(m.left + 14)).toBeLessThan(1.5);
-    expect(m.vb).toBe(`0 0 ${Math.round(m.svgW)} ${m.vb.split(' ')[3]}`); // drawn at its real size
-    expect(m.paths).toBeGreaterThanOrEqual(4);
-  }
-  expect(errors).toEqual([]);
 });
