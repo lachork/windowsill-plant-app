@@ -1174,6 +1174,8 @@ function onHashChange() {
   const origin = pickedThumb;
   pickedThumb = null;
   if (!choosingPlant || reduceMotion()) return;
+  // 1.20 (Logan: "a smooth, non snappy transition that opens"): the next step slides in like any deeper screen.
+  revealContent(document.querySelector('#main > .view'), { opacity: 0, transform: b === 2 ? 'translateX(36px)' : 'translateX(-36px)' }, 300);
   const target = document.querySelector('.doc-current .thumb');
   if (target && origin && target.animate) {
     const dest = target.getBoundingClientRect();
@@ -1328,7 +1330,40 @@ function checkForUpdate() { // on return to the app, at most once a minute
   if (!upd.reg || Date.now() - upd.lastCheck < 60e3) return;
   upd.lastCheck = Date.now(); upd.reg.update().catch(() => {});
 }
-function onAppHidden() { upd.hiddenAt = Date.now(); }
+function onAppHidden() { upd.hiddenAt = Date.now(); state.calmSeen = null; } // next visit greets her again
+/* "All caught up" (1.20): pops in (scale + fade), stays CALM_HOLD ms, then fades and the plants below glide up into its
+ * place (FLIP, transform only). Waits for the launch intro. Gone for the rest of the visit (state.calmSeen). */
+const CALM_HOLD = 3200;
+let calmTimer = 0;
+function playCalm(wrapEl) {
+  if (!wrapEl.isConnected || reduceMotion() || !wrapEl.animate) return;
+  if (document.getElementById('intro')) { setTimeout(() => playCalm(wrapEl), 200); return; }
+  const card = wrapEl.firstChild, ease = 'cubic-bezier(.2,.85,.25,1.15)';
+  if (!wrapEl.dataset.popped) {
+    wrapEl.dataset.popped = '1';
+    card.animate([{ opacity: 0, transform: 'translateY(8px) scale(.92)' }, { opacity: 1, transform: 'none' }], { duration: 460, easing: ease, fill: 'backwards' });
+    card.querySelector('.ico')?.animate([{ transform: 'scale(.4) rotate(-20deg)' }, { transform: 'none' }], { duration: 520, delay: 120, easing: ease, fill: 'backwards' });
+  }
+  clearTimeout(calmTimer);
+  calmTimer = setTimeout(() => {
+    calmTimer = 0;
+    if (!wrapEl.isConnected) return; // she left Home first: it plays again next time
+    state.calmSeen = todayKey();
+    const out = card.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-6px) scale(.96)' }], { duration: 260, easing: 'ease-in', fill: 'forwards' });
+    out.finished.then(() => {
+      if (!wrapEl.isConnected) return;
+      const scroller = appScroller(), before = new Map(), after = [...wrapEl.parentNode.children].filter(el => el !== wrapEl && el.compareDocumentPosition(wrapEl) & Node.DOCUMENT_POSITION_PRECEDING);
+      after.forEach(el => before.set(el, el.getBoundingClientRect().top));
+      const above = wrapEl.getBoundingClientRect().bottom < 0, height = wrapEl.offsetHeight;
+      wrapEl.remove();
+      if (above) { scroller.scrollBy(0, -height); return; } // scrolled past it: keep what she is looking at still
+      after.forEach(el => {
+        const dy = before.get(el) - el.getBoundingClientRect().top;
+        if (dy) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.22,.78,.24,1)' });
+      });
+    }, () => {});
+  }, CALM_HOLD);
+}
 function onAppVisible() { // an app left open picks up a downloaded update when she comes back (after 30s away, not mid-task)
   if (upd.ready && upd.hiddenAt && Date.now() - upd.hiddenAt > 30e3 && !isBusy()) { reloadForUpdate(); return true; }
   return false;
@@ -1722,10 +1757,15 @@ function viewToday(previous) {
       h('ul', { class: 'rows care-list' }, pending.map(task => task.c ? careTask(task, draw) : row(task.p, task.type, () => careTask(task, draw)))));
     wrap.append(needs);
   } else {
-    // 1.20: nothing to do is one quiet line, not a section: her plants below fill the screen.
-    wrap.append(h('div', { class: 'pad' }, h('div', { class: 'calm calm-slim' }, icon('check'),
-      h('div', null, h('strong', { text: 'All caught up!' }),
-        h('p', { text: done ? 'You completed ' + plural(done, 'task') + ' today.' : 'Nothing needs your attention today.' })))));
+    // 1.20: nothing to do is one quiet line, not a section: her plants below fill the screen. Logan: it pops in when
+    // Home opens, then glides away (once per visit; reduced motion keeps it still and on screen).
+    if (state.calmSeen !== todayKey()) {
+      const calm = h('div', { class: 'pad calm-wrap' }, h('div', { class: 'calm calm-slim', role: 'status' }, icon('check'),
+        h('div', null, h('strong', { text: 'All caught up!' }),
+          h('p', { text: done ? 'You completed ' + plural(done, 'task') + ' today.' : 'Nothing needs your attention today.' }))));
+      wrap.append(calm);
+      setTimeout(() => playCalm(calm), 0);
+    }
   }
 
   const repots = repotSeason() ? activePlants().filter(p => diffDays(lastOf(p, 'repot') || p.acquiredDate, t) >= 365) : [];
@@ -1968,6 +2008,13 @@ function plantActions(p) {
   ]);
 }
 
+// 1.20 (Logan): a plant named just by its type ("Spider Plant", or an alias like "Zebra plant") doesn't repeat the type underneath.
+function namedAsType(p) {
+  const sp = CARE_BY_KEY[p.speciesKey];
+  if (!sp || sp.generic) return false;
+  const n = String(p.name || '').trim().toLowerCase();
+  return [sp.name, sp.botanical, ...(sp.aliases || [])].some(x => String(x || '').toLowerCase() === n);
+}
 function collectionCard({ p, d, recovery, needs }, draw) {
   const status = p.archived ? 'archived' : d < 0 ? (checkSoilFirst(p) ? 'attention' : 'overdue') : d === 0 ? 'due' : needs ? 'attention' : 'ready'; // "Check soil" is never red (1.15.14)
   const source = state.filter.layout === 'grid' && p.photoId ? [p.photoId, null] : thumbOf(p);
@@ -1977,7 +2024,7 @@ function collectionCard({ p, d, recovery, needs }, draw) {
     image,
     h('span', { class: 'card-body' },
       h('span', { class: 'card-name', text: p.name }),
-      h('span', { class: 'card-room', text: [p.room, p.sample ? 'Example' : ''].filter(Boolean).join(' · ') || CARE_BY_KEY[p.speciesKey]?.name || '' }),
+      h('span', { class: 'card-room', text: [p.room, p.sample ? 'Example' : ''].filter(Boolean).join(' · ') || (namedAsType(p) ? '' : CARE_BY_KEY[p.speciesKey]?.name || '') }),
       h('span', { class: 'card-due ' + status, text: p.archived ? ARCHIVE_REASONS[p.archived.reason] + ' · archived' : d > 0 && needs ? needs : dueText(d, p) }),
       recovery && !(d > 0 && needs === 'Check-up due') ? h('span', { class: 'recovering' }, icon('doctor'), 'Recovering') : null), // one signal (1.18.4)
     p.favorite ? h('span', { class: 'marked', 'aria-label': 'Favorite', role: 'img' }, icon('heart')) : null);
@@ -2453,7 +2500,7 @@ function viewPlant(r) {
   const wrap = h('div', { class: 'view detail' + (state.welcomePlant === p.id ? ' plant-welcome' : ''), 'data-plant': p.id });
   state.welcomePlant = null;
   const head = h('div', { class: 'detail-head pad' }, h('h1', { text: p.name }),
-    h('p', { class: 'species', text: [sp && !sp.generic ? sp.name : p.sci || sp?.groupLabel || 'Custom plant', p.room].filter(Boolean).join(' · ') }),
+    ((t) => t ? h('p', { class: 'species', text: t }) : null)([namedAsType(p) ? '' : sp && !sp.generic ? sp.name : p.sci || sp?.groupLabel || 'Custom plant', p.room].filter(Boolean).join(' · ')),
     p.sample ? h('span', { class: 'tag', text: 'Example plant' }) : withYou(p));
   wrap.append(h('div', { class: 'detail-top' + (hasPhoto(p) ? ' has-photo' : '') },
     h('div', { class: 'detail-bar' },
@@ -3443,14 +3490,13 @@ function docPick() {
   const pick = p => {
     if (pending) return;
     pending = true;
-    for (const button of list.querySelectorAll('.doc-plant')) {
-      button.setAttribute('aria-pressed', String(button.dataset.plant === p?.id));
-    }
+    // 1.20 (Logan): no check mark or lasting selection; the tapped card only marks where the glide starts.
+    for (const button of list.querySelectorAll('.doc-plant')) button.classList.toggle('picked', button.dataset.plant === p?.id);
     const advance = () => {
       if (!wrap.isConnected || route().name !== 'doctor' || route().id) return;
       const current = state.doctor;
       if (!p || p.id !== current.plantId || current.viewing || current.result) startCheckup(p);
-      pickedThumb = list.querySelector('[aria-pressed=true] .thumb')?.getBoundingClientRect();
+      pickedThumb = list.querySelector('.picked .thumb')?.getBoundingClientRect();
       go('#/doctor/see');
       history.replaceState({ ...history.state, fromDoctorPicker: true }, '');
     };
@@ -3475,9 +3521,8 @@ function docPick() {
     for (const { p, days } of batch) {
       const status = p.checkups.some(c => c.followUp && !c.outcome && c.followUp <= todayKey()) ? 'Follow-up due'
         : isSnoozed(p) ? 'Paused' : days < 0 ? (checkSoilFirst(p) ? 'Check soil' : 'Overdue') : p.room;
-      list.append(h('li', null, h('button', { type: 'button', class: 'doc-plant', 'data-plant': p.id, 'aria-pressed': String(st.plantId === p.id), onclick: () => pick(p) },
+      list.append(h('li', null, h('button', { type: 'button', class: 'doc-plant', 'data-plant': p.id, onclick: () => pick(p) },
         thumbEl(p, 'thumb doc-thumb'), h('span', { class: 'doc-plant-name', text: p.name }),
-        h('span', { class: 'doc-plant-check', 'aria-hidden': 'true' }, icon('check')),
         status ? h('span', { class: 'doc-plant-status' + (status === 'Overdue' ? ' late-text' : ''), text: status }) : null)));
     }
     shown += batch.length;

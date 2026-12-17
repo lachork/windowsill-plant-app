@@ -821,7 +821,6 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .doc-follow > .ico:last-child { width: 20px; height: 20px; flex: none; color: var(--muted); }
 .doc-plants { list-style: none; margin: 8px 0 0; padding: 4px 16px 12px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
 .doc-plant { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; /* 1.20: no fixed 150px height (Logan: empty space under the names) */ padding: 10px 8px; border-radius: var(--radius); border: 1.5px solid var(--line); background: var(--card); color: var(--text); font: inherit; cursor: pointer; text-align: center; }
-.doc-plant[aria-pressed="true"] { border-color: var(--green-ink); background: var(--green-soft); }
 .doc-plant:active { transform: scale(.97); }
 .doc-thumb { width: 76px; height: 76px; border-radius: 16px; }
 .doc-plant-name { font: 600 .9375rem/1.25 var(--head); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
@@ -1329,9 +1328,6 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .doc-current { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--green-ink); font-weight: 700; }
 .doc-current .link-btn { display: flex; gap: 4px; align-items: center; min-height: 44px; flex: none; }
 .doc-plant { position: relative; }
-.doc-plant-check { display: none; position: absolute; top: 8px; right: 8px; padding: 4px; border-radius: 50%; background: var(--green-ink); color: var(--card); }
-.doc-plant-check .ico { width: 16px; height: 16px; }
-.doc-plant[aria-pressed=true] .doc-plant-check { display: grid; }
 @media (prefers-color-scheme: dark) {
   .add-preview { background: radial-gradient(ellipse at 50% 100%,#395a49,var(--green-soft)); }
 }
@@ -1355,18 +1351,9 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .doc-current .link-btn { font-weight: 700; font-size: .9rem; }
 @media (prefers-reduced-motion: no-preference) {
   .doc-plant { transition: transform .2s ease-out, background-color .15s, border-color .15s, opacity .18s; }
-  .show-choices > :not(.doc-current), .show-choices .doc-current > :not(.thumb) { animation: choice-fade .26s ease-out; }
-  @keyframes choice-fade { from { opacity: 0; } }
   .doc-plant:active { transform: scale(.955); }
-  .doc-plants.choosing [aria-pressed=false] { opacity: .55; }
-  .doc-plants.choosing [aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--green-ink); }
-  .doc-plants.choosing .doc-plant-check { animation: picked .16s ease-out; }
-  .show-choices .sym-tile, .show-picker .doc-plants { animation: choice-in .32s cubic-bezier(.2,.8,.25,1) backwards; }
-  .show-choices .sym-tile:nth-child(n+3) { animation-delay: .035s; }
-  .show-choices .sym-tile:nth-child(n+5) { animation-delay: .07s; }
-  .show-choices .sym-tile:nth-child(n+7) { animation-delay: .105s; }
-  @keyframes choice-in { from { opacity: 0; transform: translateY(9px) scale(.985); } }
-  @keyframes picked { from { transform: scale(.65); } 70% { transform: scale(1.08); } }
+  .doc-plants.choosing .doc-plant:not(.picked) { opacity: .55; }
+  .doc-plants.choosing .picked { transform: scale(.97); }
 }
 
 /* The indicator shares the button grid, including its gap and padding. */
@@ -1680,7 +1667,7 @@ details.why { padding-left: 0; }
 
 /* Plant doctor + Settings */
 .sym-tile { border-width: 1px; border-bottom-width: 3px; }
-.sym-tile[aria-pressed="true"], .doc-plant[aria-pressed="true"] { border-color: var(--green-ink); background: var(--green-soft); }
+.sym-tile[aria-pressed="true"] { border-color: var(--green-ink); background: var(--green-soft); }
 .doc-plant { border-width: 1px; border-bottom-width: 3px; }
 .pref-icon { background: var(--terra-soft); color: var(--terra-ink); border-radius: 10px; }
 .pref-list summary:active, .pref-link:active { background: var(--surface); }

@@ -96,6 +96,13 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   opened from a Home card or row grows out of that card (`pickedCard` + `growFromCard`, FLIP on `.detail-top`, the rest
   fades up). Only the incoming view moves; `main` clips sideways overflow. Tests that measure right after navigating
   call `settled(page)` (helpers.js). Reduced motion: none. Test: tests/transitions.spec.js.
+- Plant doctor picker (1.20, Logan): no check mark and no lasting selection; a tap marks `.picked` only for the glide,
+  then step 2 slides in from the right (Back slides from the left).
+- "All caught up" (1.20, `playCalm`): pops in when Home shows it, stays `CALM_HOLD` (3.2s), fades, and the content below
+  glides up (FLIP). Gone for the rest of the visit (`state.calmSeen`, reset when the app is hidden). Reduced motion: it
+  stays, still.
+- A plant named by its type (`namedAsType`: species name, botanical or alias) shows no repeated type line on its card
+  or plant page.
 - Plant photo hero (1.20, Logan: "smooshed", only a slice showed): starts under the status bar, about square
   (`aspect-ratio: 1`, max 56svh), so a phone photo keeps the whole plant.
 - Press feedback: buttons and cards scale to .97 (transform only, none under reduced motion).

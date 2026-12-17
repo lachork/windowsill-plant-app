@@ -17,3 +17,27 @@ test('a plant card grows into the plant page; Back slides; reduced motion has no
   await page.waitForSelector('.detail');
   expect(await page.locator('#main').evaluate(el => el.getAnimations({ subtree: true }).filter(a => !a.animationName).length)).toBe(0);
 });
+
+test('All caught up pops in, then glides away and stays gone for the visit', async ({ page, errors }) => {
+  await boot(page, { time: '2027-05-10T09:00' });
+  await seed(page, [{ name: 'Aloe', waterEveryDays: 7, acquiredDate: '2027-05-10' }]);
+  await page.evaluate(() => { location.hash = '#/settings'; });
+  await page.evaluate(() => { location.hash = '#/today'; });
+  await expect(page.locator('.calm')).toContainText('All caught up');
+  expect(await page.locator('.calm').evaluate(el => el.getAnimations().length)).toBeGreaterThan(0);
+  await page.clock.runFor(3200 + 300);
+  await expect(page.locator('.calm')).toHaveCount(0);
+  await page.evaluate(() => render());
+  await expect(page.locator('.calm')).toHaveCount(0);
+});
+
+test('a plant named by its type does not repeat the type', async ({ page, errors }) => {
+  await boot(page);
+  await seed(page, [{ name: 'Zebra plant', speciesKey: 'zebra-haworthia' }, { name: 'Fred', speciesKey: 'zebra-haworthia' }]);
+  await page.evaluate(() => { location.hash = '#/plants'; }); await settled(page);
+  await expect(page.locator('a.card', { hasText: 'Zebra plant' }).locator('.card-room')).toHaveText('');
+  await expect(page.locator('a.card', { hasText: 'Fred' }).locator('.card-room')).toHaveText('Zebra haworthia');
+  await page.locator('a.card', { hasText: 'Zebra plant' }).click();
+  await expect(page.locator('.detail-head h1')).toHaveText('Zebra plant');
+  await expect(page.locator('.detail-head .species')).toHaveCount(0);
+});

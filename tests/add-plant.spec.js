@@ -42,7 +42,7 @@ test('manual add offers to keep a duplicate, and cancel clears the draft @webkit
   await expect.poll(() => page.evaluate(() => localStorage.getItem('ws-plant-draft'))).toBeNull();
 });
 
-test('Doctor selection is visible before routing and a content swipe returns to the selected plant @webkit', async ({ page }) => {
+test('Doctor tap marks the plant before routing and a content swipe returns to the picker with nothing selected @webkit', async ({ page }) => {
   await boot(page);
   await seed(page, [{ name: 'Aloe' }, { name: 'Pothos' }]);
   await page.evaluate(() => { location.hash = '#/doctor'; });
@@ -53,11 +53,12 @@ test('Doctor selection is visible before routing and a content swipe returns to 
   const initialBar = await progress.boundingBox();
   await plant.evaluate(button => {
     button.click();
-    window.pressedBeforeRoute = button.getAttribute('aria-pressed');
+    window.pressedBeforeRoute = String(button.classList.contains('picked'));
   });
   expect(await page.evaluate(() => window.pressedBeforeRoute)).toBe('true');
   await expect(page.locator('.doc-current')).toContainText('Pothos');
   await expect(page.locator('.show-choices .doc-current .thumb')).toBeVisible();
+  await settled(page);
   expect(await progress.boundingBox()).toEqual(initialBar);
   await expect(page.locator('.doc-step')).not.toHaveClass(/anim-fwd|anim-back/);
   const tabbarTop = await page.locator('.tabbar').evaluate(el => el.getBoundingClientRect().top);
@@ -69,8 +70,8 @@ test('Doctor selection is visible before routing and a content swipe returns to 
     Object.defineProperty(end, 'changedTouches', { value: [{ clientX: 170, clientY: 204 }] });
     body.dispatchEvent(end);
   });
-  await expect(plant).toHaveAttribute('aria-pressed', 'true');
-  await expect(plant.locator('.doc-plant-check')).toBeVisible();
+  await expect(plant).toBeVisible(); // 1.20 (Logan): back on the picker nothing stays selected, no check mark
+  expect(await page.locator('.doc-plant[aria-pressed], .doc-plant .doc-plant-check, .doc-plant.picked').count()).toBe(0);
   await expect(page.locator('.doc-step')).not.toHaveClass(/anim-fwd|anim-back/);
   expect(await page.locator('.tabbar').evaluate(el => el.getBoundingClientRect().top)).toBe(tabbarTop);
   expect(await page.locator('.doc-head').evaluate(el => el.getAnimations().length)).toBe(0);
