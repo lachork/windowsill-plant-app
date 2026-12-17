@@ -270,3 +270,21 @@ test('1.18.7: the tab bubble hugs each tab with even padding and never reaches a
     }
   }
 });
+
+test('1.20: the tab bubble is a glass leaf drawn to each tab, never stretched @webkit', async ({ page, errors }) => {
+  await installed(page);
+  for (const tab of ['today', 'doctor', 'settings']) {
+    await page.click(`[data-tab=${tab}]`);
+    await page.waitForFunction(() => !document.querySelector('.tab-glass').getAnimations().length);
+    const m = await page.evaluate(() => {
+      const a = document.querySelector('.tabbar a[aria-current="page"]'), svg = document.querySelector('.tab-glass svg.tab-leaf');
+      const r = svg.getBoundingClientRect(), t = a.getBoundingClientRect();
+      return { svgW: r.width, tabW: t.width, left: r.left - t.left, vb: svg.getAttribute('viewBox'), paths: svg.querySelectorAll('path').length };
+    });
+    expect(Math.abs(m.svgW - (m.tabW + 12))).toBeLessThan(1.5); // 6px past each side
+    expect(Math.abs(m.left + 6)).toBeLessThan(1.5);
+    expect(m.vb).toBe(`0 0 ${Math.round(m.svgW)} ${m.vb.split(' ')[3]}`); // drawn at its real size
+    expect(m.paths).toBeGreaterThanOrEqual(4);
+  }
+  expect(errors).toEqual([]);
+});

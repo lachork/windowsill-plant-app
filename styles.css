@@ -1689,6 +1689,17 @@ details.why { padding-left: 0; }
 .tabbar { --glass-fill: linear-gradient(165deg, #ffffffd0, #ffffff20 50%, #e7d8bd55), #efe6d4;
   --glass-rim: inset 0 1px 1px #fff, inset 0 -1px 2px #a7865a33, 0 1px 4px #4a361a1c; }
 .tab-glass { border-color: #c9b48f55; }
+/* 1.20: the bubble is a glass leaf (drawTabLeaf in app.js). The span keeps the tab's box for placement and the FLIP;
+   the leaf reaches 6px past each side and 3px above and below, and the box itself draws nothing. */
+.tabbar { --leaf-top: #fffaf0; --leaf-bottom: #ecdfc6; --leaf-shine: #ffffff; --leaf-line: #b89a6a55; --leaf-shadow: #4a361a26; }
+.tab-glass { background: none; border: 0; box-shadow: none; border-radius: 0; overflow: visible; }
+.tab-leaf-wrap { position: absolute; left: -6px; top: -3px; display: block; line-height: 0; }
+.tab-leaf { display: block; overflow: visible; filter: drop-shadow(0 1.5px 2.5px var(--leaf-shadow)); }
+.tab-leaf .leaf-top { stop-color: var(--leaf-top); }
+.tab-leaf .leaf-bottom { stop-color: var(--leaf-bottom); }
+.tab-leaf .leaf-shine { fill: none; stroke: var(--leaf-shine); stroke-width: 2.4; opacity: .9; }
+.tab-leaf .leaf-rib { fill: none; stroke: var(--leaf-line); stroke-width: 1.2; stroke-linecap: round; }
+.tab-leaf .leaf-edge { fill: none; stroke: var(--leaf-line); stroke-width: .9; }
 .tabbar a { font-family: var(--head); font-weight: 700; }
 .tabbar a[aria-current="page"] { color: var(--text); }
 .tabbar a[aria-current="page"] .ico { color: var(--terra-ink); }
@@ -1697,10 +1708,14 @@ details.why { padding-left: 0; }
   .tabbar { --glass-fill: linear-gradient(165deg, #fff3dc1e, #0000 50%, #e0b48a1c), #26241e;
     --glass-rim: inset 0 1px 1px #fff1d830, inset 0 -1px 2px #0008, 0 1px 5px #0005; }
   .tab-glass { border-color: #ffffff14; }
+  .tabbar { --leaf-top: #3a362d; --leaf-bottom: #26241e; --leaf-shine: #fff1d838; --leaf-line: #e0b48a30; --leaf-shadow: #0007; }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .tab-glass { background: var(--surface); border-color: var(--text); box-shadow: none; }
+  .tab-glass { background: none; }
+  .tabbar { --leaf-top: var(--surface); --leaf-bottom: var(--surface); --leaf-shine: transparent; --leaf-line: var(--text); --leaf-shadow: transparent; }
+  .tab-leaf .leaf-rib { display: none; } /* the line would cross the label */
 }
+@media (forced-colors: active) { .tab-leaf { display: none; } }
 
 /* Press feedback */
 @media (prefers-reduced-motion: no-preference) {

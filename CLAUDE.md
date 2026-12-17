@@ -56,7 +56,7 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   `--body`) for everything you tap, names in lists at 800. Small labels ("Step 2 of 4", settings groups, "Water")
   are Fraunces italic in clay, sentence case: no ALL CAPS.
 - Shapes: buttons are 12px rectangles; filter chips 10px; cards and lists 14px with a 1px hairline and a 3px ledge,
-  no drop shadows. Pills only for the tab bubble and the shelf name bubble. Section switches (plant page
+  no drop shadows. Pills only for the shelf name bubble; the tab bubble is a glass leaf (1.20). Section switches (plant page
   Overview/Care/History, Add/Edit steps) are underlines with a clay bar.
 - Windows: plant cards, the plant hero (no photo), the add/edit preview, the Plants welcome and the empty Today art
   share one background (`--win-*` vars, `.window-bg`): glass, two bars, cream sill. Small pot thumbnails get glass
@@ -359,6 +359,11 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   64px), and the bubble (`.tab-glass`, a real span in the nav) takes the selected tab's exact width, so its padding is even
   and it never reaches the next label (Logan: the fixed-width bubble almost touched "Plant doctor"). Moving between tabs
   is a transform-only FLIP (width set at once, translateX/scaleX animated, 380ms); none under reduced motion.
+- Leaf bubble (1.20, Logan: "the bubble should be the leaf, not anything additional"): `.tab-glass` draws nothing itself; it
+  holds one SVG (`drawTabLeaf`, `tabLeafPath`) of a leaf lying sideways (round base left, tip lifting up right, midrib),
+  redrawn at the selected tab's width + 12px whenever that width changes, never stretched. Warm linen glass via
+  `--leaf-*` vars (dark = evening); high contrast / reduced transparency = plain surface with a text-colored edge and
+  no midrib; forced colors hide it (the outline marks the tab). Rejected first: bubble + sprout, vine, extra leaves.
 - Toast: top of screen; bottom in the add/edit sheet and on plant detail (top would cover Back/Edit), lifted
   above the update banner when that shows (`body.has-update`).
 - Coming back to the app (visibilitychange) only re-renders if the day changed (`state.renderedDay`), so focus and

@@ -1128,6 +1128,24 @@ function onHashChange() {
 }
 // 1.18.7: the tab bubble fits the selected tab (its icon and label plus even padding). Its width is set
 // at once and a transform-only animation (FLIP) carries it from where it was: slide, resize, a slight squash.
+/* 1.20 (Logan): the tab bubble is a glass leaf lying sideways: round base on the left, tip lifting up to the right.
+   Drawn for the selected tab's exact size (numbers only, so trustedSVG is safe), never stretched. Colors are CSS vars. */
+function tabLeafPath(w, h) {
+  const n = x => Math.round(x * 10) / 10;
+  return `M6 ${n(h * .55)} C5 ${n(h * .18)} ${n(w * .3)} 2 ${n(w * .58)} 3 C${n(w * .8)} 4 ${n(w - 10)} ${n(h * .16)} ${n(w - 1)} ${n(h * .3)} ` +
+    `C${n(w - 8)} ${n(h * .66)} ${n(w * .78)} ${n(h - 2)} ${n(w * .52)} ${n(h - 1.5)} C${n(w * .24)} ${n(h - 1)} 7 ${n(h * .86)} 6 ${n(h * .55)} Z`;
+}
+function drawTabLeaf(glass, tabW, tabH) {
+  const w = Math.round(tabW + 12), h = Math.round(tabH + 6), d = tabLeafPath(w, h), n = x => Math.round(x * 10) / 10;
+  const rib = `M10 ${n(h * .56)} C${n(w * .35)} ${n(h * .5)} ${n(w * .65)} ${n(h * .42)} ${n(w - 8)} ${n(h * .32)}`;
+  glass.replaceChildren(trustedSVG(`<svg class="tab-leaf" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true" focusable="false">` +
+    `<defs><linearGradient id="tab-leaf-fill" x1="0" y1="0" x2=".25" y2="1"><stop offset="0" class="leaf-top"/><stop offset="1" class="leaf-bottom"/></linearGradient>` +
+    `<clipPath id="tab-leaf-clip"><path d="${d}"/></clipPath></defs>` +
+    `<path class="leaf-body" d="${d}" fill="url(#tab-leaf-fill)"/>` +
+    `<g clip-path="url(#tab-leaf-clip)"><path class="leaf-shine" d="${d}" transform="translate(0 1.2)"/><path class="leaf-rib" d="${rib}"/></g>` +
+    `<path class="leaf-edge" d="${d}"/></svg>`, 'tab-leaf-wrap'));
+}
+
 function placeTabGlass(animate) {
   const bar = $('.tabbar'), glass = bar && bar.querySelector('.tab-glass');
   if (!glass) return;
@@ -1138,6 +1156,7 @@ function placeTabGlass(animate) {
   const r = glass.getBoundingClientRect(), b = bar.getBoundingClientRect();
   const from = glass.dataset.placed && r.width ? { x: r.left - b.left - bar.clientLeft, w: r.width } : null;
   glass.getAnimations().forEach(a => a.cancel());
+  if (glass.dataset.leafW !== String(w)) { drawTabLeaf(glass, w, glass.offsetHeight || 50); glass.dataset.leafW = w; }
   glass.style.width = w + 'px';
   glass.style.transform = 'translateX(' + x + 'px)';
   glass.dataset.placed = '1';
