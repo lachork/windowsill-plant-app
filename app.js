@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.23.2';
+const APP_VERSION = '1.23.3';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -4764,15 +4764,34 @@ function runIntro() {
         animate(leaf.wrap, [{ transform: leaf.low }, { transform: 'rotate(0deg) scale(1)' }], 720, INTRO.perk + i * 110 + Math.abs(j - (part.leaves.length - 1) / 2) * 50, spring));
       return { el, x, y, w, to: svg.getBoundingClientRect() };
     });
-    if (!band) { // no band to settle into: the scene clears, and the middle example lands on the pot of the empty Home
+    if (!band) { // no windowsill band yet: the big window becomes the small window of the empty Home (1.23.3)
       const clear = [{ opacity: 1 }, { opacity: 0 }];
-      for (const el of [sky, panel, ...heroes.filter((p, i) => !(landing && i === 1)).map(p => p.el)]) animate(el, clear, 420, T, soft, 'forwards');
-      if (landing) {
-        const p = heroes[1];
-        animate(p.el, [{ transform: 'none' }, { transform: `translate(${p.to.left - p.x}px,${p.to.top - p.y}px) scale(${p.to.width / p.w})` }], D, T, glide);
+      const art = landing?.closest('.empty-art, .welcome-art'), win = art?.getBoundingClientRect();
+      if (!win) { // nothing to land on: the scene clears
+        for (const el of [sky, panel, ...heroes.map(p => p.el)]) animate(el, clear, 420, T, soft, 'forwards');
+        animate($('.tabbar'), [{ opacity: 0 }, { opacity: 1 }], 320, T + 100);
+        timer = setTimeout(finish, Math.max(0, T + 440 + late - now));
+        return;
       }
-      animate($('.tabbar'), [{ opacity: 0 }, { opacity: 1 }], 320, T + 100);
-      timer = setTimeout(finish, Math.max(0, T + (landing ? D + 40 : 440) + late - now));
+      // Logan: the example pot flew over the page and sat on the plant already drawn there. Now Home stays covered
+      // by paper until the last moment: the sky and the sill shrink onto its window, the middle pot goes with them,
+      // the two side pots are gone before anything moves far, and Home is uncovered only when everything lines up.
+      ov.style.background = 'var(--bg)';
+      sky.style.zIndex = 1; stage.style.zIndex = 2; // the window may sit lower than the big sill: the sky passes over the paper
+      const W = ov.clientWidth, ledgeEl = panel.querySelector('.intro-ledge'), sillH = win.height * .2, glassH = win.height - sillH;
+      animate(ov.querySelector('.intro-word'), clear, 200, T, 'ease-out');
+      heroes.forEach((p, i) => { if (i !== 1) animate(p.el, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.94)' }], 200, T, 'ease-out'); });
+      animate(sky, [{ transform: 'none' }, { transform: `translate(${win.left + win.width / 2 - W / 2}px,${win.top}px) scale(${win.width / W},${glassH / sillY})` }], D, T, glide);
+      ledgeEl.style.transformOrigin = '50% 0';
+      animate(ledgeEl, [{ transform: 'none' }, { transform: `translate(${win.left + win.width / 2 - W / 2}px,${win.top + glassH - sillY}px) scale(${win.width / W},${sillH / ledgeEl.offsetHeight})` }], D, T, glide);
+      const p = heroes[1];
+      animate(p.el, [{ transform: 'none' }, { transform: `translate(${p.to.left - p.x}px,${p.to.top - p.y}px) scale(${p.to.width / p.w})` }], D, T, glide);
+      const under = T + D - 150;
+      [...document.querySelectorAll('#main .today h1, #main .today .empty > *')].filter(el => el !== art).forEach((el, i) =>
+        animate(el, [{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], 400, under + 60 + i * 50));
+      animate($('.tabbar'), [{ opacity: 0 }, { opacity: 1 }], 320, under + 150);
+      animate(ov, clear, 140, T + D - 20, 'linear').onfinish = () => { ov.style.pointerEvents = 'none'; };
+      timer = setTimeout(finish, Math.max(0, under + 760 + late - now));
       return;
     }
 

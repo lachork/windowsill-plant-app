@@ -407,7 +407,11 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   120ms when everything lines up. Transform + opacity only.
 - Home with no plants (no `.sill`; 1.23.1, Logan: without plants the intro "looks empty"): three example pots stand
   in (monstera, pothos, snake plant, drawn by `potMarkup`, never saved). The middle one is a copy of the pot drawn on
-  the empty Home when that is on screen (`landing`) and lands on it while the scene clears; otherwise all three fade.
+  the empty Home when that is on screen (`landing`). 1.23.3 (Logan: the pot flew over the page and sat on the plant
+  already in the window; "a lot cleaner"): Home stays covered by paper (`ov` background) while the sky and the ledge
+  shrink onto Home's small window (`.empty-art`), the middle pot rides along, the side pots fade in the first 200ms,
+  and Home is uncovered only when everything lines up (same timing as the band ending). Never show Home under a
+  moving pot. No window to land on: all three fade.
   Not on Home (deep link, shortcut): fades out at once.
 - Tap (click, so the tap can't fall through) or any key ends it at once; cancelling every animation leaves the real
   Home as it is. The update banner waits until the overlay is gone.
