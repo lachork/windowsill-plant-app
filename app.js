@@ -4681,14 +4681,14 @@ function guessHemisphere() {
  * the Home band and every pot lands on the real one. Times are ms on the intro's own clock (the sun's animation); a
  * late start shifts this part, never the CSS. It plays in full under Reduce Motion (Logan's request). A tap or a
  * key ends it at once: cancelling every animation leaves the real Home as it is. */
-const INTRO = { pots: 300, color: 620, perk: 880, settle: 2180, move: 600 };
+const INTRO = { pots: 350, color: 900, perk: 1350, settle: 3350, move: 700 }; // 1.23.4: slower (Logan: too fast for the sun and plants to shine)
 function runIntro() {
   const ov = document.getElementById('intro');
   if (!ov) return;
   const anims = [];
-  let done = false, timer = null;
+  let done = false, timer = null, endTimer = null;
   const finish = () => {
-    if (done) return; done = true; clearTimeout(timer);
+    if (done) return; done = true; clearTimeout(timer); clearTimeout(endTimer);
     anims.forEach(a => { try { a.cancel(); } catch (e) { /* ignore */ } });
     ov.remove();
     document.removeEventListener('keydown', finish, true);
@@ -4696,13 +4696,13 @@ function runIntro() {
   };
   ov.addEventListener('click', finish);            // click (not pointerdown) so the tap can't fall through to a button
   document.addEventListener('keydown', finish, true);
-  if (!ov.animate) { timer = setTimeout(finish, 2600); return; }
+  if (!ov.animate) { timer = setTimeout(finish, 4000); return; }
   const started = performance.now();
   const clock = () => Number(ov.querySelector('.intro-orbit')?.getAnimations?.()[0]?.currentTime) || performance.now() - started;
   const enter = () => {
     if (done) return;
     if (!state.renderedDay && performance.now() - started < 4000) { timer = setTimeout(enter, 30); return; }
-    const now = clock(), late = Math.min(1500, Math.max(0, now - INTRO.pots));
+    let now = clock(); const late = Math.min(1500, Math.max(0, now - INTRO.pots));
     const arrive = 'cubic-bezier(.2,.9,.25,1)', spring = 'cubic-bezier(.3,1.45,.45,1)', glide = 'cubic-bezier(.6,0,.2,1)', soft = 'cubic-bezier(.4,0,.2,1)';
     const animate = (el, frames, duration, at, easing = arrive, fill = 'both') => {
       const animation = el.animate(frames, { duration, delay: Math.max(0, at + late - now), easing, fill });
@@ -4714,7 +4714,7 @@ function runIntro() {
       animate(ov, [{ opacity: 1 }, { opacity: 0 }], 320, now - late, 'ease-out').onfinish = finish;
       return;
     }
-    const ledge = sill?.querySelector('.ledge')?.getBoundingClientRect();
+    let ledge = sill?.querySelector('.ledge')?.getBoundingClientRect();
     const sky = ov.querySelector('.intro-sky'), panel = ov.querySelector('.intro-panel');
     const sillY = panel.getBoundingClientRect().top - ov.getBoundingClientRect().top;
     const T = INTRO.settle, D = INTRO.move;
@@ -4758,16 +4758,24 @@ function runIntro() {
       el.className = 'intro-pot'; el.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
       const lit = copy(svg, i, false), shade = copy(svg, i + 'd', true);
       el.append(lit.svg, shade.svg); stage.append(el);
-      animate(el, [{ opacity: 0 }, { opacity: 1 }], 220, INTRO.pots, 'linear');
-      animate(shade.svg, [{ opacity: 1 }, { opacity: 0 }], 700, INTRO.color + i * 90, soft);
+      animate(el, [{ opacity: 0 }, { opacity: 1 }], 320, INTRO.pots, 'linear');
+      animate(shade.svg, [{ opacity: 1 }, { opacity: 0 }], 1000, INTRO.color + i * 140, soft);
       for (const part of [lit, shade]) part.leaves.forEach((leaf, j) =>
-        animate(leaf.wrap, [{ transform: leaf.low }, { transform: 'rotate(0deg) scale(1)' }], 720, INTRO.perk + i * 110 + Math.abs(j - (part.leaves.length - 1) / 2) * 50, spring));
-      return { el, x, y, w, to: svg.getBoundingClientRect() };
+        animate(leaf.wrap, [{ transform: leaf.low }, { transform: 'rotate(0deg) scale(1)' }], 900, INTRO.perk + i * 150 + Math.abs(j - (part.leaves.length - 1) / 2) * 60, spring));
+      return { el, x, y, w, svg };
     });
+    // The ending measures Home when it starts, not now: Home may still be arriving (fonts, a card, its own entrance),
+    // and a pot must land exactly on its real pot (1.23.4).
+    const ending = () => {
+    if (done) return;
+    now = clock();
+    ledge = sill?.querySelector('.ledge')?.getBoundingClientRect() || ledge;
+    for (const p of heroes) p.to = p.svg.getBoundingClientRect();
+    if (band && heroes.some(p => !p.to.width)) { animate(ov, [{ opacity: 1 }, { opacity: 0 }], 320, T, 'ease-out').onfinish = finish; return; } // Home was redrawn meanwhile
     if (!band) { // no windowsill band yet: the big window becomes the small window of the empty Home (1.23.3)
       const clear = [{ opacity: 1 }, { opacity: 0 }];
       const art = landing?.closest('.empty-art, .welcome-art'), win = art?.getBoundingClientRect();
-      if (!win) { // nothing to land on: the scene clears
+      if (!win || !win.width) { // nothing to land on: the scene clears
         for (const el of [sky, panel, ...heroes.map(p => p.el)]) animate(el, clear, 420, T, soft, 'forwards');
         animate($('.tabbar'), [{ opacity: 0 }, { opacity: 1 }], 320, T + 100);
         timer = setTimeout(finish, Math.max(0, T + 440 + late - now));
@@ -4809,6 +4817,8 @@ function runIntro() {
     animate($('.tabbar'), [{ opacity: 0 }, { opacity: 1 }], 320, under + 150);
     animate(ov, [{ opacity: 1 }, { opacity: 0 }], 120, T + D - 20, 'linear').onfinish = () => { ov.style.pointerEvents = 'none'; };
     timer = setTimeout(finish, Math.max(0, under + 660 + late - now)); // after the last piece of Home has settled
+    };
+    endTimer = setTimeout(ending, Math.max(0, T + late - now));
   };
   enter();
 }

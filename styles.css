@@ -488,27 +488,28 @@ body::before { /* sits under the black-translucent iOS status bar so it never sh
    right now, the plants take color and lift toward the light, the name rises, and the window settles into the Home
    band. At night and in the dark theme it is the moon, and the sky stays dark. Markup: tools/make_intro.py. The
    sky, sun and name are CSS (they play before the script loads); app.js runIntro() adds her plants and the ending.
-   It plays in full under Reduce Motion too (Logan's request). Transform + opacity only. */
+   It plays in full under Reduce Motion too (Logan's request). Transform + opacity only.
+   1.23.4: about 4s instead of 2.8s (Logan: too fast for the sun and the plants to shine). */
 .intro { --soft: cubic-bezier(.4, 0, .2, 1); --sill-y: 60%; --orb-a: #fff6d6; --orb-b: #ffe08a; --orb-c: #ffc45e;
   position: fixed; inset: 0; z-index: 200; overflow: hidden; cursor: pointer; }
 .intro-sky { position: absolute; left: 0; right: 0; top: 0; height: var(--sill-y); overflow: hidden; transform-origin: 50% 0; will-change: transform; }
 .intro-sky > div { position: absolute; inset: 0; }
 .intro-day { background: radial-gradient(90% 80% at 84% 0%, var(--sky-sun), transparent 62%), linear-gradient(var(--sky-a), var(--sky-b)); }
-.intro-dusk { background: radial-gradient(90% 80% at 60% 100%, #ffcf9a, transparent 62%), linear-gradient(#b9a3c9, #f6c9a4); animation: ifade 750ms var(--soft) 850ms both; }
-.intro-night { background: radial-gradient(90% 70% at 50% 100%, #2a4a63, transparent 60%), linear-gradient(#0d1f2b, #14283d); animation: ifade 700ms var(--soft) 300ms both; }
-.intro-orbit { will-change: transform; animation: irise 1500ms cubic-bezier(.3, .7, .2, 1) 200ms both; }
+.intro-dusk { background: radial-gradient(90% 80% at 60% 100%, #ffcf9a, transparent 62%), linear-gradient(#b9a3c9, #f6c9a4); animation: ifade 1100ms var(--soft) 1300ms both; }
+.intro-night { background: radial-gradient(90% 70% at 50% 100%, #2a4a63, transparent 60%), linear-gradient(#0d1f2b, #14283d); animation: ifade 1100ms var(--soft) 400ms both; }
+.intro-orbit { will-change: transform; animation: irise 2300ms cubic-bezier(.35, .6, .25, 1) 250ms both; }
 .intro-orb { position: absolute; left: calc(50% - 105px); top: calc(100% - 70px); width: 210px; height: 210px; border-radius: 50%; will-change: transform, opacity;
   background: radial-gradient(circle, var(--orb-a) 0, var(--orb-b) 38%, var(--orb-c) 52%, color-mix(in srgb, var(--orb-c) 33%, transparent) 60%, transparent 72%);
-  animation: iorb 400ms ease-in 1700ms both; }
+  animation: iorb 550ms ease-in 2550ms both; }
 .intro-bars { background:
   linear-gradient(90deg, transparent calc(50% - 1.5px), var(--win-bar) calc(50% - 1.5px), var(--win-bar) calc(50% + 1.5px), transparent calc(50% + 1.5px)),
   linear-gradient(transparent calc(63% - 2px), var(--win-bar) calc(63% - 2px), var(--win-bar) calc(63% + 2px), transparent calc(63% + 2px)); }
 .intro-panel { position: absolute; left: 0; right: 0; top: var(--sill-y); height: 100%; background: var(--bg); will-change: transform; }
 .intro-ledge { height: 14px; background: linear-gradient(var(--sill-edge) 0 3px, var(--sill) 3px); }
-.intro-dark { position: absolute; inset: 0; background: #0c1b24; animation: ifade 800ms var(--soft) 350ms both; }
+.intro-dark { position: absolute; inset: 0; background: #0c1b24; animation: ifade 1150ms var(--soft) 450ms both; }
 .intro-word { position: absolute; left: 0; right: 0; top: 64px; margin: 0; text-align: center; overflow: hidden; white-space: nowrap;
   font: 600 min(52px, 13.4vw)/1.25 'Fraunces', serif; letter-spacing: -.02em; color: var(--green-ink); }
-.intro-word span { display: inline-block; animation: iletter 560ms cubic-bezier(.2, 1.1, .3, 1) calc(1300ms + var(--i) * 34ms) both; }
+.intro-word span { display: inline-block; animation: iletter 700ms cubic-bezier(.2, 1.1, .3, 1) calc(2050ms + var(--i) * 45ms) both; }
 .intro-pots { position: absolute; inset: 0; pointer-events: none; }
 .intro-pot { position: absolute; transform-origin: 0 0; will-change: transform, opacity; }
 .intro-pot svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
