@@ -635,3 +635,140 @@ test('A43 installed iPhone: a resize while the search field has focus keeps the 
   await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
   expect(await shell()).toBe(before);
 });
+
+/* ---- 1.20.1 run-through (after Home = Today + Plants, the back stack and screen transitions) ---- */
+const zonedJune = () => require('./helpers').zoned('2028-06-10T09:00', 'America/New_York');
+const installedPhone = page => page.addInitScript(() => {
+  Object.defineProperty(navigator, 'standalone', { get: () => true });
+  Object.defineProperty(Screen.prototype, 'height', { get: () => innerHeight });
+  Object.defineProperty(Screen.prototype, 'width', { get: () => innerWidth });
+});
+const mainTop = page => page.evaluate(() => Math.round(appScroller() === window ? scrollY : document.querySelector('main').scrollTop));
+
+test('A44 Back after deleting a plant never lands on "Plant not found"', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  await seed(page, [{ name: 'Fern' }, { name: 'Ivy' }]);
+  await page.locator('a.card', { hasText: 'Ivy' }).click();
+  await page.click('a[aria-label="Edit Ivy"]');
+  await page.locator('.sheet button', { hasText: 'Delete' }).first().click();
+  await page.locator('dialog[open] button', { hasText: 'Delete' }).click();
+  await expect(page.locator('h1.greet')).toBeVisible();
+  await page.goBack(); // the deleted plant's page is still in the back stack
+  await expect(page.locator('h1.greet')).toBeVisible();
+  await expect(page.getByText('Plant not found')).toHaveCount(0);
+  expect(await page.evaluate(() => route().name)).toBe('today');
+  // A link to a plant that never existed still says so.
+  await page.evaluate(() => { location.hash = '#/plant/nope'; });
+  await expect(page.getByText('Plant not found')).toBeVisible();
+});
+
+for (const installed of [true, false]) test(`A45 Home keeps her place after plant -> check-up -> Back -> Back; a plant page opens at its top again (${installed ? 'installed iPhone' : 'browser tab'})`, async ({ page, errors }) => {
+    if (installed) await installedPhone(page);
+    await boot(page, { time: '2027-06-10T09:00' });
+    await seed(page, Array.from({ length: 24 }, (_, i) => ({ name: 'Plant ' + (i + 1), log: [{ type: 'water', date: '2027-06-09' }] })));
+    const card = page.locator('a.card', { hasText: 'Plant 20' });
+    await card.scrollIntoViewIfNeeded();
+    const top = await mainTop(page);
+    expect(top).toBeGreaterThan(300);
+    await card.click();
+    await expect(page.locator('h1')).toHaveText('Plant 20');
+    await page.evaluate(() => appScroller().scrollTo(0, 0));
+    await page.goBack();
+    await expect(page.locator('h1.greet')).toBeVisible();
+    expect(await mainTop(page)).toBe(top);
+    await card.click();                       // the browser's own scroll restore used to leave this page part-way down
+    await expect(page.locator('h1')).toHaveText('Plant 20');
+    expect(await mainTop(page)).toBe(0);
+    await page.getByText('Something wrong?').click();
+    await expect(page.locator('h1')).toHaveText('What do you see?');
+    await page.goBack();
+    await expect(page.locator('h1')).toHaveText('Plant 20');
+    await page.goBack();
+    await expect(page.locator('h1.greet')).toBeVisible();
+    expect(await mainTop(page)).toBe(top);    // was 0
+    await page.click('.tabbar a[data-tab=settings]');
+    await page.click('.tabbar a[data-tab=today]'); // a tab tap starts Home at the top
+    expect(await mainTop(page)).toBe(0);
+});
+
+test('A46 Check soil with a watering day and a soil answer: one Undo takes back both', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const [id] = await seed(page, [{ name: 'Fern', waterUnknown: true, acquiredDate: '2027-06-10' }]);
+  await page.evaluate(id => { checkSoil(byId(id)); }, id);
+  await page.locator('dialog[open] label', { hasText: 'Yesterday' }).click();
+  await page.locator('dialog[open] label', { hasText: 'Damp' }).click();
+  await page.locator('dialog[open] button', { hasText: 'Save' }).click();
+  await expect.poll(() => page.evaluate(id => [byId(id).log.length, byId(id).observations.length], id)).toEqual([1, 1]);
+  await page.locator('#toast button', { hasText: 'Undo' }).click();
+  await expect.poll(() => page.evaluate(id => [byId(id).log.length, byId(id).observations.length, byId(id).snoozeUntil], id)).toEqual([0, 0, null]);
+  expect(await page.evaluate(id => needsSoilCheck(byId(id)), id)).toBe(true);
+});
+
+test('A47 every plant archived: Home and Plant doctor say so instead of "no matches"', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  await seed(page, [{ name: 'Fern', archived: { date: '2027-06-01', reason: 'gifted' } }]);
+  await expect(page.locator('.grid-empty')).toHaveText('All your plants are archived.');
+  await page.getByRole('button', { name: 'Show archived plants' }).click();
+  await expect(page.locator('a.card', { hasText: 'Fern' })).toBeVisible();
+  await page.click('.tabbar a[data-tab=doctor]');
+  await expect(page.locator('.doc-count')).toHaveText('No plants on your windowsill right now.');
+});
+
+test('A48 pot bubble never mentions a question mark the pot does not show; Plant doctor search finds a scanned name', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const [id] = await seed(page, [{ name: 'Sword', sci: 'Polystichum munitum', acquiredDate: '2027-06-01' }, { name: 'Ivy' }]);
+  await page.evaluate(id => { location.hash = '#/plant/' + id; }, id);
+  await page.click('.detail-pot');
+  await expect(page.locator('.pot-tip')).toHaveText('The bar is empty: no watering is logged yet.');
+  expect(await page.locator('.detail-pot svg text').count()).toBe(0);
+  await page.click('.tabbar a[data-tab=doctor]');
+  await page.fill('.doc-search', 'polystichum');
+  await expect(page.locator('.doc-plant')).toHaveCount(1);
+});
+
+/* ---- 1.20.2: the five ideas from the run-through (Logan: "go for all of them") ---- */
+test('A49 tapping the Home tab while on Home scrolls to the top and adds no history entry', async ({ page, errors }) => {
+  await installedPhone(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' }); // instant scroll, so the test doesn't wait on smooth scrolling
+  await boot(page, { time: '2027-06-10T09:00' });
+  await seed(page, Array.from({ length: 24 }, (_, i) => ({ name: 'Plant ' + (i + 1), log: [{ type: 'water', date: '2027-06-09' }] })));
+  await page.locator('a.card', { hasText: 'Plant 20' }).scrollIntoViewIfNeeded();
+  expect(await mainTop(page)).toBeGreaterThan(300);
+  const len = await page.evaluate(() => history.length);
+  await page.click('.tabbar a[data-tab=today]');
+  await expect.poll(() => mainTop(page)).toBe(0);
+  expect(await page.evaluate(() => [history.length, location.hash])).toEqual([len, '']);
+  // From a plant page, the Home tab still goes Home.
+  await page.locator('a.card').first().click();
+  await page.click('.tabbar a[data-tab=today]');
+  await expect(page.locator('h1.greet')).toBeVisible();
+});
+
+test('A50 deleting her only watering entry brings back the "?" and Check soil (no empty bar with "Water in N days")', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const [id] = await seed(page, [{ name: 'Fern', waterEveryDays: 7, acquiredDate: '2027-06-01', log: [{ type: 'water', date: '2027-06-08' }, { type: 'mist', date: '2027-06-09' }] }]);
+  await page.evaluate(id => { const p = byId(id); changeLog(p, p.log[0], true); }, id);
+  await page.locator('dialog[open] button', { hasText: 'Delete' }).click();
+  await expect.poll(() => page.evaluate(id => [byId(id).log.length, needsSoilCheck(byId(id))], id)).toEqual([1, true]);
+  await expect(page.locator('.shelf-pot svg text')).toHaveText('?');
+  await expect(page.locator('.care-list')).toContainText('Check soil');
+  await page.reload(); // it is saved, not only in memory
+  await page.waitForFunction(() => typeof state !== 'undefined' && state.plants.length);
+  expect(await page.evaluate(id => needsSoilCheck(byId(id)), id)).toBe(true);
+});
+
+test('A51 the card menu offers Feed only in the growing season; room chips skip rooms that only archived plants use', async ({ page, errors }) => {
+  await boot(page, { time: '2027-12-10T09:00' }); // winter, north
+  await seed(page, [{ name: 'Fern', room: 'Kitchen' }, { name: 'Ivy', room: 'Attic', archived: { date: '2027-06-01', reason: 'gifted' } }]);
+  await expect(page.locator('.room-strip .chip:visible')).toHaveText(['All rooms', 'Kitchen']);
+  await page.locator('.plant-more').first().click();
+  await expect(page.locator('dialog[open]')).toContainText('Water');
+  await expect(page.locator('dialog[open] button', { hasText: 'Feed' })).toHaveCount(0);
+  await page.locator('dialog[open] button', { hasText: 'Cancel' }).click();
+  await page.evaluate(() => { state.filter.status = 'archived'; render(false); });
+  await expect(page.locator('.room-strip .chip:visible')).toHaveText(['All rooms', 'Attic']);
+  await page.evaluate(() => { state.filter.status = 'all'; });
+  await page.clock.setSystemTime(zonedJune()); await page.evaluate(() => render(false));
+  await page.locator('.plant-more').first().click();
+  await expect(page.locator('dialog[open] button', { hasText: 'Feed' })).toHaveCount(1);
+});
