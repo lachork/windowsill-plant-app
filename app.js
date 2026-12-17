@@ -1331,38 +1331,56 @@ function checkForUpdate() { // on return to the app, at most once a minute
   upd.lastCheck = Date.now(); upd.reg.update().catch(() => {});
 }
 function onAppHidden() { upd.hiddenAt = Date.now(); state.calmSeen = null; } // next visit greets her again
-/* "All caught up" (1.20): pops in (scale + fade), stays CALM_HOLD ms, then fades and the plants below glide up into its
- * place (FLIP, transform only). Waits for the launch intro. Gone for the rest of the visit (state.calmSeen). */
-const CALM_HOLD = 3200;
+/* "All caught up" (1.20, Logan: "play on the plants theme"): the card rises, a sprout grows in its badge (stem, then two
+ * leaves unfurl), the words settle and a little vine runs along the bottom edge, its leaves opening one by one. After
+ * CALM_HOLD the vine folds up, a few leaves drift off and the card floats away like a leaf; the plants below glide up
+ * into its place (FLIP). CSS keyframes in styles.css ("calm-" names), transform/opacity only. The card stays hidden
+ * until the launch intro is gone, so it never flashes first. Once per visit (state.calmSeen, reset when hidden).
+ * Reduced motion: shown still, never leaves. */
+const CALM_HOLD = 3400, CALM_IN = 1500, CALM_OUT = 820;
+const CALM_SPROUT = '<svg viewBox="0 0 44 44" aria-hidden="true"><circle class="calm-badge" cx="22" cy="22" r="22"/>' +
+  '<path class="calm-soil" d="M13 33.5h18"/><path class="calm-stem" d="M22 33V19"/>' +
+  '<path class="calm-leaf l" d="M22 26c-7 .4-10.4-4.2-10-10 6.2-.3 10 3.4 10 10z"/>' +
+  '<path class="calm-leaf r" d="M22 21c.2-7.6 4.6-11.6 11.4-11.4.3 7.2-4.2 11.4-11.4 11.4z"/></svg>';
+const CALM_VINE = '<svg viewBox="0 0 320 22" preserveAspectRatio="none" aria-hidden="true">' +
+  '<path class="calm-vine-line" d="M-2 15c26-9 40 6 66 0s40-10 66-2 40 6 66-2 40-8 66 0 40 4 60-2"/>' +
+  [[38, 10, -30], [96, 14, 150], [150, 8, -25], [210, 14, 155], [262, 9, -35], [298, 12, 150]].map(([x, y, r], i) =>
+    `<g transform="translate(${x} ${y}) rotate(${r})"><path class="calm-vine-leaf" style="--i:${i}" d="M0 0c4-7 12-8 17-5-3 6-10 8-17 5z"/></g>`).join('') +
+  '</svg>';
 let calmTimer = 0;
+function calmCard(done) {
+  return h('div', { class: 'pad calm-wrap' },
+    h('div', { class: 'calm calm-slim', role: 'status' }, trustedSVG(CALM_SPROUT, 'calm-sprout'),
+      h('div', { class: 'calm-words' }, h('strong', { text: 'All caught up!' }),
+        h('p', { text: done ? 'You completed ' + plural(done, 'task') + ' today.' : 'Nothing needs your attention today.' })),
+      trustedSVG(CALM_VINE, 'calm-vine')),
+    ...[0, 1, 2].map(i => h('span', { class: 'calm-drift', style: '--i:' + i, 'aria-hidden': 'true' })));
+}
 function playCalm(wrapEl) {
-  if (!wrapEl.isConnected || reduceMotion() || !wrapEl.animate) return;
-  if (document.getElementById('intro')) { setTimeout(() => playCalm(wrapEl), 200); return; }
-  const card = wrapEl.firstChild, ease = 'cubic-bezier(.2,.85,.25,1.15)';
-  if (!wrapEl.dataset.popped) {
-    wrapEl.dataset.popped = '1';
-    card.animate([{ opacity: 0, transform: 'translateY(8px) scale(.92)' }, { opacity: 1, transform: 'none' }], { duration: 460, easing: ease, fill: 'backwards' });
-    card.querySelector('.ico')?.animate([{ transform: 'scale(.4) rotate(-20deg)' }, { transform: 'none' }], { duration: 520, delay: 120, easing: ease, fill: 'backwards' });
-  }
-  clearTimeout(calmTimer);
+  if (!wrapEl.isConnected) return;
+  if (reduceMotion()) { wrapEl.classList.add('calm-on'); return; }
+  if (document.getElementById('intro')) { setTimeout(() => playCalm(wrapEl), 60); return; }
+  if (calmTimer) { wrapEl.classList.add('calm-on'); return; } // re-rendered while it shows: no second entrance
+  wrapEl.classList.add('calm-on', 'calm-play');
   calmTimer = setTimeout(() => {
     calmTimer = 0;
-    if (!wrapEl.isConnected) return; // she left Home first: it plays again next time
+    const el = document.querySelector('#main .calm-wrap');
+    if (!el) return; // she left Home first: it plays again next time
     state.calmSeen = todayKey();
-    const out = card.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-6px) scale(.96)' }], { duration: 260, easing: 'ease-in', fill: 'forwards' });
-    out.finished.then(() => {
-      if (!wrapEl.isConnected) return;
-      const scroller = appScroller(), before = new Map(), after = [...wrapEl.parentNode.children].filter(el => el !== wrapEl && el.compareDocumentPosition(wrapEl) & Node.DOCUMENT_POSITION_PRECEDING);
-      after.forEach(el => before.set(el, el.getBoundingClientRect().top));
-      const above = wrapEl.getBoundingClientRect().bottom < 0, height = wrapEl.offsetHeight;
-      wrapEl.remove();
+    el.classList.remove('calm-play'); el.classList.add('calm-leave');
+    setTimeout(() => {
+      if (!el.isConnected) return;
+      const scroller = appScroller(), before = new Map(), after = [...el.parentNode.children].filter(x => x !== el && x.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING);
+      after.forEach(x => before.set(x, x.getBoundingClientRect().top));
+      const above = el.getBoundingClientRect().bottom < 0, height = el.offsetHeight;
+      el.remove();
       if (above) { scroller.scrollBy(0, -height); return; } // scrolled past it: keep what she is looking at still
-      after.forEach(el => {
-        const dy = before.get(el) - el.getBoundingClientRect().top;
-        if (dy) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.22,.78,.24,1)' });
+      after.forEach(x => {
+        const dy = before.get(x) - x.getBoundingClientRect().top;
+        if (dy) x.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 480, easing: 'cubic-bezier(.22,.78,.24,1)' });
       });
-    }, () => {});
-  }, CALM_HOLD);
+    }, CALM_OUT);
+  }, CALM_IN + CALM_HOLD);
 }
 function onAppVisible() { // an app left open picks up a downloaded update when she comes back (after 30s away, not mid-task)
   if (upd.ready && upd.hiddenAt && Date.now() - upd.hiddenAt > 30e3 && !isBusy()) { reloadForUpdate(); return true; }
@@ -1760,9 +1778,7 @@ function viewToday(previous) {
     // 1.20: nothing to do is one quiet line, not a section: her plants below fill the screen. Logan: it pops in when
     // Home opens, then glides away (once per visit; reduced motion keeps it still and on screen).
     if (state.calmSeen !== todayKey()) {
-      const calm = h('div', { class: 'pad calm-wrap' }, h('div', { class: 'calm calm-slim', role: 'status' }, icon('check'),
-        h('div', null, h('strong', { text: 'All caught up!' }),
-          h('p', { text: done ? 'You completed ' + plural(done, 'task') + ' today.' : 'Nothing needs your attention today.' }))));
+      const calm = calmCard(done);
       wrap.append(calm);
       setTimeout(() => playCalm(calm), 0);
     }

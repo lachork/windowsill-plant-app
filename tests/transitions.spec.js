@@ -21,11 +21,11 @@ test('a plant card grows into the plant page; Back slides; reduced motion has no
 test('All caught up pops in, then glides away and stays gone for the visit', async ({ page, errors }) => {
   await boot(page, { time: '2027-05-10T09:00' });
   await seed(page, [{ name: 'Aloe', waterEveryDays: 7, acquiredDate: '2027-05-10' }]);
-  await page.evaluate(() => { location.hash = '#/settings'; });
-  await page.evaluate(() => { location.hash = '#/today'; });
   await expect(page.locator('.calm')).toContainText('All caught up');
+  await expect(page.locator('.calm-wrap.calm-play')).toHaveCount(1); // hidden until the intro is gone, then plays once
   expect(await page.locator('.calm').evaluate(el => el.getAnimations().length)).toBeGreaterThan(0);
-  await page.clock.runFor(3200 + 300);
+  expect(await page.locator('.calm-sprout .calm-leaf').count()).toBe(2);
+  await page.clock.runFor(1500 + 3400 + 900);
   await expect(page.locator('.calm')).toHaveCount(0);
   await page.evaluate(() => render());
   await expect(page.locator('.calm')).toHaveCount(0);

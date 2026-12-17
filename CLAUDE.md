@@ -98,9 +98,12 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   call `settled(page)` (helpers.js). Reduced motion: none. Test: tests/transitions.spec.js.
 - Plant doctor picker (1.20, Logan): no check mark and no lasting selection; a tap marks `.picked` only for the glide,
   then step 2 slides in from the right (Back slides from the left).
-- "All caught up" (1.20, `playCalm`): pops in when Home shows it, stays `CALM_HOLD` (3.2s), fades, and the content below
-  glides up (FLIP). Gone for the rest of the visit (`state.calmSeen`, reset when the app is hidden). Reduced motion: it
-  stays, still.
+- "All caught up" (1.20, `calmCard`/`playCalm`, Logan: "play on the plants theme"): hidden until the launch intro is gone
+  (no flash), then the card rises, a sprout grows in its badge (stem, two leaves unfurl and sway), the words settle and a
+  vine runs along the bottom edge (a card-colored cover slides off it) with leaves budding one by one. After `CALM_HOLD`
+  the vine folds, three leaves drift off and the card floats away; the content below glides up (FLIP). CSS keyframes
+  `calm-*`. Gone for the rest of the visit (`state.calmSeen`, reset when the app is hidden); a re-render while it shows
+  doesn't replay it. Reduced motion: it stays, still.
 - A plant named by its type (`namedAsType`: species name, botanical or alias) shows no repeated type line on its card
   or plant page.
 - Plant photo hero (1.20, Logan: "smooshed", only a slice showed): starts under the status bar, about square
