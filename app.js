@@ -4780,7 +4780,7 @@ function runIntro() {
       sky.style.zIndex = 1; stage.style.zIndex = 2; // the window may sit lower than the big sill: the sky passes over the paper
       const W = ov.clientWidth, ledgeEl = panel.querySelector('.intro-ledge'), sillH = win.height * .2, glassH = win.height - sillH;
       animate(ov.querySelector('.intro-word'), clear, 200, T, 'ease-out');
-      heroes.forEach((p, i) => { if (i !== 1) animate(p.el, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.94)' }], 200, T, 'ease-out'); });
+      heroes.forEach((p, i) => { if (i !== 1) animate(p.el, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.94)' }], 200, T, 'ease-out', 'forwards'); }); // forwards only: filling backwards showed the side pots before the middle one (Logan)
       animate(sky, [{ transform: 'none' }, { transform: `translate(${win.left + win.width / 2 - W / 2}px,${win.top}px) scale(${win.width / W},${glassH / sillY})` }], D, T, glide);
       ledgeEl.style.transformOrigin = '50% 0';
       animate(ledgeEl, [{ transform: 'none' }, { transform: `translate(${win.left + win.width / 2 - W / 2}px,${win.top + glassH - sillY}px) scale(${win.width / W},${sillH / ledgeEl.offsetHeight})` }], D, T, glide);

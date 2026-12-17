@@ -61,6 +61,17 @@ test('intro with no plants shows three example plants; the middle one lands on t
   await page.waitForSelector('.intro-pot');
   await expect(page.locator('.intro-pot')).toHaveCount(3);
   expect(await page.evaluate(() => document.querySelectorAll('.intro-pot .pl').length)).toBeGreaterThan(5); // leaves that lift
+  // all three arrive together (1.23.4: the side pots used to show before the middle one)
+  const together = await page.evaluate(() => [...document.querySelectorAll('.intro-pot')].map(el => {
+    const fadeIn = el.getAnimations().find(a => a.effect.getKeyframes()[0]?.opacity === '0');
+    for (const a of el.getAnimations()) a.pause();
+    fadeIn.currentTime = fadeIn.effect.getComputedTiming().delay + 110; // halfway through the 220ms fade
+    const o = Number(getComputedStyle(el).opacity);
+    for (const a of el.getAnimations()) a.play();
+    return o;
+  }));
+  expect(together[0]).toBeGreaterThan(.2); expect(together[0]).toBeLessThan(.8);
+  expect(Math.abs(together[0] - together[1])).toBeLessThan(.01); expect(Math.abs(together[2] - together[1])).toBeLessThan(.01);
   const gap = await page.evaluate(() => {
     const el = document.querySelectorAll('.intro-pot')[1];
     const move = el.getAnimations().find(a => a.effect.getKeyframes()[1]?.transform?.includes('translate'));
