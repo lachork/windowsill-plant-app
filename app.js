@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.19.0';
+const APP_VERSION = '1.19.1';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -88,7 +88,9 @@ const ICONS = {
   feed: '<path class="duo" d="M7 21h10l-1-9H8Z"/><path d="M12 12V8"/><path d="M12 8c0-2.5 2-4 4.5-4C16.5 6.5 14.5 8 12 8Z"/>',
   mist: '<path d="M4 14h.01M8 10h.01M8 18h.01M12 14h.01M16 10h.01M16 18h.01M20 14h.01"/><path d="M4 6h16"/>',
   repot: '<path class="duo" d="M5 9h14l-1.5 12h-11Z"/><path d="M3 9h18"/><path d="M12 9V3M9 6l3-3 3 3"/>',
-  note: '<path d="M4 20h4L19 9l-4-4L4 16Z"/><path d="M13.5 6.5l4 4"/>',
+  note: '<path class="duo" d="M6 3h12v18H6Z"/><path d="M9.5 8h5M9.5 12h5M9.5 16h3"/>', // 1.19.1: a notepad (the pencil means Edit)
+  sun: '<circle class="duo" cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M2.5 12h2M19.5 12h2M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+  leafscan: '<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path class="duo" d="M8 16c0-4.4 3-7.5 8-8 0 5-3 8-8 8Z"/><path d="M8 16l4.5-4.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   back: '<path d="M15 18l-6-6 6-6"/>',
   next: '<path d="M9 18l6-6-6-6"/>',
@@ -398,7 +400,7 @@ const thumbOf = p => p.thumbId ? [p.thumbId, null] : p.thumb ? [null, p.thumb] :
 const state = {
   plants: [],
   settings: { winterMode: 'auto', hemisphere: 'north', reminderTime: '09:00', calendarMode: 'daily' },
-  meta: { lastBackup: null, firstUse: null, backupNudgeUntil: null, lastIcsExport: null, plantnetConsent: null, noteSeen: null },
+  meta: { lastBackup: null, firstUse: null, backupNudgeUntil: null, lastIcsExport: null, plantnetConsent: null, noteSeen: null, plantTipSeen: null },
   filter: collectionPrefs(),
   todayReturn: null,
   doctor: null,           // the check-up in progress (docFresh(), set below the check-up code)
@@ -1052,7 +1054,27 @@ function route() {
   return { name: parts[0] || 'today', id, sub };
 }
 const go = hash => { location.hash = hash; };
-const goReplace = hash => { location.replace(hash); }; // same, without leaving the current screen in history
+const goReplace = hash => { if (location.hash !== hash) state.replacing = true; location.replace(hash); }; // same, without leaving the current screen in history
+
+/* 1.19.1: stay in the area she is in. The bottom tab only changes when she taps a tab or opens Today, Plants or
+ * Settings themselves. A plant opened from Today stays under Today, a check-up started on a plant stays under Plants.
+ * Each history entry remembers its tab (wsSection), how deep it is (wsDepth) and the screen before it (wsPrev),
+ * so Back (the arrow or the swipe) returns to where she came from. */
+const HUB_TABS = new Set(['today', 'plants', 'settings']);
+const sectionHome = () => '#/' + (state.section || 'today');
+const canGoBack = () => state.prev != null && state.depth > 1;
+// Return to a screen: step back when it is the one she came from (no duplicate entries), else replace this one.
+function returnTo(hash) { if (canGoBack() && state.prev === hash) history.back(); else goReplace(hash); }
+function backLabel() {
+  if (!canGoBack()) return { today: 'Back to Today', plants: 'Back to plants', doctor: 'Back to Plant doctor', settings: 'Back to Settings' }[state.section] || 'Back';
+  const [name, id] = state.prev.replace(/^#\/?/, '').split('/');
+  if (name === 'plant') { let p; try { p = byId(decodeURIComponent(id)); } catch (e) { /* malformed */ } return p ? 'Back to ' + p.name : 'Back'; }
+  return { '': 'Back to Today', today: 'Back to Today', plants: 'Back to plants', doctor: 'Back to Plant doctor', settings: 'Back to Settings' }[name] || 'Back';
+}
+function backLink(cls) {
+  return h('a', { class: cls, href: canGoBack() ? state.prev || '#/today' : sectionHome(), 'aria-label': backLabel(),
+    onclick: e => { if (canGoBack()) { e.preventDefault(); history.back(); } } }, icon('back'));
+}
 
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const docStepOf = hash => { const m = /^#\/?doctor(?:\/([a-z]*))?/.exec(hash || ''); return m ? (DOC_STEP[m[1] || ''] || 1) : 0; };
@@ -1099,7 +1121,7 @@ function onHashChange() {
     target.animate([
       { transform: 'translate(' + x + 'px,' + y + 'px) scale(' + origin.width / dest.width + ')' },
       { transform: 'none' }
-    ], { duration: 380, easing: 'cubic-bezier(.2,.8,.22,1)' });
+    ], { duration: 260, easing: 'cubic-bezier(.2,.8,.22,1)' });
   }
   const step = document.querySelector('.doctor .doc-step');
   if (step) step.classList.add(b === 2 ? 'show-choices' : 'show-picker');
@@ -1132,6 +1154,13 @@ function render(moveFocus = true, changedPlants = null) {
   const r = route();
   const views = { today: viewToday, plants: viewPlants, plant: viewPlant, add: viewEdit, edit: viewEdit, doctor: viewDoctor, settings: viewSettings, scan: viewScan, sitter: viewSitter };
   const view = own(views, r.name) ? views[r.name] : viewToday;
+  // Where this screen sits (see HUB_TABS above). Set before the view is built, so its Back link can use it.
+  const hs = history.state || {}, fresh = hs.wsDepth == null, name = own(views, r.name) ? r.name : 'today';
+  state.depth = !fresh ? hs.wsDepth : state.replacing ? (state.depth || 1) : (state.depth || 0) + 1;
+  state.prev = !fresh ? hs.wsPrev ?? null : state.replacing ? state.prev ?? null : state.lastHash ?? null;
+  state.section = HUB_TABS.has(name) ? name : state.tabTap || (!fresh && hs.wsSection) || state.section ||
+    ({ plant: 'plants', add: 'plants', edit: 'plants', scan: 'plants', sitter: 'settings' }[name] || name);
+  state.replacing = false; state.tabTap = null;
   if (state.leave) { const f = state.leave; state.leave = null; f(); }
   if (r.name !== 'add' && r.name !== 'edit' && !(r.name === 'scan' && state.scanFrom === 'add')) {
     if (state.draft?.newPhoto) URL.revokeObjectURL(state.draft.newPhoto.url);
@@ -1165,7 +1194,8 @@ function render(moveFocus = true, changedPlants = null) {
   document.body.classList.toggle('is-scan', r.name === 'scan'); // toast moves to the bottom: never over Back/Edit
   document.documentElement.classList.toggle('doctor-swipe', r.name === 'doctor' && r.id === 'see');
   state.renderedDay = todayKey(); state.renderedGreeting = greeting();
-  const tab = { plant: 'plants', add: 'plants', edit: 'plants', scan: 'plants', sitter: 'settings' }[r.name] || r.name;
+  const tab = state.section;
+  try { history.replaceState({ ...(history.state || {}), wsDepth: state.depth, wsPrev: state.prev, wsSection: tab }, ''); } catch (e) { /* ignore */ }
   const bar = $('.tabbar');
   bar.querySelectorAll('a').forEach(link => {
     if (link.dataset.tab !== tab) link.removeAttribute('aria-current');
@@ -1720,9 +1750,10 @@ function collectionSheet(title, choices) {
     if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) sheet.close();
   });
   sheet.addEventListener('close', () => sheet.remove(), { once: true });
-  document.querySelector('.collection').append(sheet);
+  (document.querySelector('.collection') || document.querySelector('#main > .view') || document.body).append(sheet);
   sheet.showModal();
 }
+const actionSheet = collectionSheet;
 
 function addToCollection() {
   collectionSheet('Add a plant', [
@@ -1765,7 +1796,7 @@ async function confirmPlantDeletion(p) {
   updateBadge();
   toast(p.name + ' deleted');
   if (route().name === 'plants') render(false);
-  else if (route().id === p.id) go('#/plants');
+  else if (route().id === p.id) goReplace(sectionHome());
 }
 
 /* Archive (1.17): gifted, lost or no longer tracked. The plant keeps its history and photos but leaves Today, the ring,
@@ -1819,7 +1850,7 @@ async function reidentify(p, m) {
   const restore = vals => { for (const k of keys) if (vals[k] === undefined) delete p[k]; else p[k] = vals[k]; };
   try { await savePlant(p); } catch (e) { restore(prev); saveFailed(e); return; }
   updateBadge();
-  goReplace('#/plant/' + encodeURIComponent(p.id));
+  returnTo('#/plant/' + encodeURIComponent(p.id));
   toast(`${p.name} is now ${newName}`, { label: 'Undo', fn: async () => {
     const cur = Object.fromEntries(keys.map(k => [k, p[k]]));
     restore(prev);
@@ -2162,7 +2193,7 @@ function profileFacts(p) {
   return h('div', { class: 'profile-facts' },
     row('feed', feed == null ? 'No feeding schedule' : !growingSeason() ? 'Feeding paused' : feed < 0 ? 'Feeding ' + when(feed) : 'Feed ' + when(feed),
       feed == null ? 'Turn it on in Edit' : growingSeason() ? 'Every ' + plural(p.feedEveryDays, 'day') : 'Out of season'),
-    row('today', ({ 'bright indirect': 'Bright, indirect light' })[p.light] || LIGHT_LABEL[p.light] || 'Light not set', p.light ? '' : 'Set it in Edit'));
+    row('sun', ({ 'bright indirect': 'Bright, indirect light' })[p.light] || LIGHT_LABEL[p.light] || 'Light not set', p.light ? '' : 'Set it in Edit'));
 }
 
 function profileDoctor(p) {
@@ -2286,13 +2317,16 @@ function profileHistory(p, prefs) {
         group = h('ol', { class: 'timeline' });
         items.append(h('h3', { class: 'journal-day', text: date === todayKey() ? 'Today' : date === addDays(todayKey(), -1) ? 'Yesterday' : fmt(date, { month: 'short', day: 'numeric', year: 'numeric' }) }), group);
       }
-      const action = (remove, glyph) => h('button', { class: 'icon-btn small', type: 'button',
-        'aria-label': (remove ? 'Delete ' : 'Edit ') + e.title + ' on ' + fmt(e.date), onclick: () => changeLog(p, e.log, remove) }, icon(glyph));
+      // 1.19.1: one quiet button per row (the whole row is its tap area) opens Change / Delete.
+      const action = () => h('button', { class: 'icon-btn small tl-open', type: 'button', 'aria-label': 'Change or delete ' + e.title + ' on ' + fmt(e.date),
+        onclick: () => actionSheet(e.title + ' · ' + fmt(e.date), [
+          ['Change date or details', 'edit', () => changeLog(p, e.log, false)],
+          ['Delete entry', 'trash', () => changeLog(p, e.log, true)]]) }, icon('next'));
       group.append(h('li', { class: 'tl-item tl-' + (e.log?.type || e.kind) }, h('span', { class: 'tl-dot' }, icon(e.glyph)),
         h('div', { class: 'tl-body' }, h('strong', { text: e.title }), e.text ? h('p', { class: 'tl-text', text: e.text }) : null,
           e.photo ? photoButton(p, e.photo, 'tl-photo') : null,
           e.checkup ? h('button', { type: 'button', class: 'link-btn', onclick: () => openCheckup(p, e.checkup) }, 'Review') : null),
-        e.log ? [action(false, 'edit'), action(true, 'trash')] : null));
+        e.log ? action() : null));
     }
     if (list.length > prefs.hlimit) items.append(h('button', { type: 'button', class: 'btn secondary wide',
       onclick: () => { prefs.hlimit += 20; draw(); } }, 'Load more (' + (list.length - prefs.hlimit) + ')'));
@@ -2352,11 +2386,10 @@ function viewPlant(r) {
     p.sample ? h('span', { class: 'tag', text: 'Example plant' }) : withYou(p));
   wrap.append(h('div', { class: 'detail-top' + (hasPhoto(p) ? ' has-photo' : '') },
     h('div', { class: 'detail-bar' },
-      h('a', { class: 'icon-btn on-dark', href: state.todayReturn ? '#/today' : '#/plants',
-        'aria-label': state.todayReturn ? 'Back to Today' : 'Back to plants' }, icon('back')),
+      backLink('icon-btn on-dark'),
       h('button', { type: 'button', class: 'icon-btn on-dark', 'aria-label': 'Favorite', 'aria-pressed': String(!!p.favorite), onclick: () => toggleFavorite(p) }, icon('heart')),
-      h('a', { class: 'icon-btn on-dark', href: '#/edit/' + encodeURIComponent(p.id), 'aria-label': 'Edit ' + p.name }, icon('edit'))),
-    hasPhoto(p) ? photoButton(p, null, 'detail-photo') : h('div', { class: 'detail-pot' }, potEl(p))), head);
+      h('a', { class: 'icon-btn on-dark text-btn', href: '#/edit/' + encodeURIComponent(p.id), 'aria-label': 'Edit ' + p.name }, icon('edit'), h('span', { text: 'Edit', 'aria-hidden': 'true' }))),
+    hasPhoto(p) ? photoButton(p, null, 'detail-photo') : potButton(p)), head);
 
   const tabs = h('div', { class: 'profile-tabs', role: 'tablist', 'aria-label': 'Plant profile' });
   const panel = h('div', { id: 'profile-panel', role: 'tabpanel', tabindex: '0' });
@@ -2375,6 +2408,7 @@ function viewPlant(r) {
   };
   function show(index, initial = false) {
     if (!initial) leavePanel();
+    wrap.querySelector('.pot-tip')?.setAttribute('hidden', '');
     prefs.tab = index;
     tabs.style.setProperty('--section-index', index);
     [...tabs.children].forEach((b, i) => {
@@ -2384,13 +2418,13 @@ function viewPlant(r) {
     panel.setAttribute('aria-labelledby', 'profile-tab-' + index);
     panel.replaceChildren();
     if (index === 0) {
-      panel.append(profileStats(p), profileFacts(p), profileActions(p), profileDoctor(p));
+      panel.append(pageTip(p) || '', profileStats(p), profileFacts(p), profileActions(p), profileDoctor(p));
       const latest = profilePhotos(p).at(-1);
       if (latest) panel.append(h('section', { class: 'section latest-photo' },
         h('h2', { text: 'Latest growth photo' }), photoButton(p, latest, 'latest-img'), h('small', { text: fmtLong(latest.date) })));
       panel.append(latestActivity(p, () => { tabs.children[2].focus({ preventScroll: true }); show(2); }));
-    } else if (index === 1) panel.append(profileCare(p, sp), calendarSection(p));
-    else panel.append(growthGallery(p), profileHistory(p, prefs), healthSection(p));
+    } else if (index === 1) panel.append(profileCare(p, sp));
+    else panel.append(growthGallery(p), profileHistory(p, prefs), calendarSection(p), healthSection(p));
     if (index === 2) requestAnimationFrame(() => {
       const gallery = panel.querySelector('.gallery');
       if (gallery) gallery.scrollLeft = prefs.gallery;
@@ -2416,13 +2450,55 @@ function viewPlant(r) {
   return wrap;
 }
 
+// "15–30 °C (60–85 °F)" -> "60–85 °F (15–30 °C)": Fahrenheit first, like the inches (1.19.1).
+const fahrenheitFirst = t => String(t || '').replace(/([\d–.-]+) °C \(([\d–.-]+) °F\)/g, '$2 °F ($1 °C)');
+
+// 1.19.1: the pot on the plant page explains its blue bar when tapped (a bubble, gone after a few seconds).
+function potButton(p) {
+  const tip = h('div', { class: 'pot-tip', role: 'status', hidden: true });
+  let timer;
+  const text = () => {
+    const last = lastOf(p, 'water');
+    if (!last || needsSoilCheck(p)) return 'The question mark means no watering is logged yet.';
+    const total = intervalOn(p, last), left = Math.max(0, total - diffDays(last, todayKey()));
+    return left ? `The blue bar: ${plural(left, 'day')} left until the next soil check.` : 'The bar is empty: time to check the soil.';
+  };
+  const btn = h('button', { type: 'button', class: 'detail-pot', 'aria-label': 'What the pot shows', onclick: () => {
+    clearTimeout(timer);
+    if (!tip.hidden) { tip.hidden = true; return; }
+    tip.textContent = text(); tip.hidden = false;
+    timer = setTimeout(() => { tip.hidden = true; }, 4000);
+  } }, potEl(p));
+  return h('div', { class: 'detail-pot-wrap' }, btn, tip);
+}
+
+// 1.19.1: shown on the first plant she opens, once. "Got it" hides it for good.
+function pageTip(p) {
+  if (state.meta.plantTipSeen) return null;
+  return h('aside', { class: 'page-tip pad', 'aria-labelledby': 'h-tip' },
+    h('div', { class: 'page-tip-card' },
+      h('h2', { id: 'h-tip', text: 'How this page works' }),
+      h('ul', { class: 'bullets' },
+        h('li', { text: 'The blue card says when to water. Tap Water when you do.' }),
+        h('li', { text: 'Log care: tap what you did (mist, a photo, a note).' }),
+        h('li', { text: `Care: how to look after ${p.name}.` }),
+        h('li', { text: 'History: everything you have done, with dates.' })),
+      h('button', { type: 'button', class: 'btn secondary small', onclick: async () => {
+        state.meta.plantTipSeen = true;
+        try { await DB.setMeta('plantTipSeen', true); } catch (e) { /* shown again next time: harmless */ }
+        render(false);
+      } }, 'Got it')));
+}
+
 function profileActions(p) {
   const act = (type, label) => h('button', { type: 'button', class: 'action', onclick: () => type === 'note' ? addNote(p) : logAction(p, type) }, icon(type), label);
   const more = h('details', { class: 'profile-more' },
     h('summary', { class: 'action' }, icon('more'), 'More'),
-    h('div', null, growingSeason() ? null : act('feed', 'Feed'), act('repot', 'Repot'), h('button', { type: 'button', class: 'action', onclick: () => backdate(p) }, icon('calendar'), 'Different day?'),
-      h('button', { type: 'button', class: 'action', onclick: () => { state.reidentify = p.id; go('#/scan'); } }, icon('scan'), 'Identify again')));
-  return h('div', { class: 'profile-actions pad', role: 'group', 'aria-label': 'Log other care' },
+    h('div', null, growingSeason() ? null : act('feed', 'Feed'), act('repot', 'Repot'), h('button', { type: 'button', class: 'action', onclick: () => backdate(p) }, icon('calendar'), 'Log an earlier day')));
+  // 1.19.1: a name for the buttons, so she knows they record what she did ("Identify again" moved to Care).
+  return h('div', { class: 'profile-actions pad', role: 'group', 'aria-labelledby': 'h-log' },
+    h('h2', { class: 'tools-label', id: 'h-log', text: 'Log care' }),
+    h('p', { class: 'tools-hint', text: `Did something for ${p.name}? Tap it to log it.` }),
     h('div', { class: 'profile-tools', style: '--tools:' + (growingSeason() ? 5 : 4) }, growingSeason() ? act('feed', 'Feed') : null, act('mist', 'Mist'), growthInput(p),
       h('label', { class: 'action', for: 'growth-input' }, icon('camera'), 'Growth photo'), act('note', 'Note'), more));
 }
@@ -2465,30 +2541,38 @@ function profileCare(p, sp) {
         p.suggestDismissedUntil = until; render(false);
       } }, `Keep ${baseInterval(p)}`)))));
 
-  // Care card
-  const care = h('section', { class: 'section', 'aria-labelledby': 'h-care' }, h('h2', { id: 'h-care', text: 'Care guide' }));
-  const dl = h('dl', { class: 'care' });
-  const row = (k, v) => dl.append(h('div', { class: 'care-row' }, h('dt', { text: k }), h('dd', null, v)));
-  if (sp?.botanical || p.sci) row('Botanical name', sp?.botanical || p.sci);
-  row('Your schedule', (winterActive() && interval(p) !== Number(p.waterEveryDays)
+  // 1.19.1: her plant first (what it is, her schedule, its spot, pot), then the general guide for the species.
+  const mine = h('section', { class: 'section', 'aria-labelledby': 'h-mine' }, h('h2', { id: 'h-mine', text: 'Your plant' }));
+  const dlMine = h('dl', { class: 'care' });
+  const rowIn = dl => (k, v) => dl.append(h('div', { class: 'care-row' }, h('dt', { text: k }), h('dd', null, v)));
+  const mineRow = rowIn(dlMine);
+  mineRow('What it is', h('span', { class: 'care-lines' },
+    h('span', { text: sp && !sp.generic ? sp.name + (sp.botanical || p.sci ? ' (' + (sp.botanical || p.sci) + ')' : '') : p.sci || sp?.groupLabel || 'Custom plant' }),
+    p.archived ? null : h('button', { type: 'button', class: 'link-btn identify-again', onclick: () => { state.reidentify = p.id; go('#/scan'); } }, icon('scan'), 'Not right? Identify again')));
+  mineRow('Your schedule', (winterActive() && interval(p) !== Number(p.waterEveryDays)
     ? `Water every ${plural(interval(p), 'day')} in winter (${p.waterEveryDays} the rest of the year)`
     : `Water every ${plural(Number(p.waterEveryDays), 'day')}`) + (p.feedEveryDays ? `, feed every ${p.feedEveryDays} days in spring and summer` : ''));
-  if (p.feedEveryDays) row('Next feed', growingSeason() ? (feedDays(p) <= 0 ? 'Due now' : fmtLong(nextFeed(p))) : 'Paused until the growing season');
-  // One light row (1.18.4): her spot, then what the guide says.
-  row('Light', sp?.lightText ? h('span', { class: 'care-lines' }, h('span', { text: 'Its spot: ' + (LIGHT_LABEL[p.light] || 'not set') }), h('span', { text: sp.lightText }))
-    : LIGHT_LABEL[p.light] || 'Not set');
-  row('Pot gauge', needsSoilCheck(p) ? 'Shows a question mark until a watering is logged.'
-    : 'The blue bar shows time left until the next soil check. It is based on your schedule, not a soil measurement.');
-  if (p.potSize) row('Pot', POT_SIZE_LABEL[p.potSize] || p.potSize);
+  if (p.feedEveryDays) mineRow('Next feed', growingSeason() ? (feedDays(p) <= 0 ? 'Due now' : fmtLong(nextFeed(p))) : 'Paused until the growing season');
+  mineRow('Its spot', LIGHT_LABEL[p.light] || 'Not set');
+  if (p.potSize) mineRow('Pot', POT_SIZE_LABEL[p.potSize] || p.potSize);
+  mineRow('Pot gauge', needsSoilCheck(p) ? 'Shows a question mark until a watering is logged.'
+    : 'The blue bar on the pot shows time left until the next soil check. It is based on your schedule, not a soil measurement. Tap the pot to see the days.');
+  mine.append(dlMine);
+  if (p.notes) mine.append(h('div', { class: 'notes' }, h('h3', { text: 'Notes' }), h('p', { text: p.notes })));
+  wrap.append(mine);
+
+  const care = h('section', { class: 'section', 'aria-labelledby': 'h-care' }, h('h2', { id: 'h-care', text: 'Care guide' }));
+  const dl = h('dl', { class: 'care' });
+  const row = rowIn(dl);
   if (sp) {
+    if (sp.lightText) row('Light', sp.lightText);
     row('Watering', sp.tip);
     row('Humidity', sp.humidity);
-    row('Temperature', sp.temperature);
+    row('Temperature', fahrenheitFirst(sp.temperature));
     row('Pets', petText(sp, p.idScore));
     row('Common problems', h('ul', { class: 'bullets' }, sp.problems.map(x => h('li', { text: x }))));
   } else row('Care guide', 'This is a custom plant, so there is no care guide. Check the soil before watering.');
   care.append(dl, h('p', { class: 'hint', text: 'Intervals are starting points: always check the soil first. Push a finger in about an inch. Dry? Water. Damp? Wait.' }));
-  if (p.notes) care.append(h('div', { class: 'notes' }, h('h3', { text: 'Notes' }), h('p', { text: p.notes })));
   wrap.append(care);
 
   return wrap;
@@ -2553,7 +2637,7 @@ function healthSection(p) {
       else if (last.brown - prev.brown >= 10) sec.append(doc('tips', 'Start a check-up for brown leaves'));
     }
   } else sec.append(h('p', { class: 'muted small', text: 'Point the camera at the leaves for a quick color estimate. Do it now and then to see changes.' }));
-  sec.append(h('a', { class: 'btn secondary', href: `#/scan/${encodeURIComponent(p.id)}` }, icon('heart'), 'Health check'),
+  sec.append(h('a', { class: 'btn secondary', href: `#/scan/${encodeURIComponent(p.id)}` }, icon('leafscan'), 'Check leaf color'),
     h('p', { class: 'hint', text: 'A rough color estimate, not a diagnosis. Good light and a plain background give better results.' }));
   return sec;
 }
@@ -2691,7 +2775,7 @@ function petText(sp, score) {
   return sp.generic ? s : s + ' (ASPCA)';
 }
 function notFound() {
-  return h('div', { class: 'view pad' }, h('h1', { text: 'Plant not found' }), h('p', { class: 'muted', text: 'It may have been deleted.' }), h('a', { class: 'btn primary', href: '#/plants' }, 'Back to plants'));
+  return h('div', { class: 'view pad' }, h('h1', { text: 'Plant not found' }), h('p', { class: 'muted', text: 'It may have been deleted.' }), h('a', { class: 'btn primary', href: sectionHome() }, 'Go back'));
 }
 
 /* ---------------- Views: Add / edit ---------------- */
@@ -2934,7 +3018,7 @@ function viewEdit(r) {
         toast(editing ? 'Back to the saved plant' : 'Started a new plant');
       } }, 'Start over'));
   }
-  const close = () => { clearPlantDraft(); goReplace(editing ? `#/plant/${encodeURIComponent(editing.id)}` : (history.length > 1 ? '#/plants' : '#/today')); };
+  const close = () => { clearPlantDraft(); if (editing) returnTo(`#/plant/${encodeURIComponent(editing.id)}`); else if (canGoBack()) history.back(); else goReplace(sectionHome()); };
 
   const saveForm = async () => {
     const t = todayKey(); // not the day the form was opened: it may have been left open past midnight
@@ -2982,7 +3066,7 @@ function viewEdit(r) {
       if (editing && x.name === 'NotFoundError') {
         clearPlantDraft();
         state.plants = state.plants.filter(item => item.id !== editing.id);
-        go('#/plants');
+        goReplace(sectionHome());
         toast('This plant was deleted in another window. Your edit was not saved.');
       } else if (editing && x.name === 'InvalidStateError') {
         sync.pending = true;
@@ -2994,7 +3078,8 @@ function viewEdit(r) {
     clearPlantDraft(); updateBadge();
     if (!editing) state.welcomePlant = p.id;
     toast(editing ? 'Saved' : `${p.name} is on your windowsill`);
-    goReplace(`#/plant/${encodeURIComponent(p.id)}`); // Back must not reopen the finished form
+    if (editing) returnTo(`#/plant/${encodeURIComponent(p.id)}`); // Back must not reopen the finished form
+    else goReplace(`#/plant/${encodeURIComponent(p.id)}`);
     if (np) storageWarning();
   };
 
@@ -3239,8 +3324,13 @@ function docShell(step, title, sub) {
   const current = step - (4 - total);
   const label = 'Step ' + current + ' of ' + total;
   const wrap = h('div', { class: 'view doctor' });
+  // 1.19.1: a back arrow top left (Logan). Steps 2-4 go back a step (the questions step back one question first,
+  // via wrap.onBack); step 1 has one only when she came here from somewhere else in her current area.
+  const showBack = current > 1 || (state.section !== 'doctor' && canGoBack());
   const head = h('header', { class: 'page-head doc-head' },
     h('div', { class: 'doc-top' },
+      showBack ? h('button', { type: 'button', class: 'icon-btn doc-back', 'aria-label': 'Back',
+        onclick: () => wrap.onBack ? wrap.onBack() : canGoBack() ? history.back() : goReplace(sectionHome()) }, icon('back')) : null,
       h('div', { class: 'doc-progress', role: 'progressbar', 'aria-label': 'Check-up progress', 'aria-valuemin': '1', 'aria-valuemax': String(total), 'aria-valuenow': String(current), 'aria-valuetext': label },
         Array.from({ length: total }, (_, i) => h('span', { class: i < current ? 'on' : '' }))),
       step === 3 ? null : h('p', { class: 'doc-step-label', text: label }),
@@ -3259,11 +3349,13 @@ function viewDoctor(r) {
   if (step === 'history') return doctorHistory();
   if (step === 'plant') { // started from a plant's page: skip step 1
     const p = byId(r.sub);
-    if (p) { startCheckup(p, state.doctorPreset || []); state.doctorPreset = null; history.replaceState(null, '', '#/doctor/see'); return docSee(); }
-    history.replaceState(null, '', '#/doctor'); return docPick();
+    if (p) { startCheckup(p, state.doctorPreset || []); state.doctorPreset = null;
+      if (canGoBack() && state.prev === '#/plant/' + encodeURIComponent(p.id)) state.doctor.returnDepth = state.depth - 1; // "Back to <plant>" steps back to it
+      history.replaceState(history.state, '', '#/doctor/see'); return docSee(); }
+    history.replaceState(history.state, '', '#/doctor'); return docPick();
   }
   const ready = { see: st.plantId || st.none, ask: st.symptoms.length && st.qs.length, result: !!st.result };
-  if (step && (!own(ready, step) || !ready[step])) { history.replaceState(null, '', '#/doctor'); return docPick(); } // e.g. reopened after a restart
+  if (step && (!own(ready, step) || !ready[step])) { history.replaceState(history.state, '', '#/doctor'); return docPick(); } // e.g. reopened after a restart
   return step === 'see' ? docSee() : step === 'ask' ? docAsk() : step === 'result' ? docResult() : docPick();
 }
 
@@ -3271,7 +3363,7 @@ function viewDoctor(r) {
 function docPick() {
   if (!state.plants.length) {
     startCheckup(null);
-    history.replaceState(null, '', '#/doctor/see');
+    history.replaceState(history.state, '', '#/doctor/see');
     return docSee();
   }
   const st = state.doctor;
@@ -3293,7 +3385,7 @@ function docPick() {
     };
     if (p && !reduceMotion()) {
       list.classList.add('choosing');
-      setTimeout(advance, 155);
+      setTimeout(advance, 60); // 1.19.1: was 155ms, Logan found the glide slow to start
     } else advance();
   };
   const search = h('input', { type: 'search', class: 'doc-search', placeholder: 'Search by name, species or room', 'aria-label': 'Search by name, species or room' });
@@ -3468,7 +3560,8 @@ function docAsk() {
   };
   let timer = null;
   const forward = () => { clearTimeout(timer); if (st.qi < st.qs.length - 1) { st.qi++; draw('fwd'); } else finishCheckup(); };
-  const back = () => { clearTimeout(timer); if (st.qi > 0) { st.qi--; draw('back'); } else if (st.resumed) { st.resumed = false; history.replaceState(null, '', '#/doctor/see'); render(); } else history.back(); };
+  wrap.onBack = () => back();
+  const back = () => { clearTimeout(timer); if (st.qi > 0) { st.qi--; draw('back'); } else if (st.resumed) { st.resumed = false; history.replaceState(history.state, '', '#/doctor/see'); render(); } else history.back(); };
   const choose = (q, v, btn) => {
     if (st.answers[q.key] !== v) delete st.fromLog[q.key];
     st.answers[q.key] = v; st.result = null; saveDoctorDraft(st);
@@ -3512,7 +3605,7 @@ async function finishCheckup() {
 async function saveCheckup(st) {
   const p = docPlant(), initialRoute = location.hash;
   if (st.plantId && !p) {
-    clearDoctorDraft(); state.doctor = docFresh(); go('#/plants');
+    clearDoctorDraft(); state.doctor = docFresh(); goReplace(sectionHome());
     toast('This plant is no longer in your collection.');
     return;
   }
@@ -3538,7 +3631,7 @@ async function saveCheckup(st) {
       updateBadge();
     } catch (e) {
       if (['NotFoundError', 'InvalidStateError'].includes(e.name)) {
-        clearDoctorDraft(); state.doctor = docFresh(); go('#/plants');
+        clearDoctorDraft(); state.doctor = docFresh(); goReplace(sectionHome());
       }
       saveFailed(e);
       return;
@@ -3612,7 +3705,10 @@ function docResult() {
       h('div', { class: 'more-body' }, h('p', null, h('strong', { text: 'How to tell: ' }), c.tell), h('p', null, h('strong', { text: 'What to do: ' }), c.steps.join(' ')))); })));
   body.append(h('div', { class: 'pad doc-end' },
     rec ? h('a', { class: 'doc-history-link', href: '#/doctor/history' }, 'Check-up history', icon('next')) : null,
-    p ? h('a', { class: 'btn primary wide', href: `#/plant/${encodeURIComponent(p.id)}` }, `Back to ${p.name}`) : h('a', { class: 'btn primary wide', href: '#/today' }, 'Done'),
+    p ? h('a', { class: 'btn primary wide', href: `#/plant/${encodeURIComponent(p.id)}`, onclick: e => {
+      const back = st.returnDepth && state.depth > st.returnDepth ? st.returnDepth - state.depth : 0;
+      if (back) { e.preventDefault(); history.go(back); } } }, `Back to ${p.name}`)
+      : h('a', { class: 'btn primary wide', href: state.section === 'doctor' ? '#/today' : sectionHome() }, 'Done'),
     h('button', { type: 'button', class: 'link-btn', onclick: () => { state.doctor = docFresh(); go('#/doctor'); } }, 'Start a new check-up')));
   setTimeout(() => announce2(`Suggested cause: ${cause.title}. ${top.conf}. ${URGENCY_LABEL[urg]}.`), 400);
   return wrap;
@@ -4183,7 +4279,7 @@ async function resetAll() {
   state.filter = collectionPrefs(); profileViews.clear(); clearPlantDraft();
   state.settings = { winterMode: 'auto', hemisphere: guessHemisphere(), reminderTime: '09:00', calendarMode: 'daily' };
   await saveSettings();
-  for (const k of ['lastIcsExport', 'lastBackup', 'backupNudgeUntil', 'plantnetConsent', 'noteSeen']) { state.meta[k] = null; await DB.setMeta(k, null); }
+  for (const k of ['lastIcsExport', 'lastBackup', 'backupNudgeUntil', 'plantnetConsent', 'noteSeen', 'plantTipSeen']) { state.meta[k] = null; await DB.setMeta(k, null); }
   state.meta.firstUse = todayKey(); await DB.setMeta('firstUse', state.meta.firstUse);
   updateBadge(); go('#/today'); render(); toast('Everything has been reset');
 }
@@ -4301,6 +4397,8 @@ async function init() {
   if (skip) skip.addEventListener('click', e => { e.preventDefault(); const m = $('#main'); m.tabIndex = -1; m.focus(); });
   window.addEventListener('unhandledrejection', e => { const n = e.reason && e.reason.name; if (['QuotaExceededError', 'UnknownError', 'InvalidStateError', 'AbortError'].includes(n)) { e.preventDefault(); saveFailed(e.reason); } });
   document.querySelectorAll('.tabbar [data-icon]').forEach(el => el.replaceWith(icon(el.dataset.icon)));
+  // A tab tap is the one thing that changes the area she is in (1.19.1).
+  $('.tabbar').addEventListener('click', e => { const a = e.target.closest('a[data-tab]'); state.tabTap = a && location.hash !== a.getAttribute('href') ? a.dataset.tab : null; });
   await DB.open();
   const saved = await DB.getMeta('settings');
   if (saved) Object.assign(state.settings, saved);

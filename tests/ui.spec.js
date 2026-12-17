@@ -78,11 +78,11 @@ test('keyboard: skip link focuses content without changing the screen; dialogs r
   // a dialog opened from a button gives focus back to it when closed
   await page.evaluate(id => { location.hash = '#/plant/' + id; }, ids[0]); await page.waitForSelector('.detail-head');
   await page.locator('.profile-more summary').click();
-  const opener = page.locator('button', { hasText: 'Different day?' }).first();
+  const opener = page.locator('button', { hasText: 'Log an earlier day' }).first();
   await opener.focus(); await page.keyboard.press('Enter');
   await page.waitForSelector('dialog[open]');
   await page.keyboard.press('Escape');
   await expect(page.locator('dialog[open]')).toHaveCount(0);
-  expect(await page.evaluate(() => document.activeElement.textContent)).toContain('Different day?');
+  expect(await page.evaluate(() => document.activeElement.textContent)).toContain('Log an earlier day');
   expect(await page.evaluate(() => { const t = document.getElementById('toast'); const r = t.closest('[aria-live]') || t; return r.getAttribute('aria-live'); })).toMatch(/polite|assertive/);
 });

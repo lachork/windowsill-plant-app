@@ -41,7 +41,7 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
 - Dates: always the phone's local date. `todayKey()`, `parseKey()`, `addDays()`, `diffDays()` in app.js.
   Never `toISOString()` for "today"; parse `YYYY-MM-DD` as a local date.
 - No emoji as icons; inline SVG only (`ICONS` map in app.js).
-- Animations: the launch intro, the soil gauge refill (`.gauge-fill` transition), the scanner overlay and the shelf name bubble (1.18.5). All
+- Animations: the launch intro, the soil gauge refill (`.gauge-fill` transition), the scanner overlay, the shelf name bubble (1.18.5) and the pot bubble fade (1.19.1). All
   respect prefers-reduced-motion (intro becomes a 250ms fade; gauge jumps; no sweep; the leaf trace stands still). Animate transform/opacity only.
 - 44px minimum tap targets; 16px body; nothing under 13px; sentence-case labels; no horizontal scroll at 360px.
 
@@ -67,6 +67,19 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   the schedule gauge (time until the next soil check, not a measurement): full right after watering, drains. Due → blue drop badge.
   Overdue → droopy, desaturated leaves. Shelf scrolls horizontally with scroll-snap.
 - Bottom tab bar: Today, Plants, Plant doctor, Settings (safe-area padding), warm linen bubble. Add/edit is a full-screen sheet.
+- Stay in the area she is in (1.19.1, Logan): the selected tab changes only when she taps a tab or opens Today, Plants or
+  Settings themselves (`HUB_TABS`). A plant opened from Today stays under Today; a check-up started on a plant stays under
+  Plants. Each history entry stores `wsSection`, `wsDepth` and `wsPrev` (render() writes them with replaceState; never
+  `replaceState(null, …)`, pass `history.state`). Back arrows use `backLink()` (history.back() when there is a screen to
+  return to, else `sectionHome()`); finishing an edit or scan uses `returnTo(hash)` so no duplicate entries pile up.
+  Use `goReplace()` (it marks the replace) rather than `location.replace`. Fallbacks after a delete go to `sectionHome()`.
+- Plant page (1.19.1): "Edit" has a word next to the pencil; the tools sit under a "Log care" heading; More = Feed (out of
+  season), Repot, Log an earlier day. "Identify again" is on Care ("Not right? Identify again"). One icon per meaning:
+  pencil = Edit, notepad = Note, heart = Favorite, sun = light, leaf scan = "Check leaf color". Care = "Your plant" (what it
+  is, schedule, spot, pot, pot gauge, notes) then "Care guide" (°F first via `fahrenheitFirst`). History = growth photos,
+  timeline (each row: one chevron button, the whole row taps, opens Change date or details / Delete entry via `actionSheet`),
+  Last 12 weeks, leaf color checks. Tapping the pot shows `.pot-tip` (4s). `pageTip()` explains the page once
+  (`meta.plantTipSeen`; tests set it in `boot()` unless `tip: true`).
 - Press feedback: buttons and cards scale to .97 (transform only, none under reduced motion).
 
 ## Data model (IndexedDB `windowsill` v2: stores `plants` keyPath id, `meta` key/value, `photos` keyPath id + index plantId)
@@ -97,6 +110,7 @@ meta.lastBackup = "YYYY-MM-DD"|null // set on every backup export
 meta.backupNudgeUntil = date|null   // backup card dismissed (14 days)
 meta.lastIcsExport = { date, mode, signature }|null   // see Calendar below
 meta.noteSeen = true|null           // the personal note card was closed on Today
+meta.plantTipSeen = true|null       // 1.19.1: "How this page works" closed on a plant page
 meta.plantnetConsent = true|null    // user tapped Allow on the plant ID explainer (Settings can turn it off)
 photo  = { id, plantId, kind: "main"|"thumb"|"growth", date, blob }   // JPEG Blob via canvas.toBlob, q0.7
          // main ≤600px, thumb 160px square, growth ≤600px
@@ -166,6 +180,8 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
 - Backup nudge card on Today: plants exist and lastBackup is 30+ days old, or never and firstUse is 14+ days ago.
 
 ## Plant check-up (v1.10, the "Plant doctor" tab; replaced the flat symptom list)
+- Header (1.19.1): a back arrow top left on steps 2-4 (questions step back one at a time) and on step 1 when opened from
+  another area; the plant glide on step 1 -> 2 starts after 60ms and takes 260ms (Logan found it slow).
 - Routes: `#/doctor` (1 which plant: searchable grid in batches of 12 + "Check another plant") → `#/doctor/see` (2 up to 3 of 14
   symptom tiles) → `#/doctor/ask` (3: 2–4 questions, one card at a time) → `#/doctor/result` (4). `#/doctor/plant/<id>`
   starts for a plant (plant detail "Something wrong?", or the color-check link with `state.doctorPreset`) and

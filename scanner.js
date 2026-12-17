@@ -595,14 +595,14 @@ async function saveHealth(c) {
   } catch (error) {
     if (token === scan.revision) {
       if (save) save.disabled = false;
-      if (error.name === 'NotFoundError') { go('#/plants'); toast('This plant was deleted in another window.'); }
+      if (error.name === 'NotFoundError') { goReplace(sectionHome()); toast('This plant was deleted in another window.'); }
       else saveFailed(error);
     }
     return;
   }
   if (token !== scan.revision) return;
   toast(message);
-  go(`#/plant/${encodeURIComponent(p.id)}`);
+  returnTo(`#/plant/${encodeURIComponent(p.id)}`);
 }
 
 /* ---------- Identify (Pl@ntNet) ---------- */
@@ -886,7 +886,7 @@ function showSheet({ loading, matches, note }) {
     kids.push(h('div', { class: 'btn-col' },
       note ? scanButton('Try again with these photos', identifyFlow, 'primary') : null,
       scanButton('Check plant health', checkScan),
-      scan.reid ? scanButton('Keep it as it is', () => go('#/plant/' + encodeURIComponent(scan.reid)))
+      scan.reid ? scanButton('Keep it as it is', () => returnTo('#/plant/' + encodeURIComponent(scan.reid)))
         : scanButton(matches ? 'None of these · Add manually' : 'Add as a new plant', () => addFromScan(null)),
       scanButton('Save scan to history', e => saveScan(e.currentTarget), 'ghost'),
       scanButton('Review photos', () => closeSheet(false), 'ghost'),
