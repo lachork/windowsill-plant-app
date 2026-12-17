@@ -205,7 +205,7 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
     back to step 1 centers her pick in the box (`showPick`). Search shows every match.
     1.22.4 (Logan: "I don't know what it is" sat too low): the box leaves room for the count line and that link,
     which follows the count with no extra margin and stays on screen down to a 667px-tall iPhone.
-    1.23.1 (Logan: after Back, the first pick still looked selected; "we don't need a checkmark"): in Add, nothing in
+    1.23.2 (Logan: after Back, the first pick still looked selected; "we don't need a checkmark"): in Add, nothing in
     the list stays marked (no `aria-pressed`, no tick, no "Selected:" line); `data-last` only keeps the list scrolled
     to where she was. Edit keeps its selected row and tick.
 
