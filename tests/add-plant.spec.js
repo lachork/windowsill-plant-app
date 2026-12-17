@@ -1,4 +1,4 @@
-const { test, expect, boot, seed, noHScroll } = require('./helpers');
+const { test, expect, boot, seed, noHScroll, settled } = require('./helpers');
 
 test('add flow shows botanical preview and restores a customized draft @webkit', async ({ page }) => {
   await boot(page, { hash: '#/add' });
@@ -49,6 +49,7 @@ test('Doctor selection is visible before routing and a content swipe returns to 
   const plant = page.locator('.doc-plant', { hasText: 'Pothos' });
   await expect(plant).toBeVisible();
   const progress = page.locator('.doc-progress');
+  await settled(page);
   const initialBar = await progress.boundingBox();
   await plant.evaluate(button => {
     button.click();

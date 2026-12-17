@@ -1119,6 +1119,37 @@ function revealContent(el, from = {}, duration = 240) {
   arrivals.set(el, el.animate([{ opacity: .68, ...from }, to],
     { duration, easing: 'cubic-bezier(.22,.78,.24,1)' }));
 }
+/* Screen changes (1.20, Logan: screens "snapped"): a short push. Deeper screens slide in from the right, going
+ * back slides in from the left, switching areas fades up. A plant opened from a Home card grows out of that card
+ * (FLIP on .detail-top, transform only). Only the incoming view moves; reduced motion = none. */
+let pickedCard = null;
+document.addEventListener('click', e => {
+  const a = e.target.closest?.('a.card, a.row-link');
+  const img = a?.querySelector('.card-img, .thumb');
+  pickedCard = img ? { rect: img.getBoundingClientRect(), at: performance.now() } : null;
+}, true);
+function growFromCard(view, from) {
+  const top = view.querySelector('.detail-top');
+  const to = top?.getBoundingClientRect();
+  if (!to?.width || !from.width) return false;
+  const s = from.width / to.width, x = from.left - to.left, y = from.top - to.top;
+  const ease = 'cubic-bezier(.2,.8,.22,1)';
+  arrivals.get(top)?.cancel();
+  // Start at the card's width and its photo's height (a square-ish crop of the same picture), then open up.
+  top.style.transformOrigin = '0 0';
+  const grow = top.animate([
+    { transform: `translate(${x}px,${y}px) scale(${s},${from.height / to.height})`, borderRadius: '14px' },
+    { transform: 'none', borderRadius: '0px' }], { duration: 340, easing: ease });
+  grow.finished.then(() => { top.style.transformOrigin = ''; }, () => { top.style.transformOrigin = ''; });
+  arrivals.set(top, grow);
+  for (const el of [top.querySelector('.detail-bar'), ...[...view.children].filter(c => c !== top)]) {
+    if (!el) continue;
+    arrivals.get(el)?.cancel();
+    arrivals.set(el, el.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 300, delay: 90, easing: ease, fill: 'backwards' }));
+  }
+  return true;
+}
 function onHashChange() {
   const changed = state.lastHash !== location.hash;
   const a = docStepOf(state.lastHash), b = docStepOf(location.hash);
@@ -1126,14 +1157,18 @@ function onHashChange() {
   const choosingPlant = (a === 1 && b === 2) || (a === 2 && b === 1);
   state.docDir = a && b && a !== b && !choosingPlant && !reduceMotion()
     ? (b > a ? 'fwd' : 'back') : null;
+  const depthBefore = state.depth || 0, sectionBefore = state.section;
+  const card = pickedCard && performance.now() - pickedCard.at < 1000 ? pickedCard.rect : null;
+  pickedCard = null;
   render();
   if (changed && !(a && b) && !document.getElementById('intro')) {
     const view = document.querySelector('#main > .view');
-    revealContent(view);
-    if (view?.matches('.detail:not(.plant-welcome)')) {
-      revealContent(view.querySelector('.detail-pot, .detail-photo'), { transform: 'scale(.94)' }, 320);
-    } else if (view?.matches('.sheet')) {
+    if (view?.matches('.sheet')) {
       revealContent(view.querySelector('.sheet-body'), { transform: 'translateY(9px)' });
+      revealContent(view);
+    } else if (!(card && view?.matches('.detail:not(.plant-welcome)') && !reduceMotion() && growFromCard(view, card))) {
+      const dir = state.section !== sectionBefore ? 0 : Math.sign(state.depth - depthBefore);
+      revealContent(view, { opacity: 0, transform: dir > 0 ? 'translateX(36px)' : dir < 0 ? 'translateX(-36px)' : 'translateY(10px)' }, dir ? 300 : 240);
     }
   }
   const origin = pickedThumb;

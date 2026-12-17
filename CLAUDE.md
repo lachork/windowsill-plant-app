@@ -41,7 +41,7 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
 - Dates: always the phone's local date. `todayKey()`, `parseKey()`, `addDays()`, `diffDays()` in app.js.
   Never `toISOString()` for "today"; parse `YYYY-MM-DD` as a local date.
 - No emoji as icons; inline SVG only (`ICONS` map in app.js).
-- Animations: the launch intro, the soil gauge refill (`.gauge-fill` transition), the scanner overlay, the shelf name bubble (1.18.5) and the pot bubble fade (1.19.1). All
+- Animations: screen changes (1.20), the launch intro, the soil gauge refill (`.gauge-fill` transition), the scanner overlay, the shelf name bubble (1.18.5) and the pot bubble fade (1.19.1). All
   respect prefers-reduced-motion (intro becomes a 250ms fade; gauge jumps; no sweep; the leaf trace stands still). Animate transform/opacity only.
 - 44px minimum tap targets; 16px body; nothing under 13px; sentence-case labels; no horizontal scroll at 360px.
 
@@ -91,6 +91,13 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   text to always/never true, remembering the original in `themeMedia`. Write new dark styles the same way, as
   `@media (prefers-color-scheme: dark)` blocks; nothing else is needed. Test: tests/look.spec.js.
 - Plant doctor picker cards (1.20): no fixed height; content is centered (Logan: empty space under the names).
+- Screen changes (1.20, Logan: screens "snapped"; `onHashChange`): the new view slides in 36px from the right when going
+  deeper (wsDepth up), from the left going back, and fades up when switching areas (300/240ms, `revealContent`). A plant
+  opened from a Home card or row grows out of that card (`pickedCard` + `growFromCard`, FLIP on `.detail-top`, the rest
+  fades up). Only the incoming view moves; `main` clips sideways overflow. Tests that measure right after navigating
+  call `settled(page)` (helpers.js). Reduced motion: none. Test: tests/transitions.spec.js.
+- Plant photo hero (1.20, Logan: "smooshed", only a slice showed): starts under the status bar, about square
+  (`aspect-ratio: 1`, max 56svh), so a phone photo keeps the whole plant.
 - Press feedback: buttons and cards scale to .97 (transform only, none under reduced motion).
 
 ## Data model (IndexedDB `windowsill` v2: stores `plants` keyPath id, `meta` key/value, `photos` keyPath id + index plantId)

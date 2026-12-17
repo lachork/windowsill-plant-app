@@ -45,7 +45,13 @@ async function seed(page, specs) {
 const setTime = (page, time, tz = 'America/New_York') => page.clock.setSystemTime(zoned(time, tz));
 const noHScroll = page => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
-module.exports = { test, expect, zoned, boot, seed, setTime, noHScroll };
+/** 1.20: screens slide/fade in (WAAPI on the new view). Wait for that before measuring positions or contrast. */
+async function settled(page) {
+  await page.waitForFunction(() => !document.querySelector('#main')?.getAnimations({ subtree: true })
+    .some(a => !a.animationName && a.playState === 'running'));
+}
+
+module.exports = { test, expect, zoned, boot, seed, setTime, noHScroll, settled };
 
 // Serve a folder on a port in a child process (for migration / update tests that swap app versions on one origin).
 const { spawn, execFileSync } = require('child_process'); const path = require('path'); const fs = require('fs');

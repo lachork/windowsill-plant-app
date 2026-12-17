@@ -91,7 +91,7 @@ h1:focus { outline: none; }
 .pad { padding-left: 16px; padding-right: 16px; }
 
 main {
-  max-width: 600px; margin: 0 auto; outline: none;
+  max-width: 600px; margin: 0 auto; outline: none; overflow-x: clip; /* screens slide in 36px from the side (1.20) */
   padding-bottom: calc(var(--tabbar-h) + 24px + var(--tab-foot));
 }
 body.is-sheet main { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
@@ -1009,7 +1009,7 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
   }
   .iphone-shell main {
     grid-row: 1; width: 100%; min-height: 0; min-width: 0;
-    overflow: auto; overscroll-behavior-y: contain; padding-bottom: 0;
+    overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; padding-bottom: 0;
   }
   .iphone-shell .tabbar {
     grid-row: 2; position: relative; inset: auto; touch-action: manipulation; /* relative: holds the tab bubble */
@@ -1187,7 +1187,10 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .detail-bar [aria-pressed=true] svg { fill: #ffd2ca; stroke: #ffd2ca; }
 .open-photo { display: block; padding: 0; border: 0; width: 100%; color: inherit; background: var(--surface); cursor: zoom-in; }
 .open-photo img { display: block; width: 100%; object-fit: cover; }
-.detail-photo { height: calc(clamp(174px, 26svh, 280px) + env(safe-area-inset-top)); }
+/* 1.20 (Logan: the photo looked "smooshed", only a slice of the plant showed): the photo starts under the status
+ * bar and is about square, so a phone photo of a plant keeps the whole plant. */
+.detail-top.has-photo .open-photo { padding-top: env(safe-area-inset-top); background: var(--green); }
+.detail-photo { height: auto; aspect-ratio: 1; max-height: 56svh; object-position: 50% 50%; }
 .detail-head { padding-top: 12px; }
 .detail-head h1 { font-size: 1.65rem; }
 .detail-head .species, .detail-head .with-you { margin: 2px 0 0; font-size: .9rem; overflow-wrap: anywhere; }
