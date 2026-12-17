@@ -67,6 +67,7 @@ tagged `@webkit`). The same suite run against the 1.7.2 files: **35 failing test
 | A53 | — | Whole app | Ease-of-use review (Logan, 1.22): Add plant in three steps, Check soil as the main button, one-question soil sheet, fewer controls on small windowsills, plain Settings words, 44px chips and links, 8 second Undo. | tests/easy.spec.js | added |
 | A54 | Medium | Add plant | The keyboard's Go key in the name field saved the plant and skipped the watering step; going back and picking another kind kept the first kind's name. Go moves on; a filled-in name follows the pick. | tests/easy.spec.js | fixed |
 | A55 | Low | Whole app | Fine-tuning pass on 1.22: "More options" at the bottom edge opened out of sight; the soil toast named the pause day when a dated watering had pushed the next check later; dark theme segments and answer buttons barely differed from their background; square corners on the plant list; no line above Erase all data. | tests/easy.spec.js | fixed |
+| A56 | — | Home, plant page | Improvement (Logan): feeding no longer counts days late ("101 days late" after a skipped spring). It says "Due" / "Feeding is due". | tests/easy.spec.js | added |
 
 Every fix is the smallest change that makes its test pass; no UI was redesigned and no feature was added.
 

@@ -190,3 +190,21 @@ test('a section opened at the bottom edge comes into view; the chosen segment st
   expect(lum(colors[0])).toBeGreaterThan(lum(colors[1]) + 12);                    // lighter than its track, like iOS at night
   expect(errors).toEqual([]);
 });
+
+// 1.22.2 (Logan): a feed she skipped since spring read "101 days late". Only watering counts days late.
+test('feeding never counts days late: Home says "Due", the plant page "Feeding is due"; watering still counts', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const [id] = await seed(page, [{ name: 'Monty', speciesKey: 'monstera', waterEveryDays: 9, feedEveryDays: 30, acquiredDate: '2026-05-01',
+    log: [{ type: 'water', date: '2027-05-27' }, { type: 'feed', date: '2027-02-10' }] }]);
+  const feed = page.locator('.care-list .row', { has: page.locator('.btn.feed') });
+  await expect(feed.locator('.row-sub')).toContainText('Due');
+  await expect(feed.locator('.late-text')).toHaveCount(0);
+  await expect(feed).not.toContainText('late');
+  const water = page.locator('.care-list .row', { has: page.locator('.btn.water') });
+  await expect(water.locator('.late-text')).toHaveText('5 days late');
+  await page.evaluate(id => { location.hash = '#/plant/' + id; }, id);
+  await expect(page.locator('.fact-feed strong')).toHaveText('Feeding is due');
+  await page.locator('.profile-tools .action', { hasText: 'Feed' }).click();
+  await expect(page.locator('.fact-feed strong')).toHaveText('Feed in 30 days');
+  expect(errors).toEqual([]);
+});

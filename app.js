@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.22.1';
+const APP_VERSION = '1.22.2';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -1788,7 +1788,8 @@ function careTask({ p, c, type, d }, draw) {
     h('a', { class: 'row-link', href: '#/plant/' + encodeURIComponent(p.id) }, thumbEl(p, 'thumb', draw),
       h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }),
         h('span', { class: 'row-sub' }, p.room ? h('span', { class: 'row-room', text: p.room }) : null,
-          h('span', { class: d < 0 && !(water && checkSoilFirst(p)) ? 'late-text' : 'due-text', text: water && checkSoilFirst(p) ? 'Check soil first' : d < 0 ? dueText(d) : 'Due today' })))),
+          // 1.22.2 (Logan): only watering counts days late. A feed she has not got to yet is simply "Due" (it read "101 days late").
+          h('span', { class: water && d < 0 && !checkSoilFirst(p) ? 'late-text' : 'due-text', text: water && checkSoilFirst(p) ? 'Check soil first' : d < 0 ? (water ? dueText(d) : 'Due') : 'Due today' })))),
     soilFirst ? h('button', { class: 'btn water check-soil', type: 'button', 'aria-label': 'Check soil for ' + p.name, onclick: later }, 'Check soil')
       : h('button', { class: 'btn ' + type, type: 'button', 'aria-label': label + ' ' + p.name, onclick: complete }, icon(type), label),
     h('div', { class: 'row-extra' }, delay));
@@ -2530,12 +2531,12 @@ function profileStats(p) {
 
 function profileFacts(p) {
   const feed = feedDays(p);
-  const when = n => n < 0 ? (n === -1 ? '1 day late' : -n + ' days late') : n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'in ' + plural(n, 'day');
+  const when = n => n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'in ' + plural(n, 'day');
   // 1.22: a row that says "turn it on" does it when tapped (it used to point at Edit in words).
   const row = (glyph, title, sub, field) => h(field ? 'button' : 'div', { class: 'fact-row fact-' + glyph, ...(field ? { type: 'button', onclick: () => { state.focusField = field; go(`#/edit/${encodeURIComponent(p.id)}`); } } : {}) },
     icon(glyph), h('span', null, h('strong', { text: title }), sub ? h('small', { text: sub }) : null), field ? icon('next', 'ico chev') : null);
   return h('div', { class: 'profile-facts' },
-    row('feed', feed == null ? 'No feeding reminders' : !growingSeason() ? 'No feeding until spring' : feed < 0 ? 'Feeding ' + when(feed) : 'Feed ' + when(feed),
+    row('feed', feed == null ? 'No feeding reminders' : !growingSeason() ? 'No feeding until spring' : feed < 0 ? 'Feeding is due' : 'Feed ' + when(feed), // 1.22.2: no days-late count for feeding
       feed == null ? 'Tap to turn them on' : growingSeason() ? 'Every ' + plural(p.feedEveryDays, 'day') : 'Plants rest in the cooler months', feed == null && !p.archived ? 'f-feed' : null),
     row('sun', ({ 'bright indirect': 'Bright, indirect light' })[p.light] || LIGHT_LABEL[p.light] || 'Light not set', p.light ? '' : 'Set it in Edit'));
 }

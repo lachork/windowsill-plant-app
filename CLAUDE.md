@@ -185,6 +185,8 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
     the bottom edge scrolls into view (one `toggle` listener; not in dialogs or the plant tools). "Add" keeps a word
     when the list tools appear. The Erase button says "Erase all data". Dark theme: the chosen segment is LIGHTER than
     its track (`.seg-opt`, `.profile-tabs`), and `.choice-btn` stands out from the dialog. Keep these when restyling.
+  - 1.22.2 (Logan): feeding never counts days late (a feed skipped since spring read "101 days late"). Home's Feed row
+    says "Due" in the calm color, the plant page "Feeding is due". Only watering says "N days late".
 
 ## Data model (IndexedDB `windowsill` v2: stores `plants` keyPath id, `meta` key/value, `photos` keyPath id + index plantId)
 ```
