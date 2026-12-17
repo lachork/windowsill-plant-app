@@ -29,7 +29,7 @@ def block():
     try {{ localStorage.removeItem('introLastFull'); }} catch (e) {{}} // v1.6.0–1.6.1 once-a-day flag, no longer used
     var h = new Date().getHours(); // the same sky as the Home band (skyNow / skyTone in app.js)
     i.className += h < 5 || h >= 20 ? ' night' : h >= 17 ? ' dusk' : h >= 12 ? ' afternoon' : '';
-    setTimeout(function () {{ var x = document.getElementById('intro'); if (x) x.remove(); }}, 6000); // safety net
+    setTimeout(function () {{ var x = document.getElementById('intro'); if (x) x.remove(); }}, 8000); // safety net
   }})();</script>
   <!-- intro:end -->'''
 

@@ -40,6 +40,7 @@ test('intro stars her own plants: up to three pots, each lands on its real pot; 
   await page.waitForSelector('.intro-pot');
   await expect(page.locator('.intro-pot')).toHaveCount(3);
   expect(await page.evaluate(() => document.getElementById('intro').className)).toBe('intro');
+  await page.waitForFunction(() => [...document.querySelectorAll('.intro-pot')].some(el => el.getAnimations().some(a => a.effect.getKeyframes()[1]?.transform?.includes('translate'))), null, { timeout: 8000 }); // the ending measures Home when it starts (1.23.4)
   const gap = await page.evaluate(() => { // jump to the moment the window has become the Home band
     const moves = [...document.querySelectorAll('.intro-pot')].map(el => el.getAnimations().find(a => a.effect.getKeyframes()[1]?.transform?.includes('translate')));
     for (const a of moves) { a.pause(); a.currentTime = a.effect.getComputedTiming().endTime; }
@@ -61,6 +62,18 @@ test('intro with no plants shows three example plants; the middle one lands on t
   await page.waitForSelector('.intro-pot');
   await expect(page.locator('.intro-pot')).toHaveCount(3);
   expect(await page.evaluate(() => document.querySelectorAll('.intro-pot .pl').length)).toBeGreaterThan(5); // leaves that lift
+  // all three arrive together (1.23.4: the side pots used to show before the middle one)
+  const together = await page.evaluate(() => [...document.querySelectorAll('.intro-pot')].map(el => {
+    const fadeIn = el.getAnimations().find(a => a.effect.getKeyframes()[0]?.opacity === '0');
+    for (const a of el.getAnimations()) a.pause();
+    fadeIn.currentTime = fadeIn.effect.getComputedTiming().delay + 160; // halfway through the 320ms fade
+    const o = Number(getComputedStyle(el).opacity);
+    for (const a of el.getAnimations()) a.play();
+    return o;
+  }));
+  expect(together[0]).toBeGreaterThan(.2); expect(together[0]).toBeLessThan(.8);
+  expect(Math.abs(together[0] - together[1])).toBeLessThan(.01); expect(Math.abs(together[2] - together[1])).toBeLessThan(.01);
+  await page.waitForFunction(() => [...document.querySelectorAll('.intro-pot')].some(el => el.getAnimations().some(a => a.effect.getKeyframes()[1]?.transform?.includes('translate'))), null, { timeout: 8000 }); // the ending measures Home when it starts (1.23.4)
   const gap = await page.evaluate(() => {
     const el = document.querySelectorAll('.intro-pot')[1];
     const move = el.getAnimations().find(a => a.effect.getKeyframes()[1]?.transform?.includes('translate'));
