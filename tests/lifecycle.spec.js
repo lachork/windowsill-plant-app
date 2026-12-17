@@ -69,6 +69,20 @@ test('intro with no plants shows three example plants; the middle one lands on t
     return Math.abs(t.left - r.left) + Math.abs(t.top - r.top) + Math.abs(t.width - r.width);
   });
   expect(gap).toBeLessThan(1);
+  // 1.23.3: Home stays covered until the pot has landed (Logan saw the example pot sitting over the page's own plant):
+  // the overlay has a paper background, the sky shrinks onto Home's window, and the side pots fade before the move.
+  const clean = await page.evaluate(() => {
+    const ov = document.getElementById('intro'), sky = ov.querySelector('.intro-sky');
+    const move = sky.getAnimations().find(a => a.effect.getKeyframes()[1]?.transform?.includes('translate'));
+    move.pause(); move.currentTime = move.effect.getComputedTiming().endTime;
+    const s = sky.getBoundingClientRect(), w = document.querySelector('#main .today .empty-art').getBoundingClientRect();
+    const side = document.querySelectorAll('.intro-pot')[0].getAnimations().find(a => a.effect.getKeyframes()[1]?.opacity === '0').effect.getComputedTiming();
+    return { paper: getComputedStyle(ov).backgroundColor === getComputedStyle(document.body).backgroundColor,
+      off: Math.abs(s.left - w.left) + Math.abs(s.top - w.top) + Math.abs(s.width - w.width), sideGone: side.endTime, moveEnd: move.effect.getComputedTiming().endTime };
+  });
+  expect(clean.paper).toBe(true);
+  expect(clean.off).toBeLessThan(1);
+  expect(clean.sideGone).toBeLessThan(clean.moveEnd - 300);
   await page.keyboard.press('Escape');
   await expect(page.locator('#intro')).toHaveCount(0);
   expect(await page.evaluate(() => state.plants.length)).toBe(0); // the examples are only a picture
