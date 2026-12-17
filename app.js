@@ -4718,15 +4718,20 @@ function runIntro() {
     const sky = ov.querySelector('.intro-sky'), panel = ov.querySelector('.intro-panel');
     const sillY = panel.getBoundingClientRect().top - ov.getBoundingClientRect().top;
     const T = INTRO.settle, D = INTRO.move;
-    if (!ledge || ledge.top < 40 || ledge.top > sillY) { // no windowsill yet (no plants), or a very short screen: the sunrise plays, then fades
-      animate(ov, [{ opacity: 1 }, { opacity: 0 }], 360, T, 'ease-out').onfinish = finish;
-      return;
-    }
-
+    const seen = svg => { const r = svg.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; };
+    const band = !!ledge && ledge.top >= 40 && ledge.top <= sillY; // false: no windowsill yet (no plants), or a very short screen
     // Her plants: up to three pots that are fully on screen, the middle ones when there are more.
-    const onScreen = [...sill.querySelectorAll('.shelf-pot svg.pot')].filter(svg => { const r = svg.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth; });
+    const onScreen = band ? [...sill.querySelectorAll('.shelf-pot svg.pot')].filter(seen) : [];
     const first = Math.max(0, Math.floor((onScreen.length - 3) / 2));
-    const picked = onScreen.slice(first, first + 3), mid = (picked.length - 1) / 2;
+    let picked = onScreen.slice(first, first + 3), landing = null;
+    if (!band && !state.plants.length) {
+      // 1.23.1 (Logan: an intro without plants "looks empty"): three example plants stand in until she adds her own.
+      // The middle one is the pot drawn on the empty Home screen when that is on screen, so it can land there.
+      const example = key => trustedSVG(potMarkup(normalizePlant({ id: 'intro-' + key, name: 'Example', speciesKey: key })), 'potwrap').querySelector('svg');
+      landing = [...document.querySelectorAll('#main .today svg.pot')].find(seen) || null;
+      picked = [example('monstera'), landing || example('pothos'), example('snake-plant')];
+    }
+    const mid = (picked.length - 1) / 2;
     const unit = Math.min(1, ov.clientWidth / 390), stage = ov.querySelector('.intro-pots');
     const copy = (svg, n, dark) => {
       const c = svg.cloneNode(true);
@@ -4759,6 +4764,17 @@ function runIntro() {
         animate(leaf.wrap, [{ transform: leaf.low }, { transform: 'rotate(0deg) scale(1)' }], 720, INTRO.perk + i * 110 + Math.abs(j - (part.leaves.length - 1) / 2) * 50, spring));
       return { el, x, y, w, to: svg.getBoundingClientRect() };
     });
+    if (!band) { // no band to settle into: the scene clears, and the middle example lands on the pot of the empty Home
+      const clear = [{ opacity: 1 }, { opacity: 0 }];
+      for (const el of [sky, panel, ...heroes.filter((p, i) => !(landing && i === 1)).map(p => p.el)]) animate(el, clear, 420, T, soft, 'forwards');
+      if (landing) {
+        const p = heroes[1];
+        animate(p.el, [{ transform: 'none' }, { transform: `translate(${p.to.left - p.x}px,${p.to.top - p.y}px) scale(${p.to.width / p.w})` }], D, T, glide);
+      }
+      animate($('.tabbar'), [{ opacity: 0 }, { opacity: 1 }], 320, T + 100);
+      timer = setTimeout(finish, Math.max(0, T + (landing ? D + 40 : 440) + late - now));
+      return;
+    }
 
     // The window becomes the Home band; Home settles in underneath and is uncovered once everything lines up.
     animate(ov.querySelector('.intro-word'), [{ opacity: 1 }, { opacity: 0 }], 200, T, 'ease-out');

@@ -56,6 +56,24 @@ test('intro stars her own plants: up to three pots, each lands on its real pot; 
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('.intro-dusk')).display)).toBe('none');
 });
 
+test('intro with no plants shows three example plants; the middle one lands on the pot of the empty Home', async ({ page, errors }) => {
+  await page.goto('./');
+  await page.waitForSelector('.intro-pot');
+  await expect(page.locator('.intro-pot')).toHaveCount(3);
+  expect(await page.evaluate(() => document.querySelectorAll('.intro-pot .pl').length)).toBeGreaterThan(5); // leaves that lift
+  const gap = await page.evaluate(() => {
+    const el = document.querySelectorAll('.intro-pot')[1];
+    const move = el.getAnimations().find(a => a.effect.getKeyframes()[1]?.transform?.includes('translate'));
+    move.pause(); move.currentTime = move.effect.getComputedTiming().endTime;
+    const r = el.getBoundingClientRect(), t = document.querySelector('#main .today svg.pot').getBoundingClientRect();
+    return Math.abs(t.left - r.left) + Math.abs(t.top - r.top) + Math.abs(t.width - r.width);
+  });
+  expect(gap).toBeLessThan(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#intro')).toHaveCount(0);
+  expect(await page.evaluate(() => state.plants.length)).toBe(0); // the examples are only a picture
+});
+
 test('intro: tap skips at once and the tap does not fall through; reduced motion still plays it in full; deep link fades', async ({ page: first, browser, errors }) => {
   let page = first;
   await boot(page, { time: '2027-06-10T09:00' });
