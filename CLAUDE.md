@@ -187,6 +187,10 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
     its track (`.seg-opt`, `.profile-tabs`), and `.choice-btn` stands out from the dialog. Keep these when restyling.
   - 1.22.2 (Logan): feeding never counts days late (a feed skipped since spring read "101 days late"). Home's Feed row
     says "Due" in the calm color, the plant page "Feeding is due". Only watering says "N days late".
+  - 1.22.3 (Logan: "list all at once ... the size we have now but scrollable"): the Add plant list holds every kind
+    (`CARE_LIBRARY` minus generic), the 12 common ones first (`SPECIES_FIRST`), then A to Z, in a box that scrolls by
+    itself (`clamp(300px, 100svh - 380px, 732px)`, overscroll contained) with "All N kinds of plants" under it. Going
+    back to step 1 centers her pick in the box (`showPick`). Search shows every match.
 
 ## Data model (IndexedDB `windowsill` v2: stores `plants` keyPath id, `meta` key/value, `photos` keyPath id + index plantId)
 ```

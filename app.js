@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.22.2';
+const APP_VERSION = '1.22.3';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -578,6 +578,7 @@ function dueText(d, p) {
   return `Water in ${d} days`;
 }
 const dueCount = () => dailyCare(activePlants().map(p => ({ p, d: daysUntil(p) })), todayKey(), false).pending.length;
+const SPECIES_FIRST = 12; // the most common kinds lead the Add plant list (library order)
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 function rooms() { return [...new Set(state.plants.map(p => p.room.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)); }
 
@@ -3261,6 +3262,7 @@ function viewEdit(r) {
   const spSearch = h('input', { id: 'f-species', class: 'input', type: 'search', placeholder: 'Search, for example “pothos”', autocomplete: 'off', 'aria-controls': 'species-list', 'aria-describedby': 'f-species-help' });
   const spList = h('div', { id: 'species-list', class: 'species-list', role: 'group', 'aria-label': 'Species' });
   const spChosen = h('p', { class: 'chosen', 'aria-live': 'polite' });
+  const spCount = h('p', { class: 'help species-count' });
   const nameI = inp('f-name', { type: 'text', maxlength: 40, value: draft.name, autocomplete: 'off', autocapitalize: 'words', oninput: e => { draft.name = e.target.value; } });
   const waterI = inp('f-water', { type: 'number', inputmode: 'numeric', min: 1, max: 90, value: draft.waterEveryDays, oninput: e => { draft.waterEveryDays = e.target.value; syncPlan(); } });
   const feedI = inp('f-feed', { type: 'number', inputmode: 'numeric', min: 1, max: 180, value: draft.feedEveryDays ?? '', oninput: e => { draft.feedEveryDays = e.target.value; syncPlan(); } });
@@ -3301,10 +3303,21 @@ function viewEdit(r) {
     const opt = (key, label, sub) => h('button', { type: 'button', class: 'species-opt', 'aria-pressed': String(draft.speciesChosen && draft.speciesKey === key), onclick: () => pick(key) },
       key ? potEl({ id: key, speciesKey: key, acquiredDate: todayKey(), log: [] }) : icon('plants'),
       h('span', null, h('span', { class: 'sp-name', text: label }), sub ? h('span', { class: 'sp-bot', text: sub }) : null), icon('check', 'ico tick'));
-    spList.replaceChildren(...matches.slice(0, q ? 30 : editing ? 8 : 12).map(s => opt(s.key, s.name, q || editing ? s.botanical : null))); // 1.22: Latin names only while searching
+    // 1.22.3 (Logan): every kind is in the list, in a box that scrolls by itself. The common ones lead, the rest
+    // follow A to Z, so a plant is easy to find by scrolling as well as by typing.
+    const shown = q ? matches : [...matches.slice(0, SPECIES_FIRST), ...matches.slice(SPECIES_FIRST).sort((a, b) => a.name.localeCompare(b.name))];
+    spList.replaceChildren(...shown.map(s => opt(s.key, s.name, q || editing ? s.botanical : null))); // 1.22: Latin names only while searching
+    spCount.textContent = q ? '' : `All ${matches.length} kinds of plants. Scroll the list or type a name.`;
+    spList.scrollTop = 0;
+    showPick();
     if (!matches.length) spList.append(h('p', { class: 'muted species-none', text: editing ? 'No plant with that name.' : 'No plant with that name. Try another word, or tap “I don’t know what it is”.' }));
     const cur = draft.speciesChosen ? (CARE_BY_KEY[draft.speciesKey] ? CARE_BY_KEY[draft.speciesKey].name : 'Other / not sure') : null;
     spChosen.textContent = cur ? `Selected: ${cur}` : '';
+  };
+  // Coming back to step 1: her pick sits in the middle of the box (only once the box is on screen and has a size).
+  const showPick = () => {
+    const on = !spSearch.value.trim() && spList.querySelector('[aria-pressed="true"]');
+    if (on && spList.clientHeight) spList.scrollTop = on.offsetTop - spList.offsetTop - spList.clientHeight / 2 + on.offsetHeight / 2;
   };
   const pick = key => {
     draft.speciesKey = key; draft.speciesChosen = true;
@@ -3329,7 +3342,7 @@ function viewEdit(r) {
   drawSpecies();
   // After a scan the kind is already chosen: show it, keep the full list one tap away.
   const fs = !editing && draft.fromScan;
-  const spPicker = h('div', { class: 'sp-picker', hidden: !!editing }, spSearch, spList); // 1.22: Add shows the list right away
+  const spPicker = h('div', { class: 'sp-picker', hidden: !!editing }, spSearch, spList, spCount); // 1.22: Add shows the list right away
   const chooseSpecies = h('button', { type: 'button', class: 'btn secondary', onclick: () => { spPicker.hidden = false; chooseSpecies.hidden = true; spSearch.focus(); } }, icon('search'), draft.speciesChosen ? 'Change kind of plant' : 'Plant library');
   const knownSpecies = CARE_BY_KEY[draft.speciesKey];
   const carePet = h('p', { class: 'hint', text: knownSpecies ? petText(knownSpecies, editing ? draft.idScore : fs?.score) : 'Pet safety depends on the species.' });
@@ -3553,6 +3566,7 @@ function viewEdit(r) {
       [...stepBar.children].forEach((b, i) => b.classList.toggle('on', i <= index));
       leave.textContent = index ? 'Back' : 'Cancel';
       careTitle.textContent = draft.name.trim() ? `Watering ${draft.name.trim()}` : 'Watering';
+      if (index === 0) requestAnimationFrame(showPick);
       if (index === 2 && !draft.waterAsked) { draft.waterAsked = true; updatePreview(); }
     }
     draft.stage = index;

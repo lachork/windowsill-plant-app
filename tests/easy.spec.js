@@ -9,11 +9,11 @@ test('Add plant: three steps in order, Back steps back, the name is asked for wh
   await expect(count).toHaveText('Step 1 of 3');
   await expect(leave).toHaveText('Cancel');
   await expect(page.locator('.add-step')).toHaveCount(0);                       // no tabs to tap out of order
-  await expect(page.locator('.species-opt')).toHaveCount(12);                   // common plants before any typing
+  await expect(page.locator('.species-opt').nth(11)).toBeVisible();             // the common plants lead the list
   await page.fill('#f-species', 'zzzz');
   await expect(page.locator('.species-none')).toContainText('I don’t know what it is');
   await page.fill('#f-species', '');
-  await page.getByRole('button', { name: 'Snake plant' }).click();
+  await page.getByRole('button', { name: 'Snake plant', exact: true }).click();
   await expect(count).toHaveText('Step 2 of 3');
   await expect(page.locator('#f-name')).toHaveValue('Snake plant');             // nothing to type to carry on
   await page.fill('#f-name', '');
@@ -114,16 +114,16 @@ test('Add plant: the keyboard’s Go key moves on instead of saving, and a fille
   await boot(page, { time: '2027-06-10T09:00', hash: '#/add' });
   const count = page.locator('.add-count .doc-step-label');
   expect((await page.locator('.sheet-head .link-btn').boundingBox()).width).toBeGreaterThanOrEqual(44);
-  await page.locator('.species-opt', { hasText: 'Monstera' }).click();
+  await page.getByRole('button', { name: 'Monstera', exact: true }).click();
   await expect(page.locator('#f-name')).toHaveValue('Monstera');
   await expect(page.locator('.add-preview .pot-q, .add-preview [data-unknown]')).toHaveCount(0);
   expect(await page.locator('.add-preview').innerHTML()).not.toContain('>?<');     // no question mark before the question
   await page.locator('.sheet-head .link-btn').click();                             // Back to step 1
-  await page.locator('.species-opt', { hasText: 'Snake plant' }).click();
+  await page.getByRole('button', { name: 'Snake plant', exact: true }).click();
   await expect(page.locator('#f-name')).toHaveValue('Snake plant');                // the name Windowsill filled in follows
   await page.fill('#f-name', 'Sid');
   await page.locator('.sheet-head .link-btn').click();
-  await page.locator('.species-opt', { hasText: 'Pothos' }).click();
+  await page.getByRole('button', { name: 'Pothos', exact: true }).click();
   await expect(page.locator('#f-name')).toHaveValue('Sid');                        // a name she typed stays
   await page.press('#f-name', 'Enter');
   await expect(count).toHaveText('Step 3 of 3');
@@ -206,5 +206,30 @@ test('feeding never counts days late: Home says "Due", the plant page "Feeding i
   await expect(page.locator('.fact-feed strong')).toHaveText('Feeding is due');
   await page.locator('.profile-tools .action', { hasText: 'Feed' }).click();
   await expect(page.locator('.fact-feed strong')).toHaveText('Feed in 30 days');
+  expect(errors).toEqual([]);
+});
+
+// 1.22.3 (Logan): "we need to list all at once ... limit it to the size we have now but scrollable".
+test('Add plant lists every kind in a box that scrolls by itself; the pick stays in view on the way back', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00', hash: '#/add' });
+  const kinds = await page.evaluate(() => CARE_LIBRARY.filter(s => !s.generic).length);
+  const opts = page.locator('.species-opt');
+  await expect(opts).toHaveCount(kinds);
+  await expect(page.locator('.species-count')).toHaveText(`All ${kinds} kinds of plants. Scroll the list or type a name.`);
+  expect(await opts.nth(0).textContent()).toContain('Pothos');                    // common ones first
+  const rest = await opts.evaluateAll(list => list.slice(12).map(b => b.querySelector('.sp-name').textContent));
+  expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));             // then A to Z
+  const box = await page.locator('.species-list').evaluate(l => ({ h: l.clientHeight, sh: l.scrollHeight, bottom: l.getBoundingClientRect().bottom, vh: innerHeight }));
+  expect(box.sh).toBeGreaterThan(box.h * 3);                                       // it scrolls inside itself
+  expect(box.bottom).toBeLessThanOrEqual(box.vh);                                 // and fits on the screen
+  await page.locator('.species-list').evaluate(l => { l.scrollTop = l.scrollHeight; });
+  await opts.last().click();
+  await page.locator('.sheet-head .link-btn').click();
+  const on = page.locator('.species-opt[aria-pressed="true"]');
+  await expect.poll(() => on.evaluate(el => { const r = el.getBoundingClientRect(), b = el.parentElement.getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; })).toBe(true);
+  await page.fill('#f-species', 'hoya');
+  await expect(page.locator('.species-count')).toHaveText('');
+  expect(await opts.count()).toBeGreaterThan(1);
+  expect(await noHScroll(page)).toBe(true);
   expect(errors).toEqual([]);
 });

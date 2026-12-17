@@ -2021,3 +2021,7 @@ button.fact-row { width: 100%; border-width: 0 0 1px; background: none; font: in
   .seg-opt input:checked + span, .profile-tabs::before { background: color-mix(in srgb, var(--text) 13%, var(--surface)); }
   .choice-btn { background: color-mix(in srgb, var(--text) 9%, var(--card)); }
 }
+
+/* 1.22.3 (Logan): all kinds in the list, in a box as tall as the old 12 rows that scrolls inside itself */
+.sheet-form .add-stage .sp-picker .species-list { max-height: clamp(300px, calc(100svh - 380px), 732px); /* fits the screen under the search box, the count line below it */ overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.species-count { margin: 8px 2px 0; }
