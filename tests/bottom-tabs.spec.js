@@ -143,7 +143,8 @@ test('glass selection follows rapid changes without moving the menu and respects
 test('profile returns to the same position on Today and keeps the stat rows aligned @webkit', async ({ page }) => {
   await installed(page);
   await page.click('[data-tab=today]');
-  await expect(page).toHaveURL(/#\/today$/); // 1.20: #/plants is Home too, so .shelf is already there before the tab renders
+  // 1.20: #/plants is Home too, so .shelf is already there before the tab's own render: wait for that render
+  await page.waitForFunction(() => state.lastHash === '#/today');
   await page.waitForSelector('.shelf');
   const position = () => page.evaluate(() => [document.querySelector('main').scrollTop, document.querySelector('.shelf').scrollLeft]);
   await page.evaluate(() => {
@@ -273,16 +274,27 @@ test('1.18.7: the tab bubble hugs each tab with even padding and never reaches a
 
 test('1.20: the tab bubble is a glass leaf drawn to each tab, never stretched @webkit', async ({ page, errors }) => {
   await installed(page);
+  await page.evaluate(() => document.fonts.ready); // the leaf is redrawn once the real font sets the tab widths
   for (const tab of ['today', 'doctor', 'settings']) {
     await page.click(`[data-tab=${tab}]`);
     await page.waitForFunction(() => !document.querySelector('.tab-glass').getAnimations().length);
     const m = await page.evaluate(() => {
       const a = document.querySelector('.tabbar a[aria-current="page"]'), svg = document.querySelector('.tab-glass svg.tab-leaf');
       const r = svg.getBoundingClientRect(), t = a.getBoundingClientRect();
-      return { svgW: r.width, tabW: t.width, left: r.left - t.left, vb: svg.getAttribute('viewBox'), paths: svg.querySelectorAll('path').length };
+      // 1.20.1: every corner of the icon and the label (2px wider; its line box already has room below the letters) sits inside the leaf, so the edge never crosses a letter
+      const body = svg.querySelector('.leaf-body'), pt = svg.createSVGPoint(), outside = [];
+      for (const el of [a.querySelector('.ico'), ...[...a.childNodes].filter(c => c.nodeType === 3 || c.tagName === 'SPAN')]) {
+        const range = document.createRange(); range.selectNodeContents(el);
+        const b = range.getBoundingClientRect(); if (!b.width) continue;
+        for (const [x, y] of [[b.left - 2, b.top], [b.right + 2, b.top], [b.left - 2, b.bottom], [b.right + 2, b.bottom]]) {
+          pt.x = x - r.left; pt.y = y - r.top; if (!body.isPointInFill(pt)) outside.push([Math.round(pt.x), Math.round(pt.y)]);
+        }
+      }
+      return { svgW: r.width, tabW: t.width, left: r.left - t.left, vb: svg.getAttribute('viewBox'), paths: svg.querySelectorAll('path').length, outside };
     });
-    expect(Math.abs(m.svgW - (m.tabW + 12))).toBeLessThan(1.5); // 6px past each side
-    expect(Math.abs(m.left + 6)).toBeLessThan(1.5);
+    expect(m.outside).toEqual([]);
+    expect(Math.abs(m.svgW - (m.tabW + 28))).toBeLessThan(1.5); // a 14px tip past each side
+    expect(Math.abs(m.left + 14)).toBeLessThan(1.5);
     expect(m.vb).toBe(`0 0 ${Math.round(m.svgW)} ${m.vb.split(' ')[3]}`); // drawn at its real size
     expect(m.paths).toBeGreaterThanOrEqual(4);
   }
