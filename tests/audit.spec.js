@@ -782,3 +782,10 @@ test('A52 a plant with nothing logged yet shows no stray "null" on its page', as
   expect(await page.locator('main').innerText()).not.toMatch(/\bnull\b|\bundefined\b/); // append(null) writes the word
   expect(errors).toEqual([]);
 });
+
+test('A53 the page asks search engines not to list it', async ({ page, errors }) => {
+  await boot(page);
+  await expect(page.locator('meta[name="robots"]')).toHaveCount(1);
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');
+  expect(errors).toEqual([]);
+});

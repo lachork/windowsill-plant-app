@@ -137,7 +137,8 @@ def main():
     html = read(site, 'index.html')
     html = sub_required(html, r"<title>[^<]*</title>", "<title>Windowsill Preview</title>", 'set the title', 1)
     html = sub_required(html, r'(<meta name="apple-mobile-web-app-title" content=")[^"]*"', r'\1WS Preview"', 'set the Home Screen name', 1)
-    html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n  <meta name="robots" content="noindex">', 1)
+    if 'name="robots"' not in html:  # the app carries its own tag since 1.23.6
+        html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n  <meta name="robots" content="noindex, nofollow">', 1)
     info = json.dumps({'pr': a.pr, 'sha': sha, 'title': a.title, 'built': built})
     html = sub_required(html, r"</body>", '  <script>window.WS_PREVIEW = ' + info.replace('<', '\\u003c') + ';</script>\n'
                         '  <script src="./preview-debug.js"></script>\n</body>', 'add the overlay script', 1)
