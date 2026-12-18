@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.23.4';
+const APP_VERSION = '1.23.5';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -1100,7 +1100,46 @@ function leavingPlant() {
   const copy = top.cloneNode(true);
   copy.querySelectorAll('.detail-bar, .pot-tip').forEach(x => x.remove());
   copy.querySelectorAll('[id]').forEach(x => x.removeAttribute('id'));
-  return { id: top.parentNode.dataset.plant, rect, copy };
+  const art = top.querySelector('.detail-pot svg.pot');
+  return { id: top.parentNode.dataset.plant, rect, copy, pot: art ? { rect: art.getBoundingClientRect(), svg: art.cloneNode(true) } : null };
+}
+/* 1.23.5 (Logan: "can it not be a box that goes back to the windowsill where the plant is"): when her pot is on the
+ * sill, only the plant travels. The page's window fades where it is (it becomes Home's sky), and the pot glides down
+ * to its own place on the sill, where the real pot takes over. A plant with a photo sends its drawn pot the same way.
+ * The copies are inert and aria-hidden; nothing reads state from them. */
+function returnToPot(view, { id, rect, copy, pot }) {
+  const href = '#/plant/' + encodeURIComponent(id);
+  const wrap = [...view.querySelectorAll('a.shelf-pot')].find(a => a.getAttribute('href') === href)?.querySelector('.potwrap');
+  const real = wrap?.querySelector('svg.pot'), land = real || wrap;
+  const to = land?.getBoundingClientRect();
+  if (!to?.width || !land.animate || to.bottom <= 0 || to.top >= innerHeight || to.right <= 0 || to.left >= innerWidth) return false;
+  const svg = pot?.svg || real?.cloneNode(true);
+  if (!svg) return false;
+  svg.querySelector('.due-badge')?.remove();
+  // The copy needs its own clip id: the real pot may carry the same one.
+  const clip = svg.querySelector('clipPath[id]');
+  if (clip) { const was = clip.id; clip.id = was + '-fly'; svg.querySelectorAll('[clip-path]').forEach(g => g.setAttribute('clip-path', `url(#${was}-fly)`)); }
+  const k = Math.min(2.15, (rect.height * .78) / to.height); // no drawn pot on the page (a photo): start about as big as one would be
+  const from = pot?.rect.width ? pot.rect
+    : { left: rect.left + (rect.width - to.width * k) / 2, top: rect.bottom - to.height * k - rect.height * .08, width: to.width * k, height: to.height * k };
+  const fly = h('div', { class: 'pot-return', 'aria-hidden': 'true' });
+  fly.inert = true;
+  svg.style.cssText = 'display:block;width:100%;height:100%;overflow:visible';
+  fly.append(svg);
+  fly.style.cssText = `position:fixed;z-index:31;left:${from.left}px;top:${from.top}px;width:${from.width}px;height:${from.height}px;transform-origin:0 0;pointer-events:none`;
+  copy.inert = true; copy.setAttribute('aria-hidden', 'true');
+  copy.style.cssText = `position:fixed;z-index:30;margin:0;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;min-height:0;pointer-events:none;overflow:hidden`;
+  const own = copy.querySelector('.detail-pot .potwrap');
+  if (own) own.style.visibility = 'hidden'; // the plant has left the window
+  document.body.append(copy, fly);
+  const ms = MOTION.potReturn, dropCopy = () => copy.remove(), dropFly = () => { fly.remove(); hide.cancel(); };
+  const hide = land.animate([{ opacity: 0 }, { opacity: 0 }], { duration: ms + 400 }); // the real pot shows the moment the copy lands on it
+  copy.animate([{ opacity: 1 }, { opacity: 0 }], { duration: Math.round(ms * .6), easing: 'ease-out', fill: 'forwards' }).finished.then(dropCopy, dropCopy);
+  fly.animate([
+    { transform: 'none' },
+    { transform: `translate(${to.left - from.left}px,${to.top - from.top}px) scale(${to.width / from.width},${to.height / from.height})` }],
+    { duration: ms, easing: 'cubic-bezier(.45,.05,.2,1)', fill: 'forwards' }).finished.then(dropFly, dropFly);
+  return true;
 }
 function shrinkToCard(view, { id, rect, copy }) {
   const href = '#/plant/' + encodeURIComponent(id);
@@ -1135,7 +1174,7 @@ function onHashChange() {
     const view = document.querySelector('#main > .view');
     if (view?.matches('.sheet')) {
       revealContent(view, { opacity: 0, transform: 'translateY(32px)' }, 340); // 1.21: the sheet rises from the bottom
-    } else if (leaving && view?.matches('.today') && state.depth < depthBefore && shrinkToCard(view, leaving)) {
+    } else if (leaving && view?.matches('.today') && state.depth < depthBefore && (returnToPot(view, leaving) || shrinkToCard(view, leaving))) {
       revealContent(view, { opacity: .35 }, 320); // 1.21: Home is already in place; the plant page returns into its card
     } else if (!(card && view?.matches('.detail:not(.plant-welcome)') && !reduceMotion() && growFromCard(view, card))) {
       const dir = state.section !== sectionBefore || wasSheet ? 0 : Math.sign(state.depth - depthBefore); // a closed sheet reveals the screen under it: no sideways push
@@ -1192,7 +1231,7 @@ function placeTabGlass(animate) {
  * moves up. Undo plays it backwards. Transform and opacity only (the ring animates a registered custom property, a
  * repaint). Reduced motion: none of it runs, the screen simply shows the result. The DOM is always the real, final
  * state; ghosts are inert copies that exist only while they close. */
-const MOTION = { ring: 420, glide: 700, close: 950, step: 90 };
+const MOTION = { ring: 420, glide: 700, close: 950, step: 90, potReturn: 440 };
 const EASE = 'cubic-bezier(.22,.78,.24,1)';
 try { CSS.registerProperty({ name: '--fill', syntax: '<percentage>', inherits: false, initialValue: '0%' }); } catch (e) { /* older engines: the ring jumps */ }
 const after = (el, ms) => ms > 0 && el.animate ? el.animate([], { duration: ms }).finished : Promise.resolve();
