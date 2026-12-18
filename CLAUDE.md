@@ -105,6 +105,10 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
     `.detail-top` shrinks onto the card/row/shelf pot and fades; Home fades in). Closing a sheet fades (no sideways
     push); a sheet rises 32px. Changing a room filter slides the tiles that stay (`glide` in `buildCollection`).
     Plant doctor: the bar's new segment fills as the step slides in (`.doc-progress span.fill`).
+  - 1.23.5 (Logan: Back from a plant opened on the sill was "a box" shrinking onto the pot): when the plant's pot is on
+    screen on the sill, only the plant travels (`returnToPot`, tried before `shrinkToCard`): the page's window copy fades
+    where it is and a copy of the big pot (`.pot-return`, inert) glides to its own pot (`MOTION.potReturn`); the real pot
+    stays hidden until it lands. A photo page sends its drawn pot. Sill out of view: the box still returns into the card.
   - Don't name a class `ghost` (`.btn.ghost` is the dialog Cancel button). Never rely on the copies for state.
   - Not built, on purpose: frosted glass (Logan uses Reduce Transparency), haptics (no web API on iPhone), dragging the
     add sheet down to close. The launch intro still ends on its green window and cross-fades into the sky band.
