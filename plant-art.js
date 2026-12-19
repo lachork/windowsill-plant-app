@@ -32,7 +32,8 @@ const plantArt = (() => {
     tri: ['M0 0L-16-27Q0-36 16-27Z', 11, 32],
     aloe: ['M0 0L-7-10-5-16-8-21-6-26-8-33-4-38 0-47 3-37 3-29 7-26 5-20 7-15 5-9Z', 6, 47],
     ribbon: ['M0 0Q-9-9-6-20Q-10-30-5-39L0-50L5-39Q10-30 6-20Q9-9 0 0Z', 7, 50],
-    pad: ['M0 0C-16-4-17-34 0-40C17-34 16-4 0 0Z', 13, 40]
+    pad: ['M0 0C-16-4-17-34 0-40C17-34 16-4 0 0Z', 13, 40],
+    zig: ['M0 0L-3-4L-10-8L-3-11L-10-16L-3-19L-10-24L-3-27L-9-32L-3-35L-7-40L0-46L7-40L3-35L9-32L3-27L10-24L3-19L10-16L3-11L10-8L3-4Z', 8, 46]
   };
   const hw = (W, t) => W * Math.sin(Math.PI * Math.pow(Math.min(.98, Math.max(.02, t)), .85));
 
@@ -524,7 +525,97 @@ const plantArt = (() => {
     petunia: { c: ['#5aa257', '#3f8a4c', '#cfe3b0'], parts: [herb('oval', null, { len: 12, n: 7, ht: 30, sp: 84, fall: 0 }).parts[0], blooms('five', '#b04ac0', [[32, 44], [50, 30], [68, 44]], { r: 8, c2: '#f6e3a0' }), blooms('five', '#e070c9', [[40, 56], [61, 56], [20, 60], [80, 60]], { r: 6, c2: '#f6e3a0' })] },
     fuchsia: { c: ['#4a9453', '#2f7545', '#cfe3b0'], parts: [bush('oval', 5, 76, 44, 12, { k: 3, w: .85, sc: '#8a5a5a', fall: .1 }), blooms('bell', '#e6457a', [[22, 44], [36, 26], [64, 26], [78, 44], [50, 40]], { r: 4.6, c2: '#7a4ab8' })] },
     'cherry-tomato': { c: ['#4f9a50', '#35803f', '#cfe3b0'], parts: [shape('stake'), along('deep', 6, 46, 20, { a0: 76, a1: 50, lo: .2, tc: '#5a9a4a', tw: 2.2, w: 1.1 }), blooms('fruit', '#e0392f', [[38, 48], [43, 55], [35, 57], [63, 38], [67, 46]], { r: 3.8 })] },
-    strawberry: { c: ['#4f9a50', '#35803f', '#cfe3b0'], parts: [...[[-62, 30], [-32, 38], [0, 42], [30, 38], [60, 30]].map(([a, L], i) => ({ h: 'clover', a, L, i, big: true })), blooms('five', '#fbf9ef', [[50, 24]], { r: 4.4, stem: [50, 62] }), { h: 'blooms', kind: 'fruit', c: '#e0392f', r: 4.4, front: true, pts: [[24, 80, 0], [78, 84, 0, .9]], long: .85 }, { h: 'shape', id: 'runners', front: true }] }
+    strawberry: { c: ['#4f9a50', '#35803f', '#cfe3b0'], parts: [...[[-62, 30], [-32, 38], [0, 42], [30, 38], [60, 30]].map(([a, L], i) => ({ h: 'clover', a, L, i, big: true })), blooms('five', '#fbf9ef', [[50, 24]], { r: 4.4, stem: [50, 62] }), { h: 'blooms', kind: 'fruit', c: '#e0392f', r: 4.4, front: true, pts: [[24, 80, 0], [78, 84, 0, .9]], long: .85 }, { h: 'shape', id: 'runners', front: true }] },
+    /* --- 1.24: 89 more kinds --- */
+    'philodendron-lemon-lime': trailing('heart', ['#c3dd55', '#a3c446', '#e6f0a0'], { per: 2, k: 4 }),
+    'philodendron-silver-sword': stalked('arrow', ['#9db8a8', '#7a9a8c', '#e0ebe4'], 5, 52, { st: .4, sp: 44, w: .8, p: 'mid', nod: 12 }),
+    'monstera-thai-constellation': stalked('split', ['#3f9560', '#226647', '#f3efcf'], 5, 54, { st: .42, nod: 14, p: 'splash' }),
+    'pink-syngonium': stalked('arrow', ['#eaa5b5', '#d9869c', '#f6d5dc'], 6, 46, { p: 'mid', st: .42, sp: 58, sc: '#9ab07a' }),
+    'alocasia-black-velvet': stalked('heart', ['#2c3a34', '#1f2b27', '#e6ece4'], 4, 44, { p: 'veins', st: .34, sp: 54, nod: 28, w: 1.05, sc: '#8a9a7a' }),
+    'alocasia-dragon-scale': stalked('heart', ['#6f9a80', '#3d6a55', '#2a4a3c'], 4, 48, { p: 'veins', pw: 1.6, st: .36, sp: 50, nod: 26, w: .95 }),
+    'banana-plant': { c: ['#6ab55a', '#4a964c', '#8a4a4a'], parts: [trunk(12, { w: 7, c: '#8fb56a', c2: '#6f9a52', style: 'cane' }), fan('paddle', 5, 58, 50, { at: [50, 56], st: .25, w: .7, p: 'splash', nod: 26, e: 42 })] },
+    'calla-lily': { c: ['#3c8552', '#245f3f', '#e6efe0'], parts: [fan('arrow', 5, 50, 44, { st: .4, w: .9, e: 36, p: 'dots' }), blooms('spathe', '#fbf9ef', [[40, 20, -10], [58, 15, 6], [66, 28, 16, .85]], { r: 5.5, stem: [50, 66], c2: '#f2c83a' })] },
+    'hindu-rope-hoya': { c: DEEP, parts: [fan('fat', 5, 60, 20, { w: .9 }), vines('fat', 0, { rope: 6, per: 2, end: 112, step: 14 }), blooms('umbel', '#f3c1cf', [[70, 58]], { r: 5, c2: '#d9577a' })] },
+    'hoya-linearis': { c: ['#8fb58a', '#6a9670', '#f4f1dc'], parts: [fountain(7, 84, 18, { w: 1.1, curl: 90, even: true }), vines('needle', 11, { k: 9, per: 2, sw: 1, w: 3, end: 116, step: 8, swing: 70 }), { h: 'blooms', kind: 'dot', c: '#f4f1dc', r: 1.8, front: true, pts: [[14, 108], [84, 104]] }] },
+    'string-of-nickels': { c: ['#8fae8a', '#6f9474', '#dfe8d2'], parts: [fan('round', 7, 76, 12, {}), vines('round', 8, { k: 7, per: 2, sw: .9, end: 114, step: 9, swing: 90, w: 1.1 })] },
+    'lipstick-plant': { c: DEEP, parts: [fan('oval', 5, 64, 24, { w: .6, st: .2 }), vines('oval', 10, { k: 5, per: 2, w: .6 }), { h: 'blooms', kind: 'up', c: '#d8342f', r: 3.2, front: true, pts: [[14, 106, 180], [86, 100, 180], [27, 94, 180]] }] },
+    'goldfish-plant': { c: ['#2f6e45', '#225539', '#b9d6a2'], parts: [bush('fat', 5, 76, 40, 9, { k: 4, w: .9, sc: '#6a4a3a', fall: .1, open: 64 }), blooms('fruit', '#f08a2a', [[30, 44, 30], [42, 28, -20], [60, 30, 20], [72, 46, -30], [52, 46, 0]], { r: 2.6, long: 1.5 })] },
+    gloxinia: { c: ['#4a8a55', '#356e4a', '#cfe3b0'], parts: [fan('oval', 7, 84, 30, { st: .15, e: 28, w: 1.05, p: 'mid' }), blooms('trumpet', '#7a3fb0', [[38, 46, -20], [52, 40, 0], [64, 46, 20]], { r: 6, c2: '#f6f0ff' })] },
+    'cape-primrose': { c: ['#5a9a58', '#3a7a48', '#cfe3b0'], parts: [fan('ribbon', 7, 80, 34, { e: 30, w: 1.3, p: 'veins' }), blooms('five', '#6a5ac9', [[36, 24], [50, 16], [64, 26]], { r: 5, c2: '#f6f0c0', stem: [50, 60], sc: '#7a6a5a', sw: 1 })] },
+    'shrimp-plant': { c: G, parts: [bush('oval', 5, 60, 42, 11, { k: 2, w: .8, fall: .1, tip: false }), blooms('spike', '#e0704a', [[17, 49, -110], [30, 33, -60], [50, 26, 0], [70, 33, 60], [83, 49, 110]], { r: 3.6, c2: '#f2a55a' })] },
+    'zebra-plant': { c: ['#2f6e45', '#225539', '#f1f4e4'], parts: [bush('oval', 1, 0, 34, 26, { k: 2, w: .85, p: 'veins', pw: 1.6, open: 66, sw: 2.6, sc: '#5a4a3a', tip: false }), blooms('spike', '#f2c83a', [[50, 34, 0]], { r: 5, c2: '#e9a82a' })] },
+    jasmine: { c: G, parts: [shape('stake'), along('lance', 8, 50, 13, { bare: true, a0: 80, a1: 50, lo: .1, w: 1.6, taper: .05 }), blooms('five', '#fbf9ef', [[38, 30], [60, 22], [44, 48], [62, 44], [52, 12]], { r: 3.4, c2: '#f2d66b' }), vines('lance', 9, { k: 3, w: 1.5, end: 98 })] },
+    gardenia: { c: DEEP, parts: [trunk(18, { w: 2.4, style: 'fork', f: 10 }), cloud('oval', 20, [50, 38], 26, 18, 16, { w: .75, up: .3, p: 'mid' }), blooms('star', '#fbf9ef', [[40, 30], [62, 38]], { r: 5, c3: '#f1ecd8', c2: '#f2e6a0' })] },
+    azalea: { c: ['#3f8a50', '#2c6c43', '#cfe3b0'], parts: [trunk(14, { w: 2.4, style: 'fork', f: 9 }), cloud('oval', 18, [50, 42], 26, 15, 12, { w: .7, up: .3 }), blooms('five', '#e6569a', [[34, 36], [48, 28], [62, 32], [70, 44], [42, 44], [56, 42], [28, 48]], { r: 5.5, c2: '#f6b8d0' })] },
+    'gerbera-daisy': { c: G, parts: [fan('lobed', 7, 84, 30, { e: 28, w: .7, st: .1 }), { h: 'daisy', pts: [[38, 26], [62, 20]], c: '#f08a2a', c2: '#5a3a2a', r: 10, n: 14, stem: [50, 62] }] },
+    clivia: { c: ['#2f6e45', '#225539', '#b9d6a2'], parts: [fountain(8, 60, 44, { w: 4.4, curl: 50 }), blooms('umbel', '#f08a2a', [[50, 24]], { r: 9, c2: '#f2c83a', stem: [50, 62], sw: 2.4 })] },
+    hyacinth: { c: G, parts: [fan('lance', 5, 34, 38, { w: 1.5, e: 30 }), blooms('umbel', '#7a6ad9', [[50, 44], [50, 35], [50, 26], [50, 18, 0, .8]], { r: 6, c2: '#a898ea' })] },
+    paperwhite: { c: ['#5a9a5c', '#3a7a4a', '#cfe3b0'], parts: [fountain(6, 22, 52, { w: 2.4, curl: 14 }), blooms('five', '#fbf9ef', [[40, 16], [52, 10], [62, 18], [48, 22]], { r: 3.6, c2: '#f2c83a', stem: [50, 60], sc: '#5a9a5c', sw: 1.2 })] },
+    'easter-lily': { c: DEEP, parts: [bush('lance', 1, 0, 48, 16, { k: 5, w: 1.3, open: 70, sw: 2.2, tip: false }), blooms('trumpet', '#fbf9ef', [[50, 22, -70], [50, 22, 70], [50, 20, 0]], { r: 7, c2: '#f2c83a' })] },
+    neoregelia: { c: ['#4a9453', '#2f7545', '#f1ecc0'], parts: [fan('sword', 11, 84, 40, { e: 38, w: 1.5, p: 'mid' }), fan('sword', 7, 70, 20, { w: 1.6, e: 18, c: ['#e0452f', '#c9342a', '#f2a03a'] })] },
+    'flaming-sword': { c: ['#4f8f5a', '#2f5f45', '#5a3a4a'], parts: [fan('ribbon', 9, 74, 42, { p: 'bands', e: 34, w: 1.1 }), blooms('spathe', '#e0452f', [[50, 36]], { r: 9, c2: '#f2a03a', stem: [50, 66], sc: '#c9342a', sw: 2 })] },
+    'oncidium-orchid': { c: ['#5a9a50', '#3a7a45', '#cfe3b0'], parts: [fan('lance', 5, 50, 34, { w: 1.3, e: 28 }), blooms('dot', '#8aa85a', [[50, 65]], { r: 4.5 }), blooms('dot', '#f2c83a', [[62, 14], [70, 18], [76, 24], [80, 32], [66, 24], [72, 30], [58, 20]], { r: 2.4, stem: [50, 64], sw: .9, sc: '#7a9a5a' }), blooms('dot', '#a8522a', [[62, 14], [70, 18], [76, 24], [80, 32], [66, 24], [72, 30], [58, 20]], { r: .9 })] },
+    'cattleya-orchid': { c: ['#5a9a50', '#3a7a45', '#cfe3b0'], parts: [columns([[42, 22, 5, -8], [58, 24, 5, 8]], {}), fan('paddle', 1, 0, 26, { at: [39, 47], w: .6, lean: -14 }), fan('paddle', 1, 0, 26, { at: [61, 45], w: .6, lean: 14 }), blooms('star', '#c98ad9', [[50, 24]], { r: 7.5, c3: '#b06ac9', c2: '#f2c83a' }), blooms('dot', '#8a3aa8', [[50, 28]], { r: 3.2 })] },
+    'orchid-cactus': { c: ['#5a9a5e', '#3a7c50', '#cfe3b0'], parts: [fan('ribbon', 7, 80, 46, { e: 40, w: .9, p: 'mid', nod: 30 }), blooms('star', '#fbf9ef', [[74, 40, 30]], { r: 7, c3: '#f1ecd8', c2: '#f2d66b' })] },
+    'fishbone-cactus': { c: ['#5fa262', '#3f8552', '#cfe3b0'], parts: [fan('zig', 5, 70, 30, { e: 26 }), vines('zig', 24, { k: 2, w: .9, end: 90, swing: 10 })] },
+    'elephant-bush': { c: ['#7fb06a', '#56944f', '#8a3a3a'], parts: [bush('round', 5, 56, 46, 7, { k: 4, sc: '#8a3a3a', sw: 2, open: 70, fall: .15 })] },
+    'ghost-plant': { c: ['#c3c9c6', '#a8b0b4', '#e3bfc6'], parts: [rosette({ r: 21, at: [36, 64] }), rosette({ r: 17, at: [66, 62] }), rosette({ r: 13, tips: true, at: [52, 67] })] },
+    aeonium: { c: ['#5a2f3f', '#3f2230', '#7fae5a'], parts: [trunk(30, { w: 2.6, style: 'fork', f: 13, c: '#9a8468' }), rosette({ r: 15, at: [37, 40] }), rosette({ r: 13, at: [63, 46] }), blooms('dot', '#7fae5a', [[37, 36], [63, 42]], { r: 2.2 })] },
+    'haworthia-cooperi': { c: ['#8fc09a', '#6aa57f', '#d9f0e0'], parts: [fan('fat', 9, 76, 32, { e: 25, w: .95, p: 'center' })] },
+    agave: { c: ['#6f9a94', '#4f7f7a', '#e6dc9a'], parts: [fan('aloe', 9, 76, 46, { e: 36, w: 1.5, p: 'edge', in: .72 })] },
+    'desert-rose': { c: ['#4a9453', '#2f7545', '#cfe3b0'], parts: [trunk(24, { style: 'bulb', c: '#b5a48c' }), fan('oval', 5, 60, 16, { at: [50, 44], w: .6, e: 14 }), blooms('five', '#e6457a', [[36, 32], [50, 26], [64, 32]], { r: 6, c2: '#fbe6ee' })] },
+    'mother-of-thousands': { c: ['#6f9a84', '#4f7f6a', '#8a5a7a'], parts: [along('aloe', 6, 36, 26, { a0: 78, a1: 40, lo: .15, w: 1.5, tc: '#8a8a6a', p: 'dots' })] },
+    'paddle-plant': { c: ['#9cbf8a', '#7fa874', '#d9604a'], parts: [fan('round', 5, 62, 38, { e: 30, w: .9, p: 'edge', in: .84 })] },
+    'crown-of-thorns': { c: G, parts: [columns([[40, 30, 4, -12], [60, 34, 4, 10], [50, 40, 4]], { spines: true, c: ['#8a7a62', '#7a6a55', '#5a4a3a'] }), fan('oval', 4, 60, 10, { at: [34, 39], w: .8 }), fan('oval', 4, 60, 10, { at: [66, 35], w: .8 }), fan('oval', 4, 60, 10, { at: [50, 28], w: .8 }), blooms('dot', '#e0392f', [[31, 29], [36, 27], [68, 25], [63, 23], [47, 17], [53, 16]], { r: 2.6 })] },
+    'old-man-cactus': { c: ['#8fae8a', '#7a9a78', '#f4f4ee'], parts: [columns([[50, 50, 15]], {}), fountain(11, 150, 20, { w: .8, curl: 60, at: [50, 26], even: true, c: ['#f4f4ee', '#e6e6dc', '#ffffff'] }), fountain(9, 150, 20, { w: .8, curl: 50, at: [50, 38], even: true, c: ['#f4f4ee', '#e6e6dc', '#ffffff'] })] },
+    'bishops-cap-cactus': { c: ['#8fb5a0', '#6a9a84', '#f4f4ee'], parts: [shape('cap', { flower: '#f2d66b' })] },
+    'crocodile-fern': { c: ['#7fb86a', '#5fa052', '#2f6a45'], parts: [fan('ribbon', 7, 56, 54, { e: 40, w: 1.2, p: 'bands' })] },
+    'lemon-button-fern': { c: ['#a8d05a', '#86b548', '#cfe3b0'], parts: [fronds(9, 70, 40, { m: 9, pl: 3.4, pw: 2.6, pin: 'dot', arch: .8, even: true, fall: .1 })] },
+    'holly-fern': { c: ['#2f7346', '#225a38', '#cfe3b0'], parts: [fronds(6, 70, 50, { m: 6, pl: 11, pw: 4.2, arch: 1, sweep: 60, fall: .15 })] },
+    'foxtail-fern': { c: ['#6fb55a', '#4f9a48', '#cfe3b0'], parts: [fronds(7, 56, 54, { m: 14, pl: 5, pw: 1.6, arch: .3, sweep: 70, even: true, fall: .2 })] },
+    'plumosa-fern': { c: ['#5fa55a', '#3f8a4a', '#cfe3b0'], parts: [fronds(6, 76, 48, { m: 8, pl: 11, pw: .8, arch: .9, sweep: 66, rw: .8, rc: '#5a7a4a' })] },
+    'ribbon-fern': stalked('deep', ['#4f9050', '#3a7a45', '#e6efd0'], 7, 50, { st: .5, sp: 64, w: .9, p: 'center', sc: '#5a4030', sw: 1 }),
+    'bamboo-palm': { c: ['#4f9a55', '#327a47', '#cfe3b0'], parts: [columns([[40, 34, 3], [52, 40, 3], [62, 28, 3]], { rings: 8, c: ['#7fae5a', '#6a9a4c', '#4a7a3a'] }), fronds(4, 70, 26, { at: [40, 34], m: 5, pl: 9, pw: 2 }), fronds(4, 70, 24, { at: [52, 28], m: 5, pl: 9, pw: 2 }), fronds(4, 70, 24, { at: [62, 40], m: 5, pl: 9, pw: 2 })] },
+    'cat-palm': palm(['#3f8f4f', '#2a7040', '#cfe3b0'], 10, 78, 54, { m: 10, pl: 9, pw: 1.6, arch: 1.3, sweep: 40 }),
+    'pygmy-date-palm': { c: ['#4f9a55', '#327a47', '#cfe3b0'], parts: [trunk(22, { w: 6, style: 'cane', c: '#8a6a4a' }), fronds(9, 104, 40, { at: [50, 47], m: 10, pl: 7, pw: 1.3, arch: 1.2, sweep: 50, fall: .05, even: true })] },
+    'fishtail-palm': { c: ['#4a9453', '#2f7545', '#cfe3b0'], parts: [bush('tri', 3, 34, 56, 13, { k: 3, open: 70, sw: 1.6, fall: .1, w: .9 })] },
+    'dracaena-warneckii': { c: ['#5a8f6a', '#3a6f52', '#eef2e2'], parts: [trunk(12, { w: 5, style: 'cane' }), fountain(13, 70, 40, { w: 3.8, curl: 36, at: [50, 58], stripe: true })] },
+    'gold-dust-dracaena': { c: ['#4a9050', '#2f7042', '#f2e08a'], parts: [bush('oval', 4, 44, 48, 13, { k: 2, w: .75, p: 'dots', sw: 1.2, sc: '#6a7a4a', open: 50, fall: .1 })] },
+    'false-aralia': { c: ['#3a5a48', '#2a4438', '#8a5a4a'], parts: [trunk(36, { w: 1.8, style: 'fork', f: 13, c: '#6a5a4a' }), fan('aloe', 7, 130, 18, { at: [37, 32], w: .7, e: 18 }), fan('aloe', 7, 130, 17, { at: [63, 40], w: .7, e: 17 }), fan('aloe', 7, 130, 16, { at: [50, 22], w: .7, e: 16 })] },
+    'ming-aralia': { c: ['#5a9a58', '#3a7a48', '#cfe3b0'], parts: [trunk(28, { w: 3.4, style: 'fork', f: 10, c: '#9a8a70' }), cloud('deep', 16, [50, 32], 24, 17, 15, { w: .9, up: .3 })] },
+    'japanese-aralia': stalked('lobed', ['#3c8552', '#245f3f', '#b9d6a2'], 5, 52, { st: .45, sp: 58, w: 1.25, nod: 16, p: 'mid' }),
+    'coffee-plant': { c: ['#2f7a45', '#22603a', '#b9d6a2'], parts: [along('ribbon', 8, 46, 20, { a0: 76, a1: 44, lo: .12, w: 1.3, p: 'mid', tc: '#6a5a4a', tw: 1.8 }), blooms('fruit', '#d8342f', [[46, 46], [54, 42], [47, 34]], { r: 2.2 })] },
+    avocado: { c: ['#4f9a50', '#35803f', '#cfe3b0'], parts: [blooms('dot', '#8a5a3a', [[50, 66]], { r: 7 }), along('oval', 5, 43, 24, { a0: 100, a1: 60, lo: .5, w: .8, p: 'mid', tc: '#7a8a5a', tw: 1.8 })] },
+    coleus: herb('scallop', ['#b8324a', '#8a2440', '#a9cf4f'], { p: 'edge', len: 17, n: 5, ht: 36, w: 1.05, sp: 52 }),
+    'baby-tears': { c: ['#7fc05a', '#5fa54a', '#cfe3b0'], parts: [cloud('round', 40, [50, 62], 34, 9, 6, { up: .8 }), vines('round', 5, { k: 5, per: 2, sw: .6, end: 92, step: 8, swing: 80 })] },
+    'purple-passion': herb('lobed', ['#5a7a4a', '#4a6a40', '#8a4ab0'], { p: 'edge', len: 20, n: 5, ht: 36, w: .8, sp: 54 }),
+    bloodleaf: herb('kerrii', ['#b02a4a', '#8a2040', '#f08aa8'], { p: 'mid', len: 15, n: 5, ht: 40, sp: 46, sc: '#c9405a', w: 1.1 }),
+    'turtle-vine': { c: ['#7fae5a', '#5f9a4c', '#b07a9a'], parts: [cloud('oval', 26, [50, 60], 30, 9, 8, { up: .6, w: .9 }), vines('oval', 6, { k: 7, per: 2, sw: .8, sc: '#9a5a7a', end: 108, step: 10, w: .9, swing: 60 })] },
+    'purple-heart': { c: ['#7a4a8f', '#5f3a78', '#f0a8c8'], parts: [bush('lance', 5, 64, 44, 17, { k: 2, w: 1.5, sw: 2.2, open: 44, fall: .1, sc: '#6a3a78' }), blooms('five', '#f0a8c8', [[50, 24], [26, 46]], { r: 2.8, c2: '#f6e3a0' })] },
+    'oyster-plant': { c: ['#4f8f5a', '#7a3f8a', '#8a4a9a'], parts: [fan('sword', 9, 64, 42, { e: 34, w: 1.3, p: 'edge', in: .55 })] },
+    'peperomia-hope': { c: ['#7fb57a', '#5f9a62', '#d6ecbc'], parts: [fan('round', 5, 66, 14, { st: .2 }), vines('round', 10, { k: 5, per: 2, sw: 1.3, end: 106, step: 12, swing: 70, sc: '#8aa06a' })] },
+    'peperomia-rosso': { c: ['#2f5f45', '#a8323a', '#8fb38a'], parts: [fan('lance', 11, 80, 32, { st: .3, e: 28, w: 1.9, p: 'melon', sc: '#a8524a', nod: 10 }), blooms('dot', '#e9e2b8', [[46, 24], [56, 20]], { r: 1.3, stem: [50, 58], sc: '#e9e2b8', sw: 1.8 })] },
+    'parallel-peperomia': { c: ['#2f6e4c', '#25573f', '#cfe3c0'], parts: [bush('lance', 4, 40, 46, 15, { k: 2, w: 2, p: 'melon', pw: .7, sc: '#a8524a', sw: 1.6, open: 60, fall: .1 })] },
+    'pinstripe-calathea': stalked('oval', ['#2a5a44', '#1f4a38', '#f0a8c0'], 6, 46, { p: 'veins', pw: .7, st: .38, sp: 54, w: .95, sc: '#6a4a5a' }),
+    'calathea-zebrina': stalked('oval', ['#8fc06a', '#74aa58', '#2f6a40'], 6, 50, { p: 'bands', st: .34, sp: 58, w: .9 }),
+    'calathea-white-fusion': stalked('oval', ['#5a9a68', '#3f7d52', '#f6f4ea'], 7, 42, { p: 'splash', st: .36, sp: 60, w: .85, sc: '#b08ab0' }),
+    'calathea-rufibarba': stalked('ribbon', ['#3f7d52', '#2c6443', '#7a3a4a'], 8, 54, { st: .36, sp: 42, w: .9, p: 'mid', sc: '#7a3a4a', sw: 1.8 }),
+    'lemon-lime-maranta': stalked('oval', ['#5f9a4c', '#447f42', '#d9ea6a'], 7, 44, { p: 'center', p2: 'veins', st: .3, sp: 72, w: 1.05, nod: 20 }),
+    'wax-begonia': { c: ['#5a9a50', '#3f7d45', '#2f6a3c'], parts: [fan('round', 7, 74, 28, { st: .1, e: 25, w: 1.05, p: 'mid' }), blooms('five', '#f08aa0', [[36, 38], [50, 30], [64, 36], [44, 46], [58, 46]], { r: 3.6, c2: '#f2d66b' })] },
+    'eyelash-begonia': stalked('wing', ['#6fae5a', '#5a4a3a', '#3a2a2a'], 7, 34, { p: 'dots', st: .4, sp: 72, w: 1.3, sc: '#a85a6a', nod: 20 }),
+    'rieger-begonia': { c: DEEP, parts: [fan('wing', 7, 80, 28, { st: .2, e: 26, w: 1.2 }), { h: 'rose', pts: [[38, 38], [52, 30], [64, 38], [48, 46]], c: '#f08a2a', c2: '#d96a1a', r: 5.5 }] },
+    'bay-laurel': { c: ['#3f7d4a', '#2c6340', '#b9d6a2'], parts: [trunk(30, { w: 2.4, c: '#7a6a55' }), cloud('lance', 26, [50, 28], 20, 18, 14, { w: 1.6, up: .5 })] },
+    lemongrass: { c: ['#8fbf5a', '#6fa54a', '#e6efb0'], parts: [fountain(15, 44, 58, { w: 1.6, curl: 50 })] },
+    'green-onions': { c: ['#5aa257', '#3f8a4c', '#f4f4e6'], parts: [fountain(7, 24, 58, { w: 2, curl: 14 }), columns([[44, 12, 3.4, -6], [50, 14, 3.6], [56, 12, 3.4, 6]], { c: ['#f4f4e6', '#e6ead6', '#ffffff'] })] },
+    'miniature-rose': { c: ['#3f8a50', '#2c6c43', '#cfe3b0'], parts: [bush('oval', 5, 50, 44, 9, { k: 3, w: .8, sc: '#5a7a4a', fall: .1, tip: false }), { h: 'rose', pts: [[19.7, 42.5], [32.3, 30], [50, 24], [67.7, 30], [80.3, 42.5]], c: '#e0456a', c2: '#b82a4a', r: 5 }] },
+    calamondin: { c: ['#3f8a50', '#27663f', '#cfe3b0'], parts: [trunk(30, { w: 2.6 }), cloud('oval', 30, [50, 32], 25, 19, 13, { w: .7, up: .3 }), blooms('fruit', '#f08a1a', [[34, 36], [44, 24], [58, 40], [66, 28], [50, 34], [40, 46]], { r: 3 })] },
+    'fig-tree': { c: G, parts: [trunk(30, { w: 3, style: 'fork', f: 12, c: '#a89a88' }), fan('lobed', 3, 60, 24, { at: [38, 38], w: 1.2 }), fan('lobed', 3, 60, 24, { at: [62, 45], w: 1.2 }), fan('lobed', 2, 30, 20, { at: [50, 32], w: 1.2 }), blooms('fruit', '#6a3a6a', [[44, 46], [60, 54]], { r: 3, long: .85 })] },
+    'olive-tree': { c: ['#8fa88a', '#6a8a72', '#dfe8d2'], parts: [trunk(32, { w: 2.8, c: '#8a7a66' }), cloud('lance', 34, [50, 28], 24, 18, 12, { w: 1.1, up: .3 }), blooms('fruit', '#3a3a3a', [[40, 34], [60, 30]], { r: 1.8, long: .8 })] },
+    hydrangea: { c: ['#4a9453', '#2f7545', '#cfe3b0'], parts: [bush('scallop', 5, 64, 34, 16, { k: 1, w: 1, fall: .1, tip: false, sc: '#5a7a4a' }), blooms('umbel', '#7a9ae0', [[36, 34], [62, 30]], { r: 13, c2: '#a8b8f0' }), blooms('umbel', '#c98ad9', [[50, 46]], { r: 10, c2: '#e0b0ea' })] },
+    impatiens: { c: ['#4a9453', '#2f7545', '#cfe3b0'], parts: [bush('oval', 7, 80, 28, 11, { k: 2, fall: 0, w: .9 }), blooms('five', '#f0607a', [[30, 46], [44, 34], [58, 32], [72, 46]], { r: 5.5, c2: '#fbf9ef' }), blooms('five', '#f6a0b0', [[50, 46], [38, 56], [62, 56]], { r: 4.5, c2: '#fbf9ef' })] },
+    marigold: { c: G, parts: [fronds(7, 80, 30, { m: 6, pl: 6, pw: 1.6, arch: .5, sweep: 50, even: true }), { h: 'rose', pts: [[36, 30], [52, 22], [66, 32]], c: '#f08a1a', c2: '#f2c83a', r: 6.5, stem: [50, 62] }] },
+    chrysanthemum: { c: ['#3f8a50', '#2c6c43', '#cfe3b0'], parts: [bush('lobed', 5, 60, 34, 13, { k: 1, w: .9, fall: .1, tip: false }), { h: 'daisy', pts: [[32, 40], [46, 28], [60, 26], [72, 40], [52, 42]], c: '#f2c83a', c2: '#e0a02a', r: 7, n: 16 }] },
+    'chili-pepper': { c: G, parts: [bush('oval', 5, 56, 42, 13, { k: 2, w: .7, fall: .1, sc: '#5a8a4a' }), blooms('fruit', '#e0392f', [[30, 52, 80], [44, 42, 95], [60, 40, 85], [70, 54, 100]], { r: 2.2, long: 2.6 }), blooms('fruit', '#f2a03a', [[52, 52, 90]], { r: 2.2, long: 2.6 })] }
   };
   /* Kinds matched only by family (scanner): borrow the look of a typical member. */
   const GROUP_ART = { vine: 'heartleaf-philodendron', aroid: 'peace-lily', alocasia: 'alocasia-zebrina', prayer: 'calathea', fern: 'boston-fern', palm: 'parlor-palm', cane: 'dracaena-janet-craig', ficus: 'weeping-fig', hoya: 'hoya-carnosa', peperomia: 'baby-rubber-plant', small: 'aluminum-plant', flowering: 'african-violet', bromeliad: 'guzmania', begonia: 'angel-wing-begonia', succulent: 'succulent', trailsucc: 'string-of-pearls', cactus: 'pincushion-cactus', herb: 'basil', patio: 'geranium' };
@@ -541,9 +632,28 @@ const plantArt = (() => {
     return `<path d="M50 66Q46 30 56 ${24 + sag * .3}Q68 ${16 + sag * .5} 80 ${30 + sag}" stroke="${e.col('#7a9a5a')}" stroke-width="1.6" fill="none" stroke-linecap="round"/>` + pts.map(([x, y], i) => `<g transform="translate(${x} ${n1(y)}) scale(${1 - i * .12})"><ellipse cx="-5" rx="5" ry="4" fill="${c}"/><ellipse cx="5" rx="5" ry="4" fill="${c}"/><ellipse cy="-4.5" rx="3" ry="4.4" fill="${c}"/><ellipse cx="-2.6" cy="4" rx="2.4" ry="3.6" fill="${c}"/><ellipse cx="2.6" cy="4" rx="2.4" ry="3.6" fill="${c}"/><circle r="2" fill="${c2}"/></g>`).join('');
   };
   const shapeBase = PART.shape;
-  PART.shape = (s, e) => s.id === 'runners'
-    ? `<path d="M30 69Q22 72 24 78M70 69Q78 72 78 81" stroke="${e.col('#5a9a4a')}" stroke-width="1.2" fill="none" stroke-linecap="round"/>`
-    : shapeBase(s, e);
+  PART.shape = (s, e) => {
+    if (s.id === 'runners') return `<path d="M30 69Q22 72 24 78M70 69Q78 72 78 81" stroke="${e.col('#5a9a4a')}" stroke-width="1.2" fill="none" stroke-linecap="round"/>`;
+    if (s.id === 'cap') { // bishop's cap: a smooth five-ribbed globe with white flecks and one flower on top
+      const c = e.cols(s.c), sag = e.muted ? 2 : 0;
+      let o = `<ellipse cx="50" cy="${52 + sag}" rx="23" ry="${19 - sag}" fill="${c[1]}"/>`;
+      [[-15, 6, 15], [0, 8.5, 19], [15, 6, 15]].forEach(([x, rx, ry]) => { o += `<ellipse cx="${50 + x}" cy="${52 + sag}" rx="${rx}" ry="${ry - sag}" fill="${c[0]}"/>`; });
+      [[36, 46], [34, 56], [39, 62], [50, 40], [47, 50], [53, 58], [50, 66], [64, 46], [66, 56], [61, 62], [42, 38], [58, 38]].forEach(([x, y]) => { o += `<circle cx="${x}" cy="${y + sag}" r=".9" fill="${c[2]}"/>`; });
+      return o + PART.blooms({ kind: 'star', c: s.flower, c3: s.flower, c2: '#e0a02a', r: 3.6, pts: [[50, 34 + sag]] }, e);
+    }
+    return shapeBase(s, e);
+  };
+  /* Flower heads with many thin petals (gerbera, chrysanthemum). */
+  const flowerStem = (s, e, x, y) => s.stem ? `<path d="M${s.stem[0]} ${s.stem[1]}Q${n1((s.stem[0] + x) / 2)} ${n1((s.stem[1] + y) / 2 - 4)} ${x} ${y}" stroke="${e.col('#3d7a4d')}" stroke-width="1.4" fill="none" stroke-linecap="round"/>` : '';
+  PART.daisy = (s, e) => {
+    const c = e.col(s.c), c2 = e.col(s.c2), R = s.r, n = s.n || 14, drop = e.muted ? 2 : 0;
+    return s.pts.map(([x, y]) => flowerStem(s, e, x, y + drop) + `<g transform="translate(${x} ${y + drop})">` + Array.from({ length: n }, (_, i) => `<ellipse cy="${n1(-R * .6)}" rx="${n1(R * .15)}" ry="${n1(R * .42)}" fill="${c}" transform="rotate(${n1(i * 360 / n)})"/>`).join('') + `<circle r="${n1(R * .28)}" fill="${c2}"/></g>`).join('');
+  };
+  /* Double flowers seen from the front: rings of petals (rose, double begonia, marigold). */
+  PART.rose = (s, e) => {
+    const c = e.col(s.c), c2 = e.col(s.c2), R = s.r, drop = e.muted ? 2 : 0;
+    return s.pts.map(([x, y]) => flowerStem(s, e, x, y + drop) + `<g transform="translate(${x} ${y + drop})"><circle r="${R}" fill="${c}"/><circle cx="${n1(R * .12)}" cy="${n1(-R * .08)}" r="${n1(R * .68)}" fill="${c2}"/><circle cx="${n1(-R * .08)}" cy="${n1(R * .06)}" r="${n1(R * .4)}" fill="${c}"/><circle r="${n1(R * .16)}" fill="${c2}"/></g>`).join('');
+  };
 
   function draw(spec, opts) {
     const muted = !!opts.muted;
