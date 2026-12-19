@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.24.0';
+const APP_VERSION = '1.24.1';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -2027,16 +2027,30 @@ function collectionPrefs() {
   };
 }
 
+// 1.24.1: a floating card (round on every corner, clear of the screen edges). Choices sit in grouped lists:
+// a null entry starts a new group, and Delete always gets its own. A choice may carry a hint line (5th value).
 function collectionSheet(title, choices) {
+  const groups = [[]];
+  for (const c of choices) {
+    if (!c) { groups.push([]); continue; }
+    if (c[1] === 'trash' && groups[groups.length - 1].length) groups.push([]);
+    groups[groups.length - 1].push(c);
+  }
   const sheet = h('dialog', { class: 'collection-sheet', 'aria-label': title },
+    h('span', { class: 'sheet-grip', 'aria-hidden': 'true' }),
     h('h2', { text: title, tabindex: '-1', autofocus: true }),
-    choices.map(([text, glyph, run, selected]) => h('button', { type: 'button', class: 'sheet-choice' + (glyph === 'trash' ? ' delete-plant' : ''),
-      'aria-pressed': selected == null ? null : String(selected),
-      onclick: () => { sheet.close(); run(); } },
-      icon(glyph), h('span', { text }), selected ? icon('check') : null)),
+    groups.filter(g => g.length).map(g => h('div', { class: 'sheet-list' },
+      g.map(([text, glyph, run, selected, hint], i) => h('button', { type: 'button', class: 'sheet-choice' + (glyph === 'trash' ? ' delete-plant' : ''),
+        'aria-pressed': selected == null ? null : String(selected),
+        'aria-label': hint ? text : null, 'aria-describedby': hint ? 'sheet-hint-' + i : null, // the name stays the label; the hint is its description
+        onclick: () => { sheet.close(); run(); } },
+        icon(glyph), h('span', { class: 'sheet-words' }, h('span', { class: 'sheet-label', text }), hint ? h('span', { class: 'sheet-hint', id: 'sheet-hint-' + i, text: hint }) : null),
+        selected ? icon('check') : null)))),
     h('button', { type: 'button', class: 'btn secondary wide', onclick: () => sheet.close() }, 'Cancel'));
   sheet.addEventListener('click', e => {
-    if (e.target === sheet && e.clientY < sheet.getBoundingClientRect().top) sheet.close();
+    if (e.target !== sheet) return;
+    const r = sheet.getBoundingClientRect();
+    if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) sheet.close();
   });
   sheet.addEventListener('close', () => sheet.remove(), { once: true });
   (document.querySelector('.collection') || document.querySelector('#main > .view') || document.body).append(sheet);
@@ -2046,9 +2060,10 @@ const actionSheet = collectionSheet;
 
 function addToCollection() {
   collectionSheet('Add a plant', [
-    ['Identify with camera', 'scan', () => go('#/scan')],
-    ['Search plant library', 'search', () => { state.focusField = 'f-species'; go('#/add'); }],
-    ['Add manually', 'plus', () => { state.focusField = 'f-name'; go('#/add'); }]
+    ['Identify with camera', 'scan', () => go('#/scan'), null, 'Take a photo to find its name'],
+    ['Search plant library', 'search', () => { state.focusField = 'f-species'; go('#/add'); }, null,
+      'Pick from ' + CARE_LIBRARY.filter(sp => !sp.generic).length + ' kinds of plants'],
+    ['Add manually', 'plus', () => { state.focusField = 'f-name'; go('#/add'); }, null, 'Type its name yourself']
   ]);
 }
 
@@ -2287,7 +2302,7 @@ function buildCollection(wrap) {
   const options = (choices, key) => choices.map(([value, label, glyph]) =>
     [label, glyph, () => { f[key] = value; refresh(); }, f[key] === value]);
   const sort = button('Sort and filter', 'filter', () => collectionSheet('Sort and filter',
-    [...options(sorts, 'sort'), ...options(filters, 'status')]));
+    [...options(sorts, 'sort'), null, ...options(filters, 'status')]));
   const roomsBar = h('div', { class: 'room-strip', role: 'group', 'aria-label': 'Filter by room' });
   const roomButtons = [null, ...rs].map(room => h('button', { type: 'button', class: 'chip',
     onclick: () => { f.room = room; refresh(); } }, room || 'All rooms'));

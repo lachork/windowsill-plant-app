@@ -10,6 +10,13 @@ const button = (page, name) => page.getByRole('button', { name, exact: true }).c
 test('empty collection has three working add paths @webkit', async ({ page, errors }) => {
   await start(page);
   await button(page, 'Add your first plant');
+  // 1.24.1: the sheet floats clear of every screen edge, round on all corners, solid (nothing shows through)
+  const look = await page.locator('.collection-sheet').evaluate(async el => { await Promise.all(el.getAnimations().map(x => x.finished)); const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    return { left: r.left, right: innerWidth - r.right, bottom: innerHeight - r.bottom, radius: cs.borderBottomLeftRadius, top: cs.borderTopRightRadius, filter: cs.backdropFilter, alpha: cs.backgroundColor }; });
+  expect(look.left).toBeGreaterThanOrEqual(8); expect(look.right).toBeGreaterThanOrEqual(8); expect(look.bottom).toBeGreaterThanOrEqual(8);
+  expect(look.radius).toBe(look.top); expect(parseFloat(look.radius)).toBeGreaterThanOrEqual(24);
+  expect(look.filter).toBe('none'); expect(look.alpha).toMatch(/^rgb\(/);
+  await expect(page.locator('.collection-sheet .sheet-choice').first()).toHaveAccessibleDescription('Take a photo to find its name');
   await choose(page, 'Identify with camera');
   await expect(page).toHaveURL(/#\/scan/);
   await page.goBack();
