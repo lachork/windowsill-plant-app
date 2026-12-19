@@ -1138,7 +1138,6 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .collection-sheet h2:focus { outline: none; }
 .collection-sheet { -webkit-backdrop-filter: blur(24px); }
 .sheet-choice .ico { color: var(--green-ink); }
-.sheet-choice:nth-child(5)[aria-pressed] { border-top: 1px solid var(--line); }
 .collection-sheet .btn { margin-top: 12px; }
 @media (prefers-color-scheme: dark) {
   .collection .card-pot { background: linear-gradient(145deg,#29473c,#1b332d); }
@@ -1227,7 +1226,6 @@ main p, main dd, .care dd, .sitter-row, .scan-result-name { overflow-wrap: anywh
 .profile-more[open] { padding-bottom: 80px; }
 .profile-more > div { position: absolute; inset: auto 0 0; display: flex; gap: 6px; }
 .profile-more > div > * { flex: 1 1 0; min-width: 0; } /* one row (1.18.4: Archive and Delete moved to Edit) */
-.sheet-choice.delete-plant { margin-top: 6px; border-top: 1px solid var(--line); }
 .sheet-choice.delete-plant, .sheet-choice.delete-plant .ico, .profile-tools .delete-plant { color: var(--danger); }
 .profile-doctor { margin: 22px 16px 0; padding: 0; }
 .profile-doctor p { margin: 8px 2px 0; }
@@ -2008,3 +2006,32 @@ button.fact-row { width: 100%; border-width: 0 0 1px; background: none; font: in
 .species-count { margin: 6px 2px 0; }
 /* 1.22.4 (Logan): "I don't know what it is" sat too low; it follows the count line closely and stays on screen */
 .add-flow .sp-picker + .add-unknown { margin-top: 0; }
+
+/* ---------- 1.24.1 Action sheet as a floating card (Logan: "cleaner and more professional ... not the sharp edges") ----------
+   The sheet used to hang off the bottom edge, inset from the sides with square bottom corners and see-through paper.
+   Now: solid paper, round on every corner, 10px clear of the screen; choices are grouped lists with icon tiles. */
+.collection-sheet { margin: auto auto calc(10px + env(safe-area-inset-bottom, 0px)); width: min(calc(100% - 20px), 480px); max-width: none;
+  max-height: calc(100dvh - 40px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); padding: 8px 14px 14px; border-radius: 30px;
+  background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; overscroll-behavior: contain; }
+.collection-sheet::backdrop { background: rgba(10, 20, 14, .42); }
+.collection-sheet .sheet-grip { display: block; margin: 0 auto 10px; width: 36px; background: var(--sep); }
+.collection-sheet h2 { margin: 0 8px 12px; font-size: 1.375rem; }
+.sheet-list { background: var(--card); border-radius: 20px; overflow: hidden; }
+.sheet-list + .sheet-list { margin-top: 10px; }
+.sheet-choice { position: relative; min-height: 60px; padding: 9px 14px 9px 12px; gap: 12px; font: 700 1.0625rem var(--head); }
+.sheet-choice + .sheet-choice::before { content: ''; position: absolute; top: 0; right: 0; left: 62px; border-top: 1px solid var(--sep); pointer-events: none; }
+.sheet-choice > .ico:first-child { flex: none; box-sizing: border-box; width: 38px; height: 38px; padding: 8px; border-radius: 12px; background: var(--green-soft); }
+.sheet-choice.delete-plant > .ico:first-child { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.sheet-choice > .ico:last-child:not(:first-child) { flex: none; }
+.sheet-choice .sheet-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; overflow-wrap: anywhere; }
+.sheet-hint { font: 400 .875rem/1.3 var(--body); color: var(--muted); }
+.collection-sheet .btn { margin-top: 10px; min-height: 52px; border-radius: 16px; background: var(--card); }
+@media (prefers-color-scheme: dark) {
+  .collection-sheet { background: var(--surface); }
+  .sheet-list, .collection-sheet .btn { background: color-mix(in srgb, var(--text) 7%, var(--surface)); }
+  .sheet-choice > .ico:first-child { background: color-mix(in srgb, var(--green-ink) 14%, transparent); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet-choice { transition: transform .15s ease, background-color .15s ease; }
+  .sheet-choice:active { background: var(--quiet); }
+}

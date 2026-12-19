@@ -113,6 +113,13 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   - Not built, on purpose: frosted glass (Logan uses Reduce Transparency), haptics (no web API on iPhone), dragging the
     add sheet down to close. The launch intro still ends on its green window and cross-fades into the sky band.
   - Test: tests/quiet-window.spec.js.
+- Action sheet (1.24.1, `collectionSheet` = `actionSheet`; Logan: the Add a plant sheet should look "cleaner and more
+  professional ... not the sharp edges"): a floating card, round on every corner (30px), 10px clear of the screen
+  edges and the home bar, solid paper (no see-through, no blur). Choices sit in grouped lists (`.sheet-list`) with
+  38px soft green icon tiles and inset dividers; a `null` entry in the choices starts a new group and Delete always
+  gets its own. A choice can carry a hint line (5th value; the button keeps its short name via aria-label, the hint
+  is its description). Used by Add a plant, the card menu, Sort and filter and History rows. Styles: the "1.24.1"
+  block at the end of styles.css. Test: collection.spec.js (first test).
 - Bottom tab bar (1.20): Home, Plant doctor, Settings (safe-area padding), warm linen bubble. Add/edit is a full-screen sheet.
 - Home (1.20, Logan: an empty Today looked unfinished): one screen = the Today content (greeting, windowsill band, care
   to do, Coming up only when something is due within 7 days) followed by "Your plants" (`buildCollection`, the old Plants
