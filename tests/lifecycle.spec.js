@@ -57,6 +57,35 @@ test('intro stars her own plants: up to three pots, each lands on its real pot; 
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('.intro-dusk')).display)).toBe('none');
 });
 
+test('intro: her pot stands on the sill even when the screen height settles after it was placed (1.24.2)', async ({ page: first, errors }) => {
+  // Logan's iPhone: his own plant hung 36px below the sill. The pot was placed at a pixel measured while the overlay
+  // was one status bar taller (an installed iPhone corrects its height during a cold launch).
+  let page = first;
+  await boot(page, { time: '2027-06-10T09:00' });
+  await seed(page, [{ name: 'Pilea', speciesKey: 'pothos', waterEveryDays: 9, acquiredDate: '2027-06-01', log: [{ type: 'water', date: '2027-06-09' }],
+    checkups: [{ id: 'c1', date: '2027-06-09', symptoms: ['yellow'], answers: {}, fromLog: {}, flags: {}, topCause: 'overwater', ranked: ['overwater', 'light', 'rootrot'], checklistDone: [], followUp: '2027-06-16', outcome: null }] }]);
+  page = await page.context().newPage();
+  await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.documentElement.style.setProperty('--ios-gap', '60px'))); // the overlay starts 60px too tall
+  await page.goto('./');
+  await page.waitForSelector('.intro-pot');
+  await page.evaluate(() => document.documentElement.style.setProperty('--ios-gap', '0px'));       // and then the height settles
+  const r = await page.evaluate(() => {
+    const pot = document.querySelector('.intro-pot').getBoundingClientRect(), sill = document.querySelector('.intro-panel').getBoundingClientRect().top;
+    return { foot: pot.top + pot.height * (119.6 / 122) - sill, badges: document.querySelectorAll('.intro-pot .pot-recovery, .intro-pot .due-badge').length,
+      real: document.querySelectorAll('.sill .shelf-pot .pot-recovery').length };
+  });
+  expect(Math.abs(r.foot)).toBeLessThan(1);
+  expect(r).toMatchObject({ badges: 0, real: 1 }); // the picture carries no badges; her real pot keeps its own
+  await page.waitForFunction(() => document.querySelector('.intro-pot')?.getAnimations().some(a => a.effect.getKeyframes()[1]?.transform?.includes('translate')), null, { timeout: 8000 });
+  const gap = await page.evaluate(() => {
+    const el = document.querySelector('.intro-pot'), move = el.getAnimations().find(a => a.effect.getKeyframes()[1]?.transform?.includes('translate'));
+    move.pause(); move.currentTime = move.effect.getComputedTiming().endTime;
+    const a = el.getBoundingClientRect(), t = document.querySelector('.sill .shelf-pot svg.pot').getBoundingClientRect();
+    return Math.abs(t.left - a.left) + Math.abs(t.top - a.top) + Math.abs(t.width - a.width);
+  });
+  expect(gap).toBeLessThan(1);
+});
+
 test('intro with no plants shows three example plants; the middle one lands on the pot of the empty Home', async ({ page, errors }) => {
   await page.goto('./');
   await page.waitForSelector('.intro-pot');
