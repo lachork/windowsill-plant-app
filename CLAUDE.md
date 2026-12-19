@@ -708,5 +708,11 @@ QR code / printable card: `python tools/make_qr.py <live-url> qr` (needs `pip in
   device info (orientation, safe-area insets, --ios-gap, bottom menu position) and a rotation log. Preview only.
 - Nothing in `preview/` is loaded by the live app, and the live deploy is unchanged (merge `main` = deploy).
 
+## Search engines (1.23.6, Logan: keep the app low-profile)
+- index.html carries `<meta name="robots" content="noindex, nofollow">`; the preview build adds the same when a PR
+  has none. Keep it. No robots.txt on purpose: crawlers only read it at the root of lachork.github.io, not in a
+  project folder, and a Disallow there would stop them from seeing the noindex tag. The repos stay public (Pages).
+  Test: audit.spec.js A53.
+
 ## Out of scope for v1
 Server push notifications, accounts/cloud sync, plant ID from photos, sharing between people.
