@@ -413,7 +413,10 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   start shifts only the script's part): once Home has rendered it copies up to three shelf pots that are fully on
   screen (the middle ones when there are more) into `.intro-pots`: a lit copy and a dark copy each (`copy()`; ids
   renamed, the due badge dropped, every leaf wrapped in `<g class="pl">` so the lift doesn't replace the leaf's own
-  rotation). Pots appear at 350, color from 900, leaves lift from 1350 (one spring curve). At 3000 the sky scales (3350 held the finished picture "just a bit too long" for Logan)
+  rotation). 1.24.2 (Logan: his own plant hung below the sill on his iPhone): `.intro-pots` IS the sill line (top
+  `--sill-y`, height 0) and each pot is placed up from it, so a pot stands on the sill even when an installed iPhone
+  settles its screen height (`--ios-gap`) after the pots were placed; the ending measures the sill and the pots when
+  it starts. Never place a pot at a pixel measured earlier. Copies also drop the recovery badge. Pots appear at 350, color from 900, leaves lift from 1350 (one spring curve). At 3000 the sky scales (3350 held the finished picture "just a bit too long" for Logan)
   (scaleY) and the paper panel slides up to the real ledge (700ms, one ease-in-out), pots fly to their real pots, the
   greeting, other pots, the first sections and the tab bar rise in underneath, and the overlay fades over the last
   120ms when everything lines up. Transform + opacity only.
