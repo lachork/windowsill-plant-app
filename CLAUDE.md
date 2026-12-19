@@ -12,8 +12,8 @@ plant ID (Pl@ntNet), described under "Scanner" below.
 index.html            shell: <main>, bottom tab bar, toast region (aria-live), <dialog>
 styles.css            all styles; light + dark (prefers-color-scheme); mobile-first 390px
 app.js                everything else: dates, IndexedDB, routing, views, pot SVG, ics, backup
-plant-art.js          what grows out of each pot: `plantArt(key, { muted, tilt })` -> { back, front } SVG for all 161 kinds (1.23)
-care-library.js       CARE_LIBRARY (161 species + 20 general-care entries), CARE_GROUPS, ASPCA_FIXES, GENUS_GROUP/FAMILY_GROUP, CARE_BY_KEY,
+plant-art.js          what grows out of each pot: `plantArt(key, { muted, tilt })` -> { back, front } SVG for all 250 kinds (1.23; 250 since 1.24)
+care-library.js       CARE_LIBRARY (250 species + 20 general-care entries), CARE_GROUPS, ASPCA_FIXES, GENUS_GROUP/FAMILY_GROUP, CARE_BY_KEY,
                       species traits, and the check-up engine (DOC_SYMPTOMS, DOC_QUESTIONS, CAUSES, diagnose())
 doctor-tools.js       Plant Doctor camera, personal symptom references, drafts, history and recovery photos
 scanner.js            plant scanner: camera, overlay, on-device color check, capture, Pl@ntNet identify (loaded before app.js)
@@ -73,7 +73,7 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   the pot, a tree on a trunk, a rosette, fronds, cactus forms), leaf shape, color, markings and, where that is how you
   know it, flowers or fruit. A kind = a palette `c` [light, dark, accent] + parts (`fan`, `fountain`, `trunk`, `cloud`,
   `along`, `bush`, `fronds`, `vines`, `blooms`, `columns`, `rosette`, `shape`); leaf outlines live in `LEAF`, markings
-  in `pattern()` (mid, veins, bands, melon, two, splash, dots, edge, center). `potMarkup()` uses it when the plant has a
+  in `pattern()` (mid, veins, bands, melon, two, splash, dots, edge, center). 1.24 added the parts `daisy` and `rose` (flower heads), the shape `cap` and the leaf `zig`. `potMarkup()` uses it when the plant has a
   kind (a family-only match borrows `GROUP_ART`); a plant with no kind keeps the five simple `SHAPES`. Late plants get
   `muted` (dull olive colors, wider angles). Same flat pot, numbers and constants only (trustedSVG), no image files. A new
   kind in care-library.js needs an entry in `ART` (tests/plant-art.spec.js fails otherwise, and when a drawing leaves
@@ -503,12 +503,13 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   the keyboard survive; a timer also re-renders at local midnight while the app stays open.
 
 ## Care library (care-library.js)
-- 22 hand-written entries, then ~140 rows in `MORE_SPECIES` built from `CARE_GROUPS` templates (vine, aroid, alocasia,
+- 250 kinds since 1.24 (Logan: "expand the list to 250"; 161 before). 22 hand-written entries, then ~230 rows in `MORE_SPECIES` built from `CARE_GROUPS` templates (vine, aroid, alocasia,
   prayer, fern, palm, cane, ficus, hoya, peperomia, small, flowering, bromeliad, begonia, succulent, trailsucc,
   cactus, herb, patio). Fields: key, name, botanical, shape, waterEveryDays, feedEveryDays, light, lightText,
   humidity, temperature, cats, dogs ('safe'|'toxic'|'unknown'|'varies'), petNote, problems, tip, amount (how much to
   water, used by the sitter sheet), aliases, botanicalSynonyms. Species search matches name, botanical, aliases, synonyms.
-- Pet safety: checked against the ASPCA cats and dogs lists on 2026-12-13; `ASPCA_FIXES` (applied last) is the
+- Pet safety: checked against the ASPCA cats and dogs lists on 2026-12-13 (the 89 kinds added in 1.24: against the ASPCA's own plant pages on
+  2026-12-18; 'safe' only where that page says non-toxic to cats and dogs, Easter lily is toxic to cats and safe for dogs); `ASPCA_FIXES` (applied last) is the
   source of truth where rows disagreed. Not listed by species = 'unknown', shown as "unknown (treat as toxic)".
   A genus entry ("Begonia spp.") counts as listed for its species.
 - Order matters for scanner matching: the base species comes before its cultivars (pothos before Neon pothos).
