@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.24.1';
+const APP_VERSION = '1.24.2';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -4770,7 +4770,8 @@ function runIntro() {
     }
     let ledge = sill?.querySelector('.ledge')?.getBoundingClientRect();
     const sky = ov.querySelector('.intro-sky'), panel = ov.querySelector('.intro-panel');
-    const sillY = panel.getBoundingClientRect().top - ov.getBoundingClientRect().top;
+    const measureSill = () => panel.getBoundingClientRect().top - ov.getBoundingClientRect().top;
+    let sillY = measureSill();
     const T = INTRO.settle, D = INTRO.move;
     const seen = svg => { const r = svg.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; };
     const band = !!ledge && ledge.top >= 40 && ledge.top <= sillY; // false: no windowsill yet (no plants), or a very short screen
@@ -4789,7 +4790,7 @@ function runIntro() {
     const unit = Math.min(1, ov.clientWidth / 390), stage = ov.querySelector('.intro-pots');
     const copy = (svg, n, dark) => {
       const c = svg.cloneNode(true);
-      c.removeAttribute('class'); c.querySelector('.due-badge')?.remove();
+      c.removeAttribute('class'); c.querySelector('.due-badge')?.remove(); c.querySelector('.pot-recovery')?.remove();
       for (const el of c.querySelectorAll('[id]')) el.id = 'i' + n + el.id;           // keep the copy's clip path its own
       for (const el of c.querySelectorAll('[clip-path]')) el.setAttribute('clip-path', el.getAttribute('clip-path').replace('#', '#i' + n));
       if (dark) for (const el of c.querySelectorAll('*')) {
@@ -4807,16 +4808,18 @@ function runIntro() {
     };
     const heroes = picked.map((svg, i) => {
       const w = (picked.length !== 2 && i === Math.round(mid) ? 150 : 124) * unit, h = w * 1.22;
-      const x = ov.clientWidth / 2 + (i - mid) * 124 * unit - w / 2, y = sillY - h * (119.6 / 122); // 119.6 = the pot's foot in its 122-tall drawing
+      // 1.24.2 (Logan: his own plant hung below the sill): the pot is placed from the sill line itself (.intro-pots sits
+      // on it), not at a pixel measured now. On an installed iPhone the screen height can settle after this runs.
       const el = document.createElement('div');
-      el.className = 'intro-pot'; el.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
+      el.className = 'intro-pot'; // 119.6 = the pot's foot in its 122-tall drawing
+      el.style.cssText = `left:calc(50% + ${(i - mid) * 124 * unit - w / 2}px);top:${-h * (119.6 / 122)}px;width:${w}px;height:${h}px`;
       const lit = copy(svg, i, false), shade = copy(svg, i + 'd', true);
       el.append(lit.svg, shade.svg); stage.append(el);
       animate(el, [{ opacity: 0 }, { opacity: 1 }], 320, INTRO.pots, 'linear');
       animate(shade.svg, [{ opacity: 1 }, { opacity: 0 }], 1000, INTRO.color + i * 140, soft);
       for (const part of [lit, shade]) part.leaves.forEach((leaf, j) =>
         animate(leaf.wrap, [{ transform: leaf.low }, { transform: 'rotate(0deg) scale(1)' }], 900, INTRO.perk + i * 150 + Math.abs(j - (part.leaves.length - 1) / 2) * 60, spring));
-      return { el, x, y, w, svg };
+      return { el, w, svg };
     });
     // The ending measures Home when it starts, not now: Home may still be arriving (fonts, a card, its own entrance),
     // and a pot must land exactly on its real pot (1.23.4).
@@ -4824,7 +4827,8 @@ function runIntro() {
     if (done) return;
     now = clock();
     ledge = sill?.querySelector('.ledge')?.getBoundingClientRect() || ledge;
-    for (const p of heroes) p.to = p.svg.getBoundingClientRect();
+    sillY = measureSill();
+    for (const p of heroes) { p.to = p.svg.getBoundingClientRect(); const at = p.el.getBoundingClientRect(); p.x = at.left; p.y = at.top; } // where each pot stands now
     if (band && heroes.some(p => !p.to.width)) { animate(ov, [{ opacity: 1 }, { opacity: 0 }], 320, T, 'ease-out').onfinish = finish; return; } // Home was redrawn meanwhile
     if (!band) { // no windowsill band yet: the big window becomes the small window of the empty Home (1.23.3)
       const clear = [{ opacity: 1 }, { opacity: 0 }];
