@@ -581,7 +581,7 @@ const dueCount = () => dailyCare(activePlants().map(p => ({ p, d: daysUntil(p) }
 const SPECIES_FIRST = 12; // the most common kinds lead the Add plant list (library order)
 const SPECIES_EAGER = 8;  // rows whose pots are drawn at once; the rest wait until they near the box (1.25.1)
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-/* 1.28.2: text as the search boxes compare it. An iPhone types a curly apostrophe (bird’s nest) where the guide has a
+/* 1.29.0: text as the search boxes compare it. An iPhone types a curly apostrophe (bird’s nest) where the guide has a
  * straight one, and people leave apostrophes, hyphens and accents out: none of that may hide a plant. */
 const foldText = s => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[‘’'`´"“”]/g, '')
   .replace(/×/g, 'x').replace(/[.,;:!?]+(?= |$)/g, '').replace(/[-‐‑–—_/]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -729,6 +729,7 @@ const isBirthday = (d = new Date()) => !!BIRTHDAY && d.getMonth() + 1 === BIRTHD
 function greeting(d = new Date()) { // shown instead of "Today" at the top of the Today screen
   if (isBirthday(d)) return OWNER ? `Happy birthday, ${OWNER}!` : 'Happy birthday!';
   const hr = d.getHours(), g = hr >= 5 && hr < 12 ? 'Good morning' : hr >= 12 && hr < 17 ? 'Good afternoon' : 'Good evening';
+  if (hr < 5) return OWNER ? `Up late, ${OWNER}?` : 'Up late?'; // 1.29: "Good evening" at 2 AM read oddly
   return OWNER ? `${g}, ${OWNER}!` : `${g}!`;
 }
 const isLeap = y => y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
@@ -1099,7 +1100,38 @@ document.addEventListener('click', e => {
   const a = e.target.closest?.('a.card, a.row-link');
   const img = a?.querySelector('.card-img, .thumb');
   pickedCard = img ? { rect: img.getBoundingClientRect(), at: performance.now() } : null;
+  const art = e.target.closest?.('a.shelf-pot')?.querySelector('svg.pot'); // 1.29: a pot tapped on the sill
+  pickedPot = art ? { rect: art.getBoundingClientRect(), svg: art.cloneNode(true), at: performance.now() } : null;
 }, true);
+/* 1.29 (Logan picked it from the bug pass ideas): a plant opened from the windowsill grows out of its pot, the mirror
+ * of returnToPot. A copy of the sill pot (inert, aria-hidden) glides up to where the page's big pot stands and grows
+ * to its size while the page fades in; the real pot shows the moment the copy lands. A page with a photo has no
+ * drawn pot to land on, so it opens like any other screen. */
+let pickedPot = null;
+function growFromPot(view, from) {
+  const land = view.querySelector('.detail-pot svg.pot');
+  const to = land?.getBoundingClientRect();
+  if (!to?.width || !from.rect.width || !land.animate) return false;
+  const svg = from.svg;
+  svg.querySelector('.due-badge')?.remove();
+  const clip = svg.querySelector('clipPath[id]');
+  if (clip) { const was = clip.id; clip.id = was + '-grow'; svg.querySelectorAll('[clip-path]').forEach(g => g.setAttribute('clip-path', `url(#${was}-grow)`)); }
+  const fly = h('div', { class: 'pot-return', 'aria-hidden': 'true' });
+  fly.inert = true;
+  svg.style.cssText = 'display:block;width:100%;height:100%;overflow:visible';
+  fly.append(svg);
+  // Laid out at the big pot's size (crisp when it lands) and scaled down to the sill pot to start.
+  fly.style.cssText = `position:fixed;z-index:31;left:${to.left}px;top:${to.top}px;width:${to.width}px;height:${to.height}px;transform-origin:0 0;pointer-events:none`;
+  document.body.append(fly);
+  const ms = MOTION.potReturn, r = from.rect;
+  const hide = land.animate([{ opacity: 0 }, { opacity: 0 }], { duration: ms + 400 });
+  const drop = () => { fly.remove(); hide.cancel(); };
+  fly.animate([
+    { transform: `translate(${r.left - to.left}px,${r.top - to.top}px) scale(${r.width / to.width},${r.height / to.height})` },
+    { transform: 'none' }], { duration: ms, easing: 'cubic-bezier(.2,.8,.22,1)', fill: 'forwards' }).finished.then(drop, drop);
+  revealContent(view, { opacity: 0 }, 300);
+  return true;
+}
 function growFromCard(view, from) {
   const top = view.querySelector('.detail-top');
   const to = top?.getBoundingClientRect();
@@ -1200,6 +1232,8 @@ function onHashChange() {
   const depthBefore = state.depth || 0, sectionBefore = state.section;
   const card = pickedCard && performance.now() - pickedCard.at < 1000 ? pickedCard.rect : null;
   pickedCard = null;
+  const pot = pickedPot && performance.now() - pickedPot.at < 1000 ? pickedPot : null;
+  pickedPot = null;
   const leaving = leavingPlant(), wasSheet = document.body.classList.contains('is-sheet');
   render();
   if (changed && !(a && b) && !document.getElementById('intro')) {
@@ -1208,6 +1242,8 @@ function onHashChange() {
       revealContent(view, { opacity: 0, transform: 'translateY(32px)' }, 340); // 1.21: the sheet rises from the bottom
     } else if (leaving && view?.matches('.today') && state.depth < depthBefore && (returnToPot(view, leaving) || shrinkToCard(view, leaving))) {
       revealContent(view, { opacity: .35 }, 320); // 1.21: Home is already in place; the plant page returns into its card
+    } else if (pot && view?.matches('.detail:not(.plant-welcome)') && state.depth > depthBefore && !reduceMotion() && growFromPot(view, pot)) {
+      // 1.29: the plant grew out of its pot on the sill
     } else if (!(card && view?.matches('.detail:not(.plant-welcome)') && !reduceMotion() && growFromCard(view, card))) {
       const dir = state.section !== sectionBefore || wasSheet ? 0 : Math.sign(state.depth - depthBefore); // a closed sheet reveals the screen under it: no sideways push
       revealContent(view, { opacity: 0, transform: dir > 0 ? 'translateX(36px)' : dir < 0 ? 'translateX(-36px)' : 'translateY(10px)' }, dir ? 300 : 240);
@@ -1399,7 +1435,7 @@ function playCarry(c, main) {
 
 function render(moveFocus = true, changedPlants = null) {
   const r = route();
-  const views = { today: viewToday, plants: viewToday, plant: viewPlant, add: viewEdit, edit: viewEdit, doctor: viewDoctor, settings: viewSettings, scan: viewScan, sitter: viewSitter };
+  const views = { today: viewToday, plants: viewToday, plant: viewPlant, add: viewEdit, edit: viewEdit, doctor: viewDoctor, settings: viewSettings, scan: viewScan, sitter: viewSitter, guide: viewGuide };
   const view = own(views, r.name) ? views[r.name] : viewToday;
   // Where this screen sits (see HUB_TABS above). Set before the view is built, so its Back link can use it.
   const hs = history.state || {}, fresh = hs.wsDepth == null, name = own(views, r.name) ? r.name : 'today';
@@ -2062,7 +2098,7 @@ function viewToday(previous) {
     if (!day.length) continue;
     any = true;
     const key = addDays(t, i);
-    const when = i === 1 ? 'Tomorrow' : (i === 7 ? 'Next ' : '') + fmt(key, { weekday: 'short' }); // 1.28.2: a week from today is "Next Tue", not today's own name
+    const when = i === 1 ? 'Tomorrow' : (i === 7 ? 'Next ' : '') + fmt(key, { weekday: 'short' }); // 1.29.0: a week from today is "Next Tue", not today's own name
     comingList.append(...day.map(({ p, type }) => row(p, 'upcoming-' + type + i, () => h('li', { 'data-day': key }, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm', draw),
       h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), h('span', { class: 'row-sub', text: ({ water: needsSoilCheck(p) ? 'Check soil' : 'Water', feed: 'Feed', check: 'Check-up' })[type] + (p.room ? ' · ' + p.room : '') })),
       h('span', { class: 'row-when' }, h('span', { 'aria-hidden': 'true', text: when }), h('span', { class: 'sr-only', text: i === 1 ? 'Tomorrow' : fmtLong(key) })))))));
@@ -2169,7 +2205,9 @@ function addToCollection() {
     ['Identify with camera', 'scan', () => go('#/scan'), null, 'Take a photo to find its name'],
     ['Search plant library', 'search', () => { state.focusField = 'f-species'; go('#/add'); }, null,
       'Pick from ' + CARE_LIBRARY.filter(sp => !sp.generic).length.toLocaleString('en-US') + ' kinds of plants'],
-    ['Add manually', 'plus', () => { state.focusField = 'f-name'; go('#/add'); }, null, 'Type its name yourself']
+    ['Add manually', 'plus', () => { state.focusField = 'f-name'; go('#/add'); }, null, 'Type its name yourself'],
+    null,
+    ['Look up a plant', 'plants', () => go('#/guide'), null, 'See its care and pet safety without adding it']
   ]);
 }
 
@@ -3144,6 +3182,83 @@ function calendarSection(p) {
 /* ---------------- Today: spring repotting check ---------------- */
 function repotSeason() { const m = new Date().getMonth() + 1; return state.settings.hemisphere === 'south' ? (m === 9 || m === 10) : (m === 3 || m === 4); }
 
+/* ---------------- Plant guide (1.29, Logan picked it from the bug pass ideas) ----------------
+ * Look up any kind of plant without adding it: `#/guide` is the searchable list (the Add plant list's order, search
+ * and lazy pots), `#/guide/<key>` one kind's care and pet safety, with "Add this plant" (state.guidePick -> #/add).
+ * Read-only: nothing here is saved. Reached from the Add a plant sheet and Settings. */
+function viewGuide(r) {
+  const g = state.guide ||= { q: '', last: null };
+  const sp = r.id && own(CARE_BY_KEY, r.id) ? CARE_BY_KEY[r.id] : null;
+  if (r.id && (!sp || sp.generic)) return h('div', { class: 'view guide' }, h('header', { class: 'page-head' }, h('h1', { text: 'Plant not in the guide' })),
+    h('div', { class: 'pad' }, h('a', { class: 'btn primary', href: '#/guide' }, 'Open the plant guide')));
+  if (sp) {
+    g.last = sp.key;
+    const name = sp.name.replace(/ \(.*\)$/, '');
+    const art = h('div', { class: 'add-preview guide-art', 'aria-hidden': 'true' }, potEl({ id: 'guide-' + sp.key, speciesKey: sp.key, acquiredDate: todayKey(), log: [{ type: 'water', date: todayKey() }], waterEveryDays: sp.waterEveryDays }));
+    const dl = h('dl', { class: 'care' });
+    const row = (k, v) => dl.append(h('div', { class: 'care-row' }, h('dt', { text: k }), h('dd', null, v)));
+    const winter = Math.round(sp.waterEveryDays * 1.3);
+    row('How often', `Check the soil about every ${plural(sp.waterEveryDays, 'day')} (every ${winter} in winter)` + (sp.feedEveryDays ? `. Feed every ${plural(sp.feedEveryDays, 'day')} in spring and summer.` : '. No feeding needed.'));
+    if (sp.lightText) row('Light', sp.lightText);
+    row('Watering', sp.tip);
+    if (sp.amount) row('How much', sp.amount);
+    row('Humidity', sp.humidity);
+    row('Temperature', fahrenheitFirst(sp.temperature));
+    row('Pets', petText(sp));
+    row('Common problems', h('ul', { class: 'bullets' }, sp.problems.map(x => h('li', { text: x }))));
+    const mine = activePlants().filter(p => p.speciesKey === sp.key);
+    return h('div', { class: 'view guide guide-kind' },
+      h('header', { class: 'page-head' }, h('a', { href: '#/guide', class: 'doc-return', onclick: e => { if (canGoBack() && state.prev === '#/guide') { e.preventDefault(); history.back(); } } }, icon('back'), 'Plant guide'),
+        h('h1', { text: name }), h('p', { class: 'muted guide-bot', text: sp.botanical })),
+      h('div', { class: 'pad' }, art,
+        mine.length ? h('p', { class: 'muted small', text: mine.length === 1 ? `On your windowsill: ${mine[0].name}.` : `You have ${mine.length} of these on your windowsill.` }) : null),
+      h('section', { class: 'section', 'aria-labelledby': 'h-guide-care' }, h('h2', { id: 'h-guide-care', text: 'Care guide' }), dl,
+        h('p', { class: 'hint', text: 'Intervals are starting points: always check the soil first. Push a finger in about an inch. Dry? Water. Damp? Wait.' })),
+      h('div', { class: 'pad' }, h('button', { type: 'button', class: 'btn primary wide', onclick: () => { clearPlantDraft(); state.guidePick = sp.key; go('#/add'); } }, icon('plus'), 'Add this plant')));
+  }
+  const all = CARE_LIBRARY.filter(s => !s.generic);
+  const search = h('input', { id: 'guide-search', class: 'input', type: 'search', placeholder: 'Search, for example “pothos”', 'aria-label': 'Search the plant guide', value: g.q, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+  const list = h('div', { class: 'species-list guide-list', role: 'group', 'aria-label': 'Plants' });
+  const count = h('p', { class: 'muted small guide-count', role: 'status' });
+  const fill = slot => slot.replaceWith(potEl({ id: slot.dataset.key, speciesKey: slot.dataset.key, acquiredDate: todayKey(), log: [] }));
+  let watch = null;
+  const draw = () => {
+    const q = foldText(g.q = search.value);
+    const words = q.split(' '), has = x => x.includes(q) || (words.length > 1 && words.every(w => x.includes(w)));
+    const matches = all.filter(s => !q || speciesText(s).all.some(has));
+    const lower = s => speciesText(s).name;
+    const aka = s => q && !has(lower(s)) && !has(speciesText(s).bot) ? (s.aliases || [])[speciesText(s).aliases.findIndex(has)] ?? null : null;
+    const rank = s => lower(s).startsWith(q) ? 0 : lower(s).split(' ').some(w => w.startsWith(q)) ? 1 : has(lower(s)) ? 2 : aka(s) ? 3 : 4;
+    const shown = q ? matches.map((s, i) => [rank(s), i, s]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2])
+      : [...matches].sort((a, b) => a.name.localeCompare(b.name));
+    const rows = []; let letter = null;
+    for (const s of shown) {
+      const l = q ? null : (s.name.match(/[A-Za-z]/) || ['#'])[0].toUpperCase();
+      if (l && l !== letter) { letter = l; rows.push(h('p', { class: 'sp-letter', text: l })); }
+      const other = aka(s);
+      rows.push(h('a', { class: 'species-opt', href: '#/guide/' + encodeURIComponent(s.key), 'data-key': s.key },
+        h('span', { class: 'pot-slot', 'data-key': s.key }),
+        h('span', null, h('span', { class: 'sp-name', text: s.name }), h('span', { class: other ? 'sp-bot sp-aka' : 'sp-bot', text: other ? 'Also called ' + other : s.botanical })), icon('next')));
+    }
+    list.replaceChildren(...rows);
+    watch?.disconnect();
+    watch = 'IntersectionObserver' in window ? new IntersectionObserver(found => {
+      for (const e of found) if (e.isIntersecting) { watch.unobserve(e.target); fill(e.target); }
+    }, { rootMargin: '400px 0px' }) : null;
+    list.querySelectorAll('.pot-slot').forEach((slot, i) => i < SPECIES_EAGER || !watch ? fill(slot) : watch.observe(slot));
+    count.textContent = !matches.length ? 'No plant with that name. Try another word.' : q ? plural(matches.length, 'plant') : `All ${matches.length.toLocaleString('en-US')} kinds of plants, A to Z.`;
+  };
+  search.addEventListener('input', draw);
+  draw();
+  state.leave = () => watch?.disconnect();
+  const last = g.last; g.last = null;
+  if (last) requestAnimationFrame(() => [...list.querySelectorAll('a.species-opt')].find(a => a.dataset.key === last)?.scrollIntoView({ block: 'center' })); // back from a kind: the list is where she left it
+  return h('div', { class: 'view guide' },
+    h('header', { class: 'page-head' }, backLink('doc-return guide-back'), h('h1', { text: 'Plant guide' }),
+      h('p', { class: 'muted', text: 'Look up any plant’s care and pet safety. Nothing is added to your windowsill.' })),
+    h('div', { class: 'pad' }, search, count, list));
+}
+
 /* ---------------- Plant-sitter sheet (print or share as an HTML file) ---------------- */
 function withYou(p) {
   if (!isKey(p.acquiredDate) || p.acquiredDate >= todayKey()) return null;
@@ -3731,6 +3846,7 @@ function viewEdit(r) {
   if (focus === 'f-species') { spPicker.hidden = false; chooseSpecies.hidden = true; }
   if (focus === 'f-name' && !editing) draft.speciesChosen = true;
   showStage(initial, false);
+  if (!editing && state.guidePick) { const k = state.guidePick; state.guidePick = null; if (own(CARE_BY_KEY, k) && !CARE_BY_KEY[k].generic) pick(k); } // 1.29: "Add this plant" on a Plant guide page
   syncPlan();
   updatePreview();
   return h('div', { class: 'view sheet' }, form);
@@ -3969,7 +4085,7 @@ function docPick() {
     const first = shown;
     for (const { p, days } of batch) {
       const status = p.checkups.some(c => c.followUp && !c.outcome && c.followUp <= todayKey()) ? 'Follow-up due'
-        : isSnoozed(p) ? 'Paused' : days < 0 ? (checkSoilFirst(p) ? 'Check soil' : 'Needs water') : p.room;
+        : isSnoozed(p) ? 'Paused' : days <= 0 && checkSoilFirst(p) ? 'Check soil' : days < 0 ? 'Needs water' : p.room; // 1.29: also when the last watering is unknown (due "today")
       list.append(h('li', null, h('button', { type: 'button', class: 'doc-plant', 'data-plant': p.id, onclick: () => pick(p) },
         thumbEl(p, 'thumb doc-thumb'), h('span', { class: 'doc-plant-name', text: p.name }),
         status ? h('span', { class: 'doc-plant-status' + (status === 'Needs water' ? ' late-text' : ''), text: status }) : null)));
@@ -4507,7 +4623,8 @@ function viewSettings() {
     }, 'Auto follows your phone’s light and dark setting.'));
   wrap.append(group('Look', look));
   wrap.append(group('Plant care', seasons, reminders,
-    h('a', { class: 'pref-link', href: '#/sitter' }, row('print', 'Plant-sitter sheet', 'Printable care instructions'))));
+    h('a', { class: 'pref-link', href: '#/sitter' }, row('print', 'Plant-sitter sheet', 'Printable care instructions')),
+    h('a', { class: 'pref-link', href: '#/guide' }, row('plants', 'Plant guide', 'Look up any plant’s care and pet safety'))));
 
   const importI = h('input', { type: 'file', accept: 'application/json,.json', id: 's-import', class: 'sr-only', onchange: importJSON });
   const backup = panel('backup', 'download', 'Backup', state.meta.lastBackup ? 'Last saved ' + date(state.meta.lastBackup) : 'No backup yet',

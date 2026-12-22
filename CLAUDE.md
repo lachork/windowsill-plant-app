@@ -256,7 +256,7 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
     rect (whole-pixel offsets left it up to half a pixel off, which is what failed at 320px before).
   - A saved check-up opened on an archived plant shows no "What to do now" (no re-check, pause or schedule change),
     only a line saying it is archived.
-- 1.28.2 bug pass (Logan 2026-12-22: "check for bugs and improvements"; suite, every screen in light and dark, random
+- 1.29.0 bug pass (Logan 2026-12-22: "check for bugs and improvements"; suite, every screen in light and dark, random
   taps on three dates). Test: audit.spec.js A64, A65.
   - Search compares folded text (`foldText`: lower case, no accents, no apostrophes or quotes of either kind, hyphens
     and dashes as spaces, single spaces, no punctuation at the end of a word). An iPhone types a curly apostrophe, so
@@ -265,6 +265,20 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
     picker, plant History and Check-up history, and by `namedAsType`. Compare search text with `foldText`, never with
     a bare `toLowerCase()`. In the plant list, several words also match in any order ("fern boston").
   - Coming up: the day one week away reads "Next Tue". It used to show today's own weekday name.
+- 1.29.0, the four ideas Logan picked from that pass ("Lets add those features"). Test: tests/guide.spec.js.
+  - Plant guide (`viewGuide`, `#/guide` and `#/guide/<key>`): look up any kind without adding it. The list is every
+    kind A to Z with the Add list's search (`foldText`, same ranking, "Also called") and lazy pots; a kind's page
+    shows its drawing, "How often", the Care guide rows and pet safety, and "Add this plant" (`state.guidePick` ->
+    `#/add`, where `pick()` runs once the sheet is built). Read-only, nothing is saved. Reached from the Add a plant
+    sheet ("Look up a plant", its own group) and Settings > Plant care > Plant guide. It stays under the area she
+    came from. Look keys up with `own(CARE_BY_KEY, key)`: a link can carry `__proto__`. Styles: the "1.29" block.
+  - A plant opened from the windowsill grows out of its pot (`pickedPot` + `growFromPot`, the mirror of
+    `returnToPot`): an inert copy of the sill pot glides to the page's big pot and grows to its size while the page
+    fades in; the real pot is hidden until it lands. A page with a photo has no drawn pot, so it slides in as usual.
+    Reduced motion: none.
+  - Greeting from midnight to 4:59 is "Up late, Bri?" ("Up late?" with no name); it was "Good evening".
+  - Plant Doctor picker: a plant that needs a soil check first (`checkSoilFirst`) and is due says "Check soil", also
+    when its last watering is unknown (that one is due "today", which used to show its room).
 
 ## Data model (IndexedDB `windowsill` v2: stores `plants` keyPath id, `meta` key/value, `photos` keyPath id + index plantId)
 ```
@@ -497,7 +511,7 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
 
 ## Greeting (v1.6.1, fixed name since 1.6.3)
 - This app is made for one person, Bri. The Today heading is `greeting()`: "Good morning" 5:00–11:59, "Good
-  afternoon" 12:00–16:59, "Good evening" otherwise, + ", Bri!" (`OWNER`, from `WINDOWSILL_PERSONAL.name` in config.js
+  afternoon" 12:00–16:59, "Good evening" 17:00–23:59, "Up late, Bri?" 0:00–4:59 (1.29), + ", Bri!" (`OWNER`, from `WINDOWSILL_PERSONAL.name` in config.js
   since 1.27; no setting, by request). With no name: "Good morning!". The tab
   is still called Today. Coming back to the app re-renders when the greeting changed (`state.renderedGreeting`),
   not only on a new day. Font size clamps so it fits one line at 360px.
@@ -712,7 +726,7 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
 
 ## Routes (hash)
 `#/today` · `#/plants` · `#/plant/<id>` · `#/add` · `#/edit/<id>` · `#/doctor` · `#/settings` · `#/scan` (identify)
-· `#/scan/<id>` (health check for that plant) · `#/sitter` (plant-sitter sheet)
+· `#/scan/<id>` (health check for that plant) · `#/sitter` (plant-sitter sheet) · `#/guide`, `#/guide/<key>` (Plant guide, 1.29)
 Views can set `state.leave` (cleanup run by render() before the next view; the scanner stops the camera).
 
 ## Automated tests (tests/, v1.7.3 audit) — run before every deploy

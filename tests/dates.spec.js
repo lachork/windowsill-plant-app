@@ -164,7 +164,7 @@ test.describe('calendar edge cases', () => {
         g5: greeting(new Date(2027, 0, 5, 4, 59)), g5b: greeting(new Date(2027, 0, 5, 5, 0)), g12: greeting(new Date(2027, 0, 5, 12, 0)), g17: greeting(new Date(2027, 0, 5, 17, 0)) };
     });
     expect(r).toEqual({ leap: true, leapYears: 3, one: true, oneYears: 1, bday: true, notBday: false,
-      g5: 'Good evening, Bri!', g5b: 'Good morning, Bri!', g12: 'Good afternoon, Bri!', g17: 'Good evening, Bri!' });
+      g5: 'Up late, Bri?', g5b: 'Good morning, Bri!', g12: 'Good afternoon, Bri!', g17: 'Good evening, Bri!' });
   });
 
   test('calendar export: dates match the app, lines are valid (folding, emoji) @webkit', async ({ page, errors }) => {
