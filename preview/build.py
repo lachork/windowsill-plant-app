@@ -153,7 +153,7 @@ def main():
     badge_icons(site)
 
     # ---- drop dev-only files, record what was built ----
-    for junk in ['tests', 'tools', 'preview', '.github', 'node_modules', 'qr', 'package.json', 'package-lock.json', 'playwright.config.js']:
+    for junk in ['tests', 'tools', 'preview', 'anyone', '.github', 'node_modules', 'qr', 'package.json', 'package-lock.json', 'playwright.config.js']:
         p = os.path.join(site, junk)
         if os.path.isdir(p):
             shutil.rmtree(p)

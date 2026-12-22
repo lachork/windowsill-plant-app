@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.26.1';
+const APP_VERSION = '1.27.0';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -702,15 +702,20 @@ async function reloadFromDB(keepMessage = false) {
   if (!keepMessage) hideToast();
   render(false); updateBadge(); // an Undo from before would act on an old copy
 }
-/* ---------- Personal touches: the app is made for one person ---------- */
-const OWNER = 'Bri';
-const BIRTHDAY = { month: 8, day: 31 };            // August 31
-const PERSONAL_NOTE = { text: 'Made this for you so you and your plants stay happy!', from: 'Logan :)' };      // a note shown once on Today, then kept in Settings; empty text = off
-const isBirthday = (d = new Date()) => d.getMonth() + 1 === BIRTHDAY.month && d.getDate() === BIRTHDAY.day;
+/* ---------- Personal touches ----------
+ * 1.27: they live in config.js (`WINDOWSILL_PERSONAL`), so the same app can be published for anyone. The app made for Bri keeps
+ * her name, birthday and note there. With nothing set (the edition for anyone, anyone/build.py) there is no name in
+ * the greeting, no birthday and no note; everything else is the same app. */
+const PERSONAL = (typeof WINDOWSILL_PERSONAL === 'object' && WINDOWSILL_PERSONAL) || {};
+const OWNER = typeof PERSONAL.name === 'string' ? PERSONAL.name : '';
+const BIRTHDAY = PERSONAL.birthday && PERSONAL.birthday.month && PERSONAL.birthday.day ? PERSONAL.birthday : null;
+const PERSONAL_NOTE = PERSONAL.note && PERSONAL.note.text ? PERSONAL.note : { text: '', from: '' };      // a note shown once on Today, then kept in Settings; empty text = off
+const NOTE_TITLE = OWNER ? `A note for you, ${OWNER}` : 'A note for you';
+const isBirthday = (d = new Date()) => !!BIRTHDAY && d.getMonth() + 1 === BIRTHDAY.month && d.getDate() === BIRTHDAY.day;
 function greeting(d = new Date()) { // shown instead of "Today" at the top of the Today screen
-  if (isBirthday(d)) return `Happy birthday, ${OWNER}!`;
+  if (isBirthday(d)) return OWNER ? `Happy birthday, ${OWNER}!` : 'Happy birthday!';
   const hr = d.getHours(), g = hr >= 5 && hr < 12 ? 'Good morning' : hr >= 12 && hr < 17 ? 'Good afternoon' : 'Good evening';
-  return `${g}, ${OWNER}!`;
+  return OWNER ? `${g}, ${OWNER}!` : `${g}!`;
 }
 const isLeap = y => y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
 function annivDay(acq, y) { const [, m, d] = acq.split('-').map(Number); return m === 2 && d === 29 && !isLeap(y) ? [2, 28] : [m, d]; } // Feb 29 plants: Feb 28 in other years
@@ -756,7 +761,7 @@ function birthdayLeaves() { // a few leaves drift across the windowsill on her b
 function noteCard() {
   if (!PERSONAL_NOTE.text || state.meta.noteSeen) return null;
   return h('aside', { class: 'note-card', 'aria-labelledby': 'note-h' },
-    h('h2', { id: 'note-h', class: 'note-h' }, icon('heart'), `A note for you, ${OWNER}`),
+    h('h2', { id: 'note-h', class: 'note-h' }, icon('heart'), NOTE_TITLE),
     h('p', { class: 'note-text', text: PERSONAL_NOTE.text }),
     PERSONAL_NOTE.from ? h('p', { class: 'note-from', text: `– ${PERSONAL_NOTE.from}` }) : null,
     h('button', { type: 'button', class: 'btn secondary small', onclick: async () => { state.meta.noteSeen = true; await DB.setMeta('noteSeen', true); render(false); toast('You can read it again in Settings'); } }, 'Thank you'));
@@ -4459,7 +4464,7 @@ function viewSettings() {
     h('button', { type: 'button', class: 'pref-link pref-erase', onclick: resetAll }, h('span', { class: 'pref-icon' }, icon('trash')), h('span', { class: 'pref-caption' }, h('strong', { text: 'Erase all data' }), h('span', { class: 'pref-value', text: 'Remove every plant and start over' })))));
   const about = panel('about', 'heart', 'About Windowsill', 'Version ' + APP_VERSION,
     isStandalone() ? help('Installed on this device.') : null,
-    PERSONAL_NOTE.text ? h('div', { class: 'note-card quiet' }, h('h3', { class: 'note-h' }, icon('heart'), `A note for you, ${OWNER}`), h('p', { class: 'note-text', text: PERSONAL_NOTE.text }),
+    PERSONAL_NOTE.text ? h('div', { class: 'note-card quiet' }, h('h3', { class: 'note-h' }, icon('heart'), NOTE_TITLE), h('p', { class: 'note-text', text: PERSONAL_NOTE.text }),
       PERSONAL_NOTE.from ? h('p', { class: 'note-from', text: `– ${PERSONAL_NOTE.from}` }) : null) : null,
     help('No accounts or tracking. Plant ID is the only feature that sends a photo to Pl@ntNet.'), storeP,
     help('Plant ID by Pl@ntNet (plantnet.org). Pet safety follows the ASPCA plant lists.'));
@@ -4984,7 +4989,7 @@ async function init() {
   const saved = await DB.getMeta('settings');
   if (saved) Object.assign(state.settings, saved);
   else { state.settings.hemisphere = guessHemisphere(); await saveSettings(); }
-  delete state.settings.name; // 1.6.1–1.6.2 had an editable name; the app is just for Bri now
+  delete state.settings.name; // 1.6.1–1.6.2 had an editable name; the name is fixed per edition now (config.js)
   if (!['daily', 'plant'].includes(state.settings.calendarMode)) state.settings.calendarMode = 'daily';
   for (const k of Object.keys(state.meta)) state.meta[k] = (await DB.getMeta(k)) ?? null;
   if (!state.meta.firstUse) { state.meta.firstUse = todayKey(); await DB.setMeta('firstUse', state.meta.firstUse); }
