@@ -18,6 +18,8 @@ concurrency:
 
 env:
   APP_REPO: lachork/windowsill-plant-app
+  # Used only while main has no anyone/ folder yet (before the pull request that adds it is merged).
+  FALLBACK_BRANCH: claude/project-thread-zw4nho
 
 jobs:
   build:
@@ -36,6 +38,10 @@ jobs:
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: |
           set -euo pipefail
+          if [ ! -f site/anyone/build.py ]; then
+            git -C site fetch --depth 1 origin "$FALLBACK_BRANCH"
+            git -C site checkout --detach FETCH_HEAD
+          fi
           sha=$(git -C site rev-parse HEAD)
           shown=$(curl -fsS "${SITE_URL}build.json?t=$(date +%s)" 2>/dev/null | jq -r '.sha // ""' || true)
           if [ "$EVENT" = schedule ] && [ "$sha" = "$shown" ]; then echo "deploy=false" >> "$GITHUB_OUTPUT"; exit 0; fi
