@@ -9,7 +9,7 @@ test.skip(({ browserName }) => browserName !== 'chromium', 'fake camera flags ar
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const FIXTURE = { results: [
   { score: 0.82, species: { scientificNameWithoutAuthor: 'Epipremnum aureum', genus: { scientificNameWithoutAuthor: 'Epipremnum' }, family: { scientificNameWithoutAuthor: 'Araceae' }, commonNames: ['Golden pothos'] }, images: [] },
-  { score: 0.09, species: { scientificNameWithoutAuthor: 'Medinilla magnifica', genus: { scientificNameWithoutAuthor: 'Medinilla' }, family: { scientificNameWithoutAuthor: 'Melastomataceae' }, commonNames: ['Zebra plant'] }, images: [] },
+  { score: 0.09, species: { scientificNameWithoutAuthor: 'Medinilla speciosa', genus: { scientificNameWithoutAuthor: 'Medinilla' }, family: { scientificNameWithoutAuthor: 'Melastomataceae' }, commonNames: ['Zebra plant'] }, images: [] },
   { score: 0.04, species: { scientificNameWithoutAuthor: 'Sempervivum tectorum', genus: { scientificNameWithoutAuthor: 'Sempervivum' }, family: { scientificNameWithoutAuthor: 'Crassulaceae' }, commonNames: ['Hens and chicks <b>x</b>'] }, images: [] }
 ] };
 
@@ -78,7 +78,7 @@ test('Pl@ntNet answers: 200 (safe text, right care), 404, 429, 500, timeout, off
   expect(names).toEqual(['Golden pothos', 'Zebra plant', 'Hens and chicks <b>x</b>']); // shown as text, never as HTML
   const tags = await page.locator('.matches .tag').allTextContents();
   expect(tags[0]).toBe('In your care guide');
-  expect(tags[1]).toBe('Flowering houseplant care');        // a Medinilla called "Zebra plant" is NOT the zebra haworthia or the Aphelandra zebra plant (genus must agree; 1.24 put Aphelandra in the guide)
+  expect(tags[1]).toBe('Flowering houseplant care');        // a Medinilla called "Zebra plant" is NOT the zebra haworthia or the Aphelandra zebra plant (genus must agree; 1.24 put Aphelandra in the guide, 1.26 Medinilla magnifica, so this is another Medinilla)
   expect(tags[2]).toBe('In your care guide');      // Sempervivum tectorum is in the guide (hens and chicks)
   expect(calls).toBe(1);
   // Escape closes the sheet and focus lands on "Show matches again"
