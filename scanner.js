@@ -929,7 +929,7 @@ async function addFromScan(m) {
     const light = previous && before && d.light !== before.light ? d.light : sp.light;
     Object.assign(d, { speciesKey: sp.key, speciesChosen: true, waterEveryDays: sp.waterEveryDays, feedEveryDays: sp.feedEveryDays, light, sci: m.sci });
     const nm = m.common && m.common.length <= 40 ? m.common : sp.generic ? m.sci : sp.name.replace(/ \(.*\)$/, '');
-    suggestedName = nm.slice(0, 40).replace(/^./, x => x.toUpperCase());
+    suggestedName = freshPlantName(nm.slice(0, 40).replace(/^./, x => x.toUpperCase())); // 1.25.1: "Pothos 2" when she has a Pothos
     if (!d.name.trim()) d.name = suggestedName;
   }
   d.fromScan = m ? { suggestedName, name: m.common || m.sci, sci: m.sci, score: m.score, how: m.care ? m.care.how : 'general' } : null;

@@ -70,6 +70,11 @@ tagged `@webkit`). The same suite run against the 1.7.2 files: **35 failing test
 | A56 | — | Home, plant page | Improvement (Logan): feeding no longer counts days late ("101 days late" after a skipped spring). It says "Due" / "Feeding is due". | tests/easy.spec.js | added |
 | A57 | — | Add plant | Improvement (Logan): the list showed 12 kinds with no sign of the other 149. It now holds all of them (common first, then A to Z) in a box that scrolls by itself, with a count line. | tests/easy.spec.js | added |
 | A58 | Low | Plant page, Home, Plant doctor, tab bar | Four findings of the 1.24.2 bug pass: the favorite heart was pale pink on the light button; a Feed that is "Due" sorted above late waterings; an archived plant still offered Log care and a new check-up and said "Tap to turn them on" on a row that could not be tapped; an empty check-up history said "No matching check-ups". Not fixed: tab labels are 12px under 374px wide (13px made the bubble miss its tab at 320px). | tests/audit.spec.js | fixed |
+| A59 | Medium | Add plant | Opening the list, clearing a search and picking a kind each drew every pot again: about 0.5 s with 250 kinds and 2 s with 1,000 (4x CPU throttle). Pots are now drawn when their row nears the box (about 0.1 s and 0.3 s). | tests/improve.spec.js | fixed |
+| A60 | Low | Home | The Undo toast covered the care ring, so the ring's advance after a watering was never seen. The toast stops short of the ring. | tests/improve.spec.js | fixed |
+| A61 | Low | Tab bar | Tab labels were 12px under 374px wide (rule: nothing under 13px); the bubble was placed in whole pixels, up to half a pixel off its tab. | tests/improve.spec.js | fixed |
+| A62 | Low | Plant doctor | A saved check-up on an archived plant still offered a re-check reminder, which would never show. | tests/improve.spec.js | fixed |
+| A63 | — | Add plant, Care tab | Improvements (Logan: "make significant improvements"): letter headings in the Add list; search leads with names that start with the word and says "Also called …" for a match by another name; a second plant of a kind is named "Pothos 2"; the Care tab says how much to water. | tests/improve.spec.js | added |
 
 Every fix is the smallest change that makes its test pass; no UI was redesigned and no feature was added.
 
