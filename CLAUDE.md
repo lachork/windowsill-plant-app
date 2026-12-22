@@ -563,6 +563,10 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   rows (11 = 3+3 and 2+3, never 5+5 and 1); the lower shelf takes the odd one. More plants add pages, never smaller
   pots. Page dots sit on the cream ledge (`.shelf-dots`, a short bar past 8 pages; decorative, aria-hidden). The window's
   cross bar is dropped behind two shelves (`.sill.two-shelves`). Order = the care order, page by page, row by row.
+  Logan then asked for the shelf to "look a bit more realistic": the upper shelf is a board with a lit top edge,
+  a front face, a darker underside, a soft shadow on the glass under it and two brackets (gradients on
+  `.shelf-row.upper` + its pseudo-elements, mixed from `--sill` / `--sill-edge`), and each pot stands in a small
+  shadow (`.shelf.names-hidden .potwrap::after`). These shadows are the one exception to "no drop shadows".
   The regrouping moves the same `a.shelf-pot` nodes, so the name bubble, the carry glide (now also up/down), Back to
   the pot and lazy drawings work as before; the intro takes its pots from the lower shelf. Test: tests/shelves.spec.js.
 - Unknown last watering (1.18.6): the pot's "?" means `needsSoilCheck` (added with "not sure", nothing logged). Its Check

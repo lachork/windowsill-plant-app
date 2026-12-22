@@ -27,7 +27,8 @@ test('a few plants keep the one line with names; more stand on two shelves, then
   await expect(page.locator('.sill')).toHaveClass(/two-shelves/);
   const board = await page.evaluate(() => { const up = document.querySelector('.shelf-row.upper'), pot = up.querySelector('svg.pot').getBoundingClientRect(), r = up.getBoundingClientRect(); return { gap: r.bottom - pot.bottom, bg: getComputedStyle(up).backgroundImage }; });
   expect(board.bg).toContain('gradient');                        // the upper shelf is a board
-  expect(board.gap).toBeLessThan(14);                            // and the pots stand on it
+  expect(board.gap).toBeGreaterThanOrEqual(16);                  // the board (10px) and its shadow (9px) lie under the pots
+  expect(board.gap).toBeLessThanOrEqual(20);                     // and the pots stand on the board, not above it
 
   await seed(page, plants(17));                                  // 24 plants: three even pages of two shelves
   s = await shape(page);
