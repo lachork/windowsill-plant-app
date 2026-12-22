@@ -17,7 +17,9 @@ care-library.js       CARE_LIBRARY (1,000 species + 24 general-care entries), CA
                       species traits, and the check-up engine (DOC_SYMPTOMS, DOC_QUESTIONS, CAUSES, diagnose())
 doctor-tools.js       Plant Doctor camera, personal symptom references, drafts, history and recovery photos
 scanner.js            plant scanner: camera, overlay, on-device color check, capture, Pl@ntNet identify (loaded before app.js)
-config.js             PLANTNET_KEY ('YOUR_KEY' = plant ID off; the color check still works)
+config.js             PLANTNET_KEY ('YOUR_KEY' = plant ID off; the color check still works) and WINDOWSILL_PERSONAL (1.27: Bri's name,
+                      birthday and note; null = no personal touches)
+anyone/               builds the same app for anyone, without her touches (see "Two editions"); not loaded by the app
 manifest.webmanifest  relative paths (start_url/scope "./") so it works under the Pages subpath
 sw.js                 cache-first app shell; CACHE_VERSION constant (bump every deploy!)
 fonts/                self-hosted Fraunces (+ italic) + Nunito Sans (latin, variable woff2; Fraunces subset with fontTools:
@@ -485,12 +487,24 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   status bar never shows white and stays readable on white pages.
 
 ## Greeting (v1.6.1, fixed name since 1.6.3)
-- The app is made for one person, Bri. The Today heading is `greeting()`: "Good morning" 5:00–11:59, "Good
-  afternoon" 12:00–16:59, "Good evening" otherwise, + ", Bri!" (`OWNER` in app.js; no setting, by request). The tab
+- This app is made for one person, Bri. The Today heading is `greeting()`: "Good morning" 5:00–11:59, "Good
+  afternoon" 12:00–16:59, "Good evening" otherwise, + ", Bri!" (`OWNER`, from `WINDOWSILL_PERSONAL.name` in config.js
+  since 1.27; no setting, by request). With no name: "Good morning!". The tab
   is still called Today. Coming back to the app re-renders when the greeting changed (`state.renderedGreeting`),
   not only on a new day. Font size clamps so it fits one line at 360px.
 
-## Personal touches (v1.7, constants at the top of the greeting block in app.js)
+## Two editions (1.27, Logan 2026-12-22: "leave hers as is with the personal touches. But make the exact same app just removing her touches")
+- Bri's app = the repo root, as always. Her touches are data in config.js: `WINDOWSILL_PERSONAL = { name, birthday,
+  note }`. app.js reads it into `OWNER`, `BIRTHDAY`, `PERSONAL_NOTE` and works with any of them missing.
+- For anyone = `python3 anyone/build.py SITE_DIR` on a clean copy: `WINDOWSILL_PERSONAL = null` (no name in the
+  greeting, no birthday, no note), own storage (database/channel `windowsill-anyone`, keys `wsa-*`, caches
+  `windowsill-anyone-vNN`), manifest id `./?app=anyone`, noindex kept unless `--index`. `anyone/README.md` has the
+  publishing notes (second repo + `anyone/deploy-workflow.yml`, Pl@ntNet key and quota).
+- One codebase: never fork the app for the other edition. A personal touch goes into `WINDOWSILL_PERSONAL`, never
+  into text in a script (the build fails on the name). If you rename something `anyone/build.py` patches (the same
+  lines as preview/build.py), update both. Test: tests/anyone.spec.js.
+
+## Personal touches (v1.7; since 1.27 their values come from `WINDOWSILL_PERSONAL` in config.js)
 - `BIRTHDAY` {month: 8, day: 31}: greeting "Happy birthday, Bri!", line "Have a lovely day. The plants say hi.",
   12 leaves drift across the band once per session (`.bday-leaf`, transform/opacity, start after the intro;
   none under reduced motion).

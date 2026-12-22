@@ -1,0 +1,60 @@
+# Copy into the repo that publishes "Windowsill for anyone" as .github/workflows/deploy.yml (Pages source = GitHub
+# Actions). It builds main of lachork/windowsill-plant-app with anyone/build.py and deploys THIS repo's Pages site.
+# It only reads the app repo (public, no token needed), so it can never change Bri's app.
+name: Deploy Windowsill for anyone
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: anyone-pages
+  cancel-in-progress: false
+
+env:
+  APP_REPO: lachork/windowsill-plant-app
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.check.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.APP_REPO }}
+          ref: main
+          path: site
+      - id: check
+        env:
+          EVENT: ${{ github.event_name }}
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: |
+          set -euo pipefail
+          sha=$(git -C site rev-parse HEAD)
+          shown=$(curl -fsS "${SITE_URL}build.json?t=$(date +%s)" 2>/dev/null | jq -r '.sha // ""' || true)
+          if [ "$EVENT" = schedule ] && [ "$sha" = "$shown" ]; then echo "deploy=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
+          cp site/anyone/build.py "$RUNNER_TEMP/build.py"
+          rm -rf site/.git
+          python3 "$RUNNER_TEMP/build.py" site
+          printf '{"sha":"%s"}\n' "$sha" > site/build.json
+      - if: steps.check.outputs.deploy == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    if: needs.build.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
