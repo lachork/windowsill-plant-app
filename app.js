@@ -813,7 +813,7 @@ function fitToast() {
   const gap = document.documentElement.clientWidth - left + 8;
   if (r.width && r.bottom > a.top && r.top < a.bottom && left < a.right && a.width - gap >= 200) region.style.paddingRight = gap + 'px';
 }
-function hideToast() { clearTimeout(toastTimer); const t = $('#toast'); t.hidden = true; t.replaceChildren(); }
+function hideToast() { clearTimeout(toastTimer); const t = $('#toast'); t.hidden = true; t.replaceChildren(); if (upd.ready && !upd.offered) setTimeout(drawUpdateBanner, 0); }
 
 /* opts: { title, body, confirmLabel, danger, typeToConfirm, textarea:{label,value},
  *         content:[nodes], collect:() => value | {error, el} } -> Promise<true|false|string|value|null> */
@@ -1477,31 +1477,42 @@ function render(moveFocus = true, changedPlants = null) {
  * iPhone Home Screen apps check for a new sw.js unreliably and a banner is easy to miss, so updates now apply
  * themselves: the new worker takes over as soon as it has downloaded (skipWaiting in sw.js), the next cold launch
  * runs the new version, and an app left open reloads quietly when she comes back to it (not mid-task). The
- * "New version ready · Refresh" banner still shows while the old page is on screen, as a shortcut. */
-const upd = { reg: null, ready: false, waiting: null, reloading: false, lastCheck: 0, hiddenAt: 0 };
+ * "New version ready · Refresh" banner still shows while the old page is on screen, as a shortcut.
+ * 1.28.1 (Logan: the bar at the bottom "could be easily missed"): the news first comes as a pop-up in the middle of
+ * the screen (`offerUpdate`, once per update, never mid-task and never over a toast with Undo). "Later" leaves the
+ * bar. A tap on Refresh always reloads (no 10s loop guard) and waits for the new worker to take over first. */
+const upd = { reg: null, ready: false, waiting: null, reloading: false, lastCheck: 0, hiddenAt: 0, offered: false, applying: false };
 const isBusy = () => DB.pending > 0 || inFlight.has(state.doctor) || !!state.exporting || !!state.importing || ['add', 'edit', 'scan'].includes(route().name) || (route().name === 'doctor' && ['see', 'ask'].includes(route().id)) || !!document.querySelector('dialog[open]');
 function drawUpdateBanner() {
   queueMicrotask(() => document.body.classList.toggle('has-update', !!document.getElementById('update-banner')));
   let el = document.getElementById('update-banner');
   const show = upd.ready && !isBusy() && !document.getElementById('intro');
   if (!show) { if (el) el.remove(); return; }
+  if (!upd.offered) { if (el) el.remove(); if ($('#toast').hidden) offerUpdate(); return; } // a toast with Undo goes first
   if (el) return;
   el = h('div', { id: 'update-banner', class: 'update-banner', role: 'status' },
     h('span', { text: 'New version ready' }),
     h('button', { type: 'button', class: 'btn primary small', onclick: applyUpdate }, 'Refresh'));
   document.body.append(el);
 }
-function reloadForUpdate() {
+function offerUpdate() {
+  upd.offered = true;
+  ask({ title: 'A new version is ready', body: 'Refresh to get the newest Windowsill. It takes a moment, and your plants and photos stay just as they are.',
+    confirmLabel: 'Refresh', cancelLabel: 'Later' }).then(yes => { if (yes) applyUpdate(); });
+  const go = $('#dialog .btn.primary'); if (go) go.focus(); // Refresh is the button to notice (ask() would ring Later)
+}
+function reloadForUpdate(tapped) {
   if (upd.reloading) return;
   let last = 0; try { last = Number(sessionStorage.getItem('ws-reloaded') || 0); } catch (e) { /* storage blocked */ }
-  if (Date.now() - last < 10000) return; // loop guard
+  if (!tapped && Date.now() - last < 10000) return; // loop guard for the reloads the app starts itself; her own tap always works
   upd.reloading = true; try { sessionStorage.setItem('ws-reloaded', String(Date.now())); } catch (e) { /* storage blocked */ }
   location.reload();
 }
 function applyUpdate() {
   if (!upd.ready || isBusy()) return;
-  if (upd.waiting) { upd.waiting.postMessage({ type: 'SKIP_WAITING' }); setTimeout(reloadForUpdate, 1500); } // old worker without auto-takeover
-  else reloadForUpdate();
+  // the new worker hasn't taken over yet: reload when it does (controllerchange), or after 1.5s for a worker from before 1.7.2
+  if (upd.waiting) { upd.applying = true; upd.waiting.postMessage({ type: 'SKIP_WAITING' }); setTimeout(() => reloadForUpdate(true), 1500); }
+  else reloadForUpdate(true);
 }
 function updateReady(w) { upd.ready = true; if (w) upd.waiting = w; drawUpdateBanner(); }
 function registerSW() {
@@ -1510,6 +1521,7 @@ function registerSW() {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController) return; // first install: nothing to update
     upd.waiting = null;
+    if (upd.applying) { reloadForUpdate(true); return; }
     updateReady();
   });
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
@@ -2146,7 +2158,7 @@ function collectionSheet(title, choices) {
     const r = sheet.getBoundingClientRect();
     if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) sheet.close();
   });
-  sheet.addEventListener('close', () => sheet.remove(), { once: true });
+  sheet.addEventListener('close', () => { sheet.remove(); setTimeout(drawUpdateBanner, 0); }, { once: true });
   (document.querySelector('.collection') || document.querySelector('#main > .view') || document.body).append(sheet);
   sheet.showModal();
 }
