@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.28.1';
+const APP_VERSION = '1.28.2';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -581,7 +581,7 @@ const dueCount = () => dailyCare(activePlants().map(p => ({ p, d: daysUntil(p) }
 const SPECIES_FIRST = 12; // the most common kinds lead the Add plant list (library order)
 const SPECIES_EAGER = 8;  // rows whose pots are drawn at once; the rest wait until they near the box (1.25.1)
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-/* 1.28.1: text as the search boxes compare it. An iPhone types a curly apostrophe (bird’s nest) where the guide has a
+/* 1.28.2: text as the search boxes compare it. An iPhone types a curly apostrophe (bird’s nest) where the guide has a
  * straight one, and people leave apostrophes, hyphens and accents out: none of that may hide a plant. */
 const foldText = s => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[‘’'`´"“”]/g, '')
   .replace(/×/g, 'x').replace(/[.,;:!?]+(?= |$)/g, '').replace(/[-‐‑–—_/]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1993,7 +1993,7 @@ function viewToday(previous) {
     if (!day.length) continue;
     any = true;
     const key = addDays(t, i);
-    const when = i === 1 ? 'Tomorrow' : (i === 7 ? 'Next ' : '') + fmt(key, { weekday: 'short' }); // 1.28.1: a week from today is "Next Tue", not today's own name
+    const when = i === 1 ? 'Tomorrow' : (i === 7 ? 'Next ' : '') + fmt(key, { weekday: 'short' }); // 1.28.2: a week from today is "Next Tue", not today's own name
     comingList.append(...day.map(({ p, type }) => row(p, 'upcoming-' + type + i, () => h('li', { 'data-day': key }, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm', draw),
       h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), h('span', { class: 'row-sub', text: ({ water: needsSoilCheck(p) ? 'Check soil' : 'Water', feed: 'Feed', check: 'Check-up' })[type] + (p.room ? ' · ' + p.room : '') })),
       h('span', { class: 'row-when' }, h('span', { 'aria-hidden': 'true', text: when }), h('span', { class: 'sr-only', text: i === 1 ? 'Tomorrow' : fmtLong(key) })))))));

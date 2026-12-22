@@ -256,7 +256,7 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
     rect (whole-pixel offsets left it up to half a pixel off, which is what failed at 320px before).
   - A saved check-up opened on an archived plant shows no "What to do now" (no re-check, pause or schedule change),
     only a line saying it is archived.
-- 1.28.1 bug pass (Logan 2026-12-22: "check for bugs and improvements"; suite, every screen in light and dark, random
+- 1.28.2 bug pass (Logan 2026-12-22: "check for bugs and improvements"; suite, every screen in light and dark, random
   taps on three dates). Test: audit.spec.js A64, A65.
   - Search compares folded text (`foldText`: lower case, no accents, no apostrophes or quotes of either kind, hyphens
     and dashes as spaces, single spaces, no punctuation at the end of a word). An iPhone types a curly apostrophe, so
