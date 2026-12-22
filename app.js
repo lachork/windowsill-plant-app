@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.24.3';
+const APP_VERSION = '1.25.1';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -579,6 +579,7 @@ function dueText(d, p) {
 }
 const dueCount = () => dailyCare(activePlants().map(p => ({ p, d: daysUntil(p) })), todayKey(), false).pending.length;
 const SPECIES_FIRST = 12; // the most common kinds lead the Add plant list (library order)
+const SPECIES_EAGER = 8;  // rows whose pots are drawn at once; the rest wait until they near the box (1.25.1)
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 function rooms() { return [...new Set(state.plants.map(p => p.room.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)); }
 
@@ -779,7 +780,19 @@ function toast(msg, action) {
   if (action) kids.push(h('button', { class: 'toast-btn', type: 'button', onclick: () => { hideToast(); action.fn(); } }, action.label));
   t.replaceChildren(...kids);
   t.hidden = false;
+  // 1.25.1: on Home the toast used to sit on top of the care ring, so she never saw it advance. It now stops short
+  // of the ring whenever the two would overlap.
+  fitToast();
   toastTimer = setTimeout(hideToast, action ? 8000 : 3200); // 1.22: Undo stays 8 seconds (5 was short for a slower reader)
+}
+function fitToast() {
+  const t = $('#toast'), region = t.parentElement, ring = document.querySelector('.care-ring');
+  region.style.paddingRight = '';
+  if (t.hidden || !ring) return;
+  const a = t.getBoundingClientRect(), r = ring.getBoundingClientRect();
+  let left = 0; for (let el = ring; el; el = el.offsetParent) left += el.offsetLeft; // where it sits, not where a slide-in has it right now
+  const gap = document.documentElement.clientWidth - left + 8;
+  if (r.width && r.bottom > a.top && r.top < a.bottom && left < a.right && a.width - gap >= 200) region.style.paddingRight = gap + 'px';
 }
 function hideToast() { clearTimeout(toastTimer); const t = $('#toast'); t.hidden = true; t.replaceChildren(); }
 
@@ -1207,8 +1220,10 @@ function placeTabGlass(animate) {
   const link = bar.querySelector('a[aria-current="page"]');
   if (!link || !bar.offsetWidth) { glass.hidden = !link; return; }
   glass.hidden = false;
-  const x = link.offsetLeft, w = link.offsetWidth;
-  const r = glass.getBoundingClientRect(), b = bar.getBoundingClientRect();
+  const r = glass.getBoundingClientRect(), b = bar.getBoundingClientRect(), l = link.getBoundingClientRect();
+  // 1.25.1: the tab's exact place. Whole-pixel offsets left the bubble up to half a pixel off a tab whose label
+  // gives it a fractional width.
+  const x = l.left - b.left - bar.clientLeft, w = l.width;
   const from = glass.dataset.placed && r.width ? { x: r.left - b.left - bar.clientLeft, w: r.width } : null;
   glass.getAnimations().forEach(a => a.cancel());
   glass.style.width = w + 'px';
@@ -1428,6 +1443,7 @@ function render(moveFocus = true, changedPlants = null) {
   const profile = r.name === 'plant' && profileViews.get(r.id);
   const toPlants = r.name === 'plants' && moveFocus && !returning && main.querySelector('#home-plants'); // #/plants = Home at her plants
   scroller.scrollTo(0, profile && moveFocus ? profile.positions[profile.tab] : toPlants ? Math.max(0, toPlants.getBoundingClientRect().top - main.getBoundingClientRect().top + (scroller === window ? window.scrollY : main.scrollTop) - 8) : keepScroll);
+  fitToast(); // 1.25.1: a toast still showing follows the new screen (full width again away from the ring)
   if (moveFocus) { const h1 = main.querySelector('h1'); if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); } }
   if (state.focusField) { const f = document.getElementById(state.focusField); state.focusField = null; if (f) { f.scrollIntoView({ block: 'center' }); f.focus({ preventScroll: true }); } }
   playCarry(carry, main);
@@ -2204,10 +2220,17 @@ function plantActions(p) {
 }
 
 // 1.20 (Logan): a plant named just by its type ("Spider Plant", or an alias like "Zebra plant") doesn't repeat the type underneath.
+/* 1.25.1: a name Windowsill fills in is never one she already has: a second pothos is "Pothos 2". */
+function freshPlantName(base, exceptId) {
+  const taken = new Set(state.plants.filter(p => p.id !== exceptId).map(p => String(p.name || '').trim().toLowerCase()));
+  let name = base, n = 1;
+  while (taken.has(name.toLowerCase())) name = base.slice(0, 37) + ' ' + ++n;
+  return name;
+}
 function namedAsType(p) {
   const sp = CARE_BY_KEY[p.speciesKey];
   if (!sp || sp.generic) return false;
-  const n = String(p.name || '').trim().toLowerCase();
+  const n = String(p.name || '').trim().toLowerCase().replace(/ \d+$/, ''); // "Pothos 2" is still named by its type (1.25.1)
   return [sp.name, sp.botanical, ...(sp.aliases || [])].some(x => String(x || '').toLowerCase() === n);
 }
 function collectionCard({ p, d, recovery, needs }, draw) {
@@ -2931,6 +2954,7 @@ function profileCare(p, sp) {
   if (sp) {
     if (sp.lightText) row('Light', sp.lightText);
     row('Watering', sp.tip);
+    if (sp.amount) row('How much', sp.amount); // 1.25.1: the sitter sheet had this, her own Care tab did not
     row('Humidity', sp.humidity);
     row('Temperature', fahrenheitFirst(sp.temperature));
     row('Pets', petText(sp, p.idScore));
@@ -3287,19 +3311,43 @@ function viewEdit(r) {
     planWhy.forEach(el => { el.textContent = text; el.hidden = !text; });
     if (plan && !text && !editing) { planWhy[1].textContent = `This suits most ${CARE_BY_KEY[draft.speciesKey].name.replace(/ \(.*\)$/, '')} plants. You can change it any time.`.replace(/ plant plants/i, ' plants'); planWhy[1].hidden = false; }
   }
+  let potWatch = null;
+  const fillPot = slot => slot.replaceWith(potEl({ id: slot.dataset.key, speciesKey: slot.dataset.key, acquiredDate: todayKey(), log: [] }));
   const drawSpecies = () => {
     const q = spSearch.value.trim().toLowerCase();
     const matches = CARE_LIBRARY.filter(s => !s.generic && (!q || [s.name, s.botanical, ...(s.aliases || []), ...(s.botanicalSynonyms || [])].some(x => x.toLowerCase().includes(q))));
     // 1.23.2 (Logan: after Back the first pick still looked selected; "we don't need a checkmark"): in Add a tap
     // moves on, so nothing in the list stays marked. `data-last` only keeps the list where she was. Edit keeps its mark.
     const mine = key => draft.speciesChosen && draft.speciesKey === key;
-    const opt = (key, label, sub) => h('button', { type: 'button', class: 'species-opt', ...(editing ? { 'aria-pressed': String(mine(key)) } : mine(key) ? { 'data-last': '' } : {}), onclick: () => pick(key) },
-      key ? potEl({ id: key, speciesKey: key, acquiredDate: todayKey(), log: [] }) : icon('plants'),
-      h('span', null, h('span', { class: 'sp-name', text: label }), sub ? h('span', { class: 'sp-bot', text: sub }) : null), editing ? icon('check', 'ico tick') : null);
+    const opt = (key, label, sub, aka) => h('button', { type: 'button', class: 'species-opt', ...(editing ? { 'aria-pressed': String(mine(key)) } : mine(key) ? { 'data-last': '' } : {}), onclick: () => pick(key) },
+      key ? h('span', { class: 'pot-slot', 'data-key': key }) : icon('plants'),
+      h('span', null, h('span', { class: 'sp-name', text: label }), sub ? h('span', { class: aka ? 'sp-bot sp-aka' : 'sp-bot', text: sub }) : null), editing ? icon('check', 'ico tick') : null);
+    // 1.25.1: search results lead with the names that start with what she typed, then names that contain it, then
+    // other names for a plant ("devil's ivy" finds Pothos and says why), then Latin names. Ties keep the library order.
+    const lower = s => s.name.toLowerCase();
+    const aka = s => q && !lower(s).includes(q) && !String(s.botanical || '').toLowerCase().includes(q) ? (s.aliases || []).find(a => a.toLowerCase().includes(q)) : null;
+    const rank = s => lower(s).startsWith(q) ? 0 : lower(s).split(/[\s-]+/).some(w => w.startsWith(q)) ? 1 : lower(s).includes(q) ? 2 : aka(s) ? 3 : 4;
+    const ranked = () => matches.map((s, i) => [rank(s), i, s]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
     // 1.22.3 (Logan): every kind is in the list, in a box that scrolls by itself. The common ones lead, the rest
     // follow A to Z, so a plant is easy to find by scrolling as well as by typing.
-    const shown = q ? matches : [...matches.slice(0, SPECIES_FIRST), ...matches.slice(SPECIES_FIRST).sort((a, b) => a.name.localeCompare(b.name))];
-    spList.replaceChildren(...shown.map(s => opt(s.key, s.name, q || editing ? s.botanical : null))); // 1.22: Latin names only while searching
+    const shown = q ? ranked() : [...matches.slice(0, SPECIES_FIRST), ...matches.slice(SPECIES_FIRST).sort((a, b) => a.name.localeCompare(b.name))];
+    // 1.25.1: the whole list gets a heading per letter ("Most common" first), which stays at the top of the box
+    // while its plants scroll by, so she knows where she is in a long list.
+    const rows = []; let letter = null;
+    shown.forEach((s, i) => {
+      const l = q ? null : i < SPECIES_FIRST ? 'Most common' : (s.name.match(/[A-Za-z]/) || ['#'])[0].toUpperCase();
+      if (l && l !== letter) { letter = l; rows.push(h('p', { class: 'sp-letter', text: l })); }
+      const other = aka(s);
+      rows.push(opt(s.key, s.name, other ? 'Also called ' + other : q || editing ? s.botanical : null, !!other)); // 1.22: Latin names only while searching
+    });
+    spList.replaceChildren(...rows);
+    // 1.25.1: a pot is drawn when its row nears the box. Drawing every kind up front took seconds on a phone
+    // once the list grew toward 1,000 kinds, and the list is redrawn on every search and pick.
+    potWatch?.disconnect();
+    potWatch = 'IntersectionObserver' in window ? new IntersectionObserver(found => {
+      for (const e of found) if (e.isIntersecting) { potWatch.unobserve(e.target); fillPot(e.target); }
+    }, { root: spList, rootMargin: '320px 0px' }) : null;
+    spList.querySelectorAll('.pot-slot').forEach((slot, i) => i < SPECIES_EAGER || !potWatch ? fillPot(slot) : potWatch.observe(slot));
     spCount.textContent = q ? '' : `All ${matches.length} kinds of plants. Scroll the list or type a name.`;
     spList.scrollTop = 0;
     showPick();
@@ -3321,7 +3369,7 @@ function viewEdit(r) {
       const plan = tuneCare(sp, draft);
       draft.waterEveryDays = plan.waterEveryDays; draft.feedEveryDays = plan.feedEveryDays;
       waterI.value = plan.waterEveryDays; feedI.value = plan.feedEveryDays ?? ''; syncPlan();
-      if (!draft.name.trim() || draft.name === draft.autoName) { draft.name = draft.autoName = sp.name.replace(/ \(.*\)$/, ''); nameI.value = draft.name; } // a name Windowsill filled in follows a new pick; one she typed stays
+      if (!draft.name.trim() || draft.name === draft.autoName) { draft.name = draft.autoName = freshPlantName(sp.name.replace(/ \(.*\)$/, ''), editing ? editing.id : null); nameI.value = draft.name; } // a name Windowsill filled in follows a new pick; one she typed stays
     }
     else if (draft.name === draft.autoName) { draft.name = draft.autoName = ''; nameI.value = ''; }
     drawSpecies();
@@ -4110,7 +4158,8 @@ function docResult() {
     h('ul', { class: 'why' }, top.why.slice(1).map(w => h('li', { text: w.text + '.' })))));
 
   const status = h('p', { class: 'doc-status', role: 'status', 'aria-live': 'polite' });
-  if (p) {
+  if (p && p.archived) body.append(h('p', { class: 'pad hint', text: `${p.name} is archived, so there are no reminders for it. Restore it to pick this plan up again.` })); // 1.25.1
+  else if (p) {
     const act = (ic, label, fn, cls = 'secondary') => h('button', { type: 'button', class: `btn ${cls} wide`, onclick: fn }, icon(ic), label);
     const wet = WET_CAUSES.includes(cause.key), dry = cause.key === 'underwater';
     // An old thirsty result must not suggest watering a plant that has had water since.

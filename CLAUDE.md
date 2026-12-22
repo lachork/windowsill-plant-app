@@ -223,7 +223,30 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
 - 1.24.3 (four findings of the 1.24.2 bug pass, audit A58): the favorite heart is clay on the light plant-page button;
   a Feed row ("Due") sorts as due today, so late waterings come first (`dailyCare` `rank`); an archived plant's page has
   no Log care and no "Something wrong?" row (open plans still show); an empty check-up history says "No check-ups yet."
-  Left: tab labels are 12px under 374px (13px made the bubble miss its tab at 320px).
+  The 12px tab labels under 374px were fixed in 1.25.1.
+- 1.25.1 improvement pass (Logan 2026-12-22: "run through Windowsill and make significant improvements"; found by
+  walking every screen and timing Add plant with 1,000 kinds). Styles: the "1.25.1" block at the end of styles.css.
+  Test: tests/improve.spec.js.
+  - Add plant list is ready for 1,000 kinds: a row holds an empty `.pot-slot` (the pot's exact box) and its pot is
+    drawn when the row nears the box (`potWatch`, an IntersectionObserver on `#species-list`; the first
+    `SPECIES_EAGER` rows are drawn at once). Drawing every pot up front took about 2 s per open, search clear and pick
+    with 1,000 kinds on a mid phone (4x CPU throttle; 0.5 s with 250); now about 0.3 s and 0.1 s. Keep it lazy.
+  - The list has a heading per letter (`.sp-letter`: "Most common", then A to Z) that sticks to the top of the box.
+    No headings while searching.
+  - Search order (`rank` in `drawSpecies`): names that start with the word, names with a word that starts with it,
+    names that contain it, other names for a plant, Latin names; ties keep the library order. A plant found only by
+    another name says so under its name ("Also called devil's ivy", `.sp-aka`) in place of the Latin name.
+  - A name Windowsill fills in is never one she already has (`freshPlantName`: "Pothos", then "Pothos 2"; also for a
+    scan's suggested name). A name she types is never changed (saving a duplicate still asks first). `namedAsType`
+    treats "Pothos 2" as named by its type.
+  - Home: the toast stops short of the care ring when the two would overlap (`fitToast`, called by `toast()` and at
+    the end of `render()`; it sets `padding-right` on `.toast-region`), so she sees the ring advance. Scrolled away
+    from the ring, on other screens, or under 200px of room: full width as before.
+  - Care tab: a "How much" row (`sp.amount`) under Watering. The sitter sheet had it, her own Care tab did not.
+  - Tab labels are 13px on phones under 374px too. `placeTabGlass` places the bubble from the tab's fractional
+    rect (whole-pixel offsets left it up to half a pixel off, which is what failed at 320px before).
+  - A saved check-up opened on an archived plant shows no "What to do now" (no re-check, pause or schedule change),
+    only a line saying it is archived.
 
 ## Data model (IndexedDB `windowsill` v2: stores `plants` keyPath id, `meta` key/value, `photos` keyPath id + index plantId)
 ```
@@ -513,7 +536,7 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   1.20: Logan tried a leaf-shaped bubble (several shapes, warm and green glass, a dark green bar) and went back to this
   bubble ("the leaf doesn't look as good as I thought"). Don't re-pitch a leaf bubble.
 - Toast: top of screen; bottom in the add/edit sheet and on plant detail (top would cover Back/Edit), lifted
-  above the update banner when that shows (`body.has-update`).
+  above the update banner when that shows (`body.has-update`). On Home it stops short of the care ring (1.25.1, `fitToast`).
 - Coming back to the app (visibilitychange) only re-renders if the day changed (`state.renderedDay`), so focus and
   the keyboard survive; a timer also re-renders at local midnight while the app stays open.
 

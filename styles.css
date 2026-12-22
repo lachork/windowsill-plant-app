@@ -386,7 +386,7 @@ input.sr-only:focus-visible + label.btn { outline: 3px solid var(--blue); outlin
 .tabbar a[aria-current="page"] { color: var(--green-ink); }
 .tabbar a[aria-current="page"] .ico svg { stroke-width: 2.2; }
 @media (max-width: 374px) {
-  .tabbar a { font-size: .75rem; letter-spacing: -.015em; }
+  .tabbar a { font-size: .8125rem; letter-spacing: -.015em; } /* 1.25.1: 13px, the smallest text size in the app (was 12px) */
   .tabbar { --tab-pad: 13px; padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
 }
 .tabbar a:focus-visible { outline-offset: -3px; border-radius: 20px; }
@@ -2037,3 +2037,12 @@ button.fact-row { width: 100%; border-width: 0 0 1px; background: none; font: in
   .sheet-choice { transition: transform .15s ease, background-color .15s ease; }
   .sheet-choice:active { background: var(--quiet); }
 }
+
+/* 1.25.1 Improvement pass */
+/* Add plant list: a heading per letter that stays at the top of the box, and a slot that holds a pot's place until
+ * it is drawn (same box as the pot, so rows never change height). */
+.sp-letter { position: sticky; top: 0; z-index: 1; margin: 0; padding: 7px 14px 6px; font: 800 .8125rem var(--head); color: var(--muted); background: var(--surface); border-top: 1px solid var(--line); }
+.sp-letter:first-child { border-top: 0; }
+.sp-letter + .species-opt { border-top: 0; }
+.species-opt .pot-slot { display: block; width: 36px; aspect-ratio: 100 / 122; }
+.species-opt .sp-aka { font-style: normal; }
