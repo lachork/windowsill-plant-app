@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.27.1';
+const APP_VERSION = '1.28.1';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -1464,7 +1464,7 @@ function render(moveFocus = true, changedPlants = null) {
  * themselves: the new worker takes over as soon as it has downloaded (skipWaiting in sw.js), the next cold launch
  * runs the new version, and an app left open reloads quietly when she comes back to it (not mid-task). The
  * "New version ready · Refresh" banner still shows while the old page is on screen, as a shortcut.
- * 1.27.1 (Logan: the bar at the bottom "could be easily missed"): the news first comes as a pop-up in the middle of
+ * 1.28.1 (Logan: the bar at the bottom "could be easily missed"): the news first comes as a pop-up in the middle of
  * the screen (`offerUpdate`, once per update, never mid-task and never over a toast with Undo). "Later" leaves the
  * bar. A tap on Refresh always reloads (no 10s loop guard) and waits for the new worker to take over first. */
 const upd = { reg: null, ready: false, waiting: null, reloading: false, lastCheck: 0, hiddenAt: 0, offered: false, applying: false };

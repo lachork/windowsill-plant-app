@@ -212,7 +212,7 @@ test('update ready while a dialog is open or an import runs: no banner, no auto 
   await page.evaluate(() => { ask({ title: 'Busy?', body: 'x' }); updateReady(); upd.hiddenAt = Date.now() - 60e3; onAppVisible(); });
   expect(await page.evaluate(() => ({ banner: !!document.getElementById('update-banner'), reloaded: window.__reloaded }))).toEqual({ banner: false, reloaded: 0 });
   await page.click('dialog[open] .btn.ghost');
-  // 1.27.1: once she is free, the news comes as a pop-up first; "Later" leaves the bar at the bottom
+  // 1.28.1: once she is free, the news comes as a pop-up first; "Later" leaves the bar at the bottom
   await expect(page.locator('dialog[open] .dialog-title')).toHaveText('A new version is ready');
   expect(await page.locator('#update-banner').count()).toBe(0);
   await page.getByRole('button', { name: 'Later' }).click();
@@ -222,7 +222,7 @@ test('update ready while a dialog is open or an import runs: no banner, no auto 
   expect(await page.evaluate(() => window.__reloaded)).toBe(0);
 });
 
-// 1.27.1 (Logan: does Refresh really update without closing the app? and the bar at the bottom is easy to miss)
+// 1.28.1 (Logan: does Refresh really update without closing the app? and the bar at the bottom is easy to miss)
 function nextVersion() { // this version again under a newer number, as the "update that was just pushed"
   const dir = path.join(ROOT, 'tests', '.out', 'next');
   fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
