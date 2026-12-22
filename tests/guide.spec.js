@@ -10,6 +10,8 @@ test('Plant guide: look up any plant, read its care and pet safety, nothing is a
   await page.getByRole('button', { name: 'Look up a plant' }).click();
   await expect(page.locator('h1')).toHaveText('Plant guide');
   await expect(page.locator('.guide-count')).toHaveText('All 1,000 kinds of plants, A to Z.');
+  for (const w of [320, 390, 440]) { await page.setViewportSize({ width: w, height: 740 }); expect(await noHScroll(page), 'list at ' + w).toBe(true); }
+  await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.guide-list a.species-opt')).toHaveCount(1000);
   expect(await page.locator('.guide-list svg.pot').count()).toBeLessThan(60); // pots are drawn as their rows come near
   await page.fill('#guide-search', 'bird’s nest');                            // typed on an iPhone
@@ -81,5 +83,17 @@ test('late at night the greeting asks "Up late?"; Plant Doctor says Check soil f
   await page.evaluate(() => { location.hash = '#/doctor'; });
   await expect(page.locator('.doc-plant', { hasText: 'Mystery' }).locator('.doc-plant-status')).toHaveText('Check soil');
   await expect(page.locator('.doc-plant', { hasText: 'Known' }).locator('.doc-plant-status')).toHaveText('Den'); // due today, known: unchanged
+  expect(errors).toEqual([]);
+});
+
+for (const scheme of ['light', 'dark']) test(`${scheme}: the Plant guide list passes axe-core (WCAG 2.1 A/AA)`, async ({ page, errors }) => {
+  const AXE = require('fs').readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+  await page.emulateMedia({ colorScheme: scheme });
+  await boot(page, { hash: '#/guide' });
+  await page.fill('#guide-search', 'fern'); await settled(page);
+  await page.addScriptTag({ content: AXE });
+  const v = await page.evaluate(async () => (await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] })).violations.map(x => x.id + ': ' + x.nodes[0].html.slice(0, 120)));
+  expect(v).toEqual([]);
+  expect(await page.evaluate(() => [...document.querySelectorAll('.guide a, .guide button, .guide input')].filter(e => e.getBoundingClientRect().height < 44).map(e => e.outerHTML.slice(0, 80)))).toEqual([]);
   expect(errors).toEqual([]);
 });
