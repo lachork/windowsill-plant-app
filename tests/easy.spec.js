@@ -215,7 +215,7 @@ test('Add plant lists every kind in a box that scrolls by itself; the pick stays
   const kinds = await page.evaluate(() => CARE_LIBRARY.filter(s => !s.generic).length);
   const opts = page.locator('.species-opt');
   await expect(opts).toHaveCount(kinds);
-  await expect(page.locator('.species-count')).toHaveText(`All ${kinds} kinds of plants. Scroll the list or type a name.`);
+  await expect(page.locator('.species-count')).toHaveText(`All ${kinds.toLocaleString('en-US')} kinds of plants. Scroll the list or type a name.`);
   expect(await opts.nth(0).textContent()).toContain('Pothos');                    // common ones first
   const rest = await opts.evaluateAll(list => list.slice(12).map(b => b.querySelector('.sp-name').textContent));
   expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));             // then A to Z

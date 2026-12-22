@@ -12,8 +12,8 @@ plant ID (Pl@ntNet), described under "Scanner" below.
 index.html            shell: <main>, bottom tab bar, toast region (aria-live), <dialog>
 styles.css            all styles; light + dark (prefers-color-scheme); mobile-first 390px
 app.js                everything else: dates, IndexedDB, routing, views, pot SVG, ics, backup
-plant-art.js          what grows out of each pot: `plantArt(key, { muted, tilt })` -> { back, front } SVG for all 250 kinds (1.23; 250 since 1.24)
-care-library.js       CARE_LIBRARY (250 species + 20 general-care entries), CARE_GROUPS, ASPCA_FIXES, GENUS_GROUP/FAMILY_GROUP, CARE_BY_KEY,
+plant-art.js          what grows out of each pot: `plantArt(key, { muted, tilt })` -> { back, front } SVG for all 1,000 kinds (1.23; 250 since 1.24, 1,000 since 1.26)
+care-library.js       CARE_LIBRARY (1,000 species + 24 general-care entries), CARE_GROUPS, ASPCA_FIXES, GENUS_GROUP/FAMILY_GROUP, CARE_BY_KEY,
                       species traits, and the check-up engine (DOC_SYMPTOMS, DOC_QUESTIONS, CAUSES, diagnose())
 doctor-tools.js       Plant Doctor camera, personal symptom references, drafts, history and recovery photos
 scanner.js            plant scanner: camera, overlay, on-device color check, capture, Pl@ntNet identify (loaded before app.js)
@@ -78,6 +78,13 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
   `muted` (dull olive colors, wider angles). Same flat pot, numbers and constants only (trustedSVG), no image files. A new
   kind in care-library.js needs an entry in `ART` (tests/plant-art.spec.js fails otherwise, and when a drawing leaves
   the picture or two kinds look the same). The launch intro's three pots are still the older static copies.
+  1.26 (1,000 kinds): the 750 new drawings are one line each, built from the "1.25 recipes" block in plant-art.js
+  (`tuft`, `grass`, `ferny`, `ros`, `clump`, `tree`, `climber`, `posts` make the plant; `plus(spec, ...)` adds flowers
+  or fruit with `fl`, `flS` (on stalks), `daisy`, `rose`). New bloom kinds `trap` (flytrap) and `pitcher`. The leaf `tri`
+  is a wedge that widens away from the stem: for pointed leaves use `sword` or `aloe`. White plants need a slightly gray
+  palette or they vanish on the cream board. `GROUP_ART` has an entry for every group, the four new ones too. The
+  drawing cache holds 1,200 pictures. Drawings were made from plant knowledge and checked by eye on boards
+  (/mnt/project-files/plant-icons/), not against photos: when Logan names one that looks off, fix its `ART` line.
 - Quiet window (1.21, Logan: "if Apple made Windowsill"; direction: claude.ai/artifact/AJ6hqBWMdB6CzWBVWYjr9E). It
   REPLACES these 1.19 choices (the older lines above and below are history): cards and lists have NO hairline and NO
   3px ledge (a card is `--card` on the paper, radius 20); lists are grouped (`ul.rows.group`: each `li` paints its own
@@ -541,16 +548,28 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   the keyboard survive; a timer also re-renders at local midnight while the app stays open.
 
 ## Care library (care-library.js)
-- 250 kinds since 1.24 (Logan: "expand the list to 250"; 161 before). 22 hand-written entries, then ~230 rows in `MORE_SPECIES` built from `CARE_GROUPS` templates (vine, aroid, alocasia,
+- 1,000 kinds since 1.26 (Logan, 2026-12-22: "add up to 1000 plants and renders for each"; 250 since 1.24, 161 before).
+  22 hand-written entries, then ~980 rows in `MORE_SPECIES` built from `CARE_GROUPS` templates (vine, aroid, alocasia,
   prayer, fern, palm, cane, ficus, hoya, peperomia, small, flowering, bromeliad, begonia, succulent, trailsucc,
-  cactus, herb, patio). Fields: key, name, botanical, shape, waterEveryDays, feedEveryDays, light, lightText,
+  cactus, herb, patio, and since 1.26 orchid, airplant, carnivorous, veg). 1,000 is the ceiling Logan named: add a kind
+  only by replacing one, or ask first. The 1.26 rows sit between `// 1.25:start` and `// 1.25:end` (the work was
+  numbered 1.25 until 1.25.1 shipped first). The existing orchids moved from `bromeliad` to `orchid` and the air plant
+  to `airplant`; carnivorous plants get the `tapWater` trait and no feeding (`feed` 0 = null). Fields: key, name, botanical, shape, waterEveryDays, feedEveryDays, light, lightText,
   humidity, temperature, cats, dogs ('safe'|'toxic'|'unknown'|'varies'), petNote, problems, tip, amount (how much to
   water, used by the sitter sheet), aliases, botanicalSynonyms. Species search matches name, botanical, aliases, synonyms.
 - Pet safety: checked against the ASPCA cats and dogs lists on 2026-12-13 (the 89 kinds added in 1.24: against the ASPCA's own plant pages on
   2026-12-18; 'safe' only where that page says non-toxic to cats and dogs, Easter lily is toxic to cats and safe for dogs); `ASPCA_FIXES` (applied last) is the
   source of truth where rows disagreed. Not listed by species = 'unknown', shown as "unknown (treat as toxic)".
   A genus entry ("Begonia spp.") counts as listed for its species.
+  The 750 kinds added in 1.26 (checked 2026-12-22): 'safe' only where the plant's own ASPCA page was read and says
+  non-toxic to cats and dogs, where its whole genus is listed that way, or for a named variety of a species already
+  confirmed (167 safe in all). Pages looked up and not found (Hoya bella, China doll, queen's tears, prickly pear,
+  cat grass, strawberry begonia and others) stay 'unknown'. Toxic marks for the new kinds follow the ASPCA lists and
+  well-known families (aroids, euphorbias, kalanchoes, aloes, bulbs, nightshades) and were not each looked up.
 - Order matters for scanner matching: the base species comes before its cultivars (pothos before Neon pothos).
+  tests/plant-art.spec.js (third test) fails when a species sits after one of its named varieties, when a key or name
+  repeats, or when the count is not 1,000. Scanner care by family: Orchidaceae -> orchid, the carnivorous families ->
+  carnivorous; Tillandsia -> airplant through the genera in the guide.
 - Care by kind (v1.5): every species records its `group`. For each group (+ 'general') there is a hidden entry
   `general-<group>` ("Fern (general care)", `generic: true`, `groupLabel`), with water/feed = median and light =
   most common of the guide's species in that group; pets 'unknown' (aroid/alocasia: 'toxic', calcium oxalate), no

@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.25.1';
+const APP_VERSION = '1.26.0';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -2080,7 +2080,7 @@ function addToCollection() {
   collectionSheet('Add a plant', [
     ['Identify with camera', 'scan', () => go('#/scan'), null, 'Take a photo to find its name'],
     ['Search plant library', 'search', () => { state.focusField = 'f-species'; go('#/add'); }, null,
-      'Pick from ' + CARE_LIBRARY.filter(sp => !sp.generic).length + ' kinds of plants'],
+      'Pick from ' + CARE_LIBRARY.filter(sp => !sp.generic).length.toLocaleString('en-US') + ' kinds of plants'],
     ['Add manually', 'plus', () => { state.focusField = 'f-name'; go('#/add'); }, null, 'Type its name yourself']
   ]);
 }
@@ -3348,7 +3348,7 @@ function viewEdit(r) {
       for (const e of found) if (e.isIntersecting) { potWatch.unobserve(e.target); fillPot(e.target); }
     }, { root: spList, rootMargin: '320px 0px' }) : null;
     spList.querySelectorAll('.pot-slot').forEach((slot, i) => i < SPECIES_EAGER || !potWatch ? fillPot(slot) : potWatch.observe(slot));
-    spCount.textContent = q ? '' : `All ${matches.length} kinds of plants. Scroll the list or type a name.`;
+    spCount.textContent = q ? '' : `All ${matches.length.toLocaleString('en-US')} kinds of plants. Scroll the list or type a name.`;
     spList.scrollTop = 0;
     showPick();
     if (!matches.length) spList.append(h('p', { class: 'muted species-none', text: editing ? 'No plant with that name.' : 'No plant with that name. Try another word, or tap “I don’t know what it is”.' }));
