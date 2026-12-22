@@ -29,7 +29,7 @@ for (const scheme of ['light', 'dark']) {
     for (const w of [320, 360, 375, 390, 393, 402, 430, 440]) {
       await page.setViewportSize({ width: w, height: 740 });
       for (const banner of [false, true]) {
-        await page.evaluate(b => { upd.ready = b; drawUpdateBanner(); }, banner);
+        await page.evaluate(b => { upd.ready = b; upd.offered = true; drawUpdateBanner(); }, banner); // offered: the pop-up was answered with Later
         for (const h of routes(ids)) {
           await page.evaluate(h => { location.hash = h; }, h); await page.waitForTimeout(60); await settled(page);
           if (!(await noHScroll(page))) bad.push(`${w} ${h} scrolls sideways`);

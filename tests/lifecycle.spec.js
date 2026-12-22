@@ -1,5 +1,6 @@
 // App life cycle: intro, offline, updates, rapid open/close.
 const { test, expect, boot, seed, serve, oldVersion, ROOT } = require('./helpers');
+const fs = require('fs'), path = require('path');
 test.use({ timezoneId: 'America/New_York' });
 
 for (const n of [0, 1, 3, 7]) {
@@ -211,9 +212,79 @@ test('update ready while a dialog is open or an import runs: no banner, no auto 
   await page.evaluate(() => { ask({ title: 'Busy?', body: 'x' }); updateReady(); upd.hiddenAt = Date.now() - 60e3; onAppVisible(); });
   expect(await page.evaluate(() => ({ banner: !!document.getElementById('update-banner'), reloaded: window.__reloaded }))).toEqual({ banner: false, reloaded: 0 });
   await page.click('dialog[open] .btn.ghost');
+  // 1.27.1: once she is free, the news comes as a pop-up first; "Later" leaves the bar at the bottom
+  await expect(page.locator('dialog[open] .dialog-title')).toHaveText('A new version is ready');
+  expect(await page.locator('#update-banner').count()).toBe(0);
+  await page.getByRole('button', { name: 'Later' }).click();
   await expect(page.locator('#update-banner')).toBeVisible();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
   await page.evaluate(() => { state.importing = true; upd.hiddenAt = Date.now() - 60e3; onAppVisible(); state.importing = false; });
   expect(await page.evaluate(() => window.__reloaded)).toBe(0);
+});
+
+// 1.27.1 (Logan: does Refresh really update without closing the app? and the bar at the bottom is easy to miss)
+function nextVersion() { // this version again under a newer number, as the "update that was just pushed"
+  const dir = path.join(ROOT, 'tests', '.out', 'next');
+  fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+  for (const f of fs.readdirSync(ROOT)) {
+    if (['node_modules', 'tests', '.git', 'qr', 'preview', 'anyone', 'tools'].includes(f)) continue;
+    fs.cpSync(path.join(ROOT, f), path.join(dir, f), { recursive: true });
+  }
+  const edit = (f, from, to) => { const p = path.join(dir, f), s = fs.readFileSync(p, 'utf8'); if (!from.test(s)) throw new Error('no match in ' + f); fs.writeFileSync(p, s.replace(from, to)); };
+  edit('app.js', /const APP_VERSION = '[^']+';/, "const APP_VERSION = '99.0.0';");
+  edit('sw.js', /windowsill-v\d+'/, "windowsill-v9999'");
+  return dir;
+}
+test.describe('with the service worker: Refresh', () => {
+test.use({ serviceWorkers: 'allow' });
+for (const [how, port] of [['the pop-up', 8797], ['Later, then the bar', 8796], ['the pop-up 2s after another reload', 8795]])
+test(`real update: Refresh on ${how} loads the new version in the open app, data intact`, async ({ browser }) => {
+  test.setTimeout(120_000);
+  const url = `http://localhost:${port}/`;
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  let stop = await serve(port, ROOT);
+  let page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(e.message));
+  await page.goto(url); await page.waitForSelector('#intro', { state: 'detached', timeout: 10000 });
+  await page.evaluate(async () => { const p = normalizePlant({ name: 'Through the update' }); state.plants.push(p); await savePlant(p); await navigator.serviceWorker.ready; });
+  await page.reload(); await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await page.close(); await stop();
+  stop = await serve(port, nextVersion());
+  page = await ctx.newPage(); page.on('pageerror', e => errs.push(e.message));
+  await page.goto(url);
+  const old = await page.evaluate(() => APP_VERSION);
+  expect(old).not.toBe('99.0.0');
+  // the pop-up waits for the intro, then shows by itself: no bar yet
+  await expect(page.locator('dialog[open] .dialog-title')).toHaveText('A new version is ready', { timeout: 30000 });
+  expect(await page.locator('#intro').count()).toBe(0);
+  expect(await page.locator('#update-banner').count()).toBe(0);
+  if (how.includes('another reload')) await page.evaluate(() => sessionStorage.setItem('ws-reloaded', String(Date.now() - 2000)));
+  if (how.startsWith('Later')) {
+    await page.getByRole('button', { name: 'Later' }).click();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await page.locator('#update-banner button').click();
+  } else await page.locator('dialog[open]').getByRole('button', { name: 'Refresh' }).click();
+  // the same page, never closed, now runs the new files
+  await page.waitForFunction(() => typeof APP_VERSION !== 'undefined' && APP_VERSION === '99.0.0' && !!document.querySelector('main .view'), null, { timeout: 15000 });
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(async () => ({ caches: await caches.keys(), plants: state.plants.map(p => p.name), banner: !!document.getElementById('update-banner'), popup: !!document.querySelector('dialog[open]'), intro: !!document.getElementById('intro') })))
+    .toEqual({ caches: ['windowsill-v9999'], plants: ['Through the update'], banner: false, popup: false, intro: false });
+  expect(errs).toEqual([]);
+  await ctx.close(); await stop();
+});
+
+});
+
+test('update pop-up waits for a toast with Undo and shows once', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  await page.evaluate(() => { toast('Watered', { label: 'Undo', fn() {} }); updateReady(); });
+  expect(await page.evaluate(() => ({ popup: !!document.querySelector('dialog[open]'), banner: !!document.getElementById('update-banner') }))).toEqual({ popup: false, banner: false });
+  await page.evaluate(() => hideToast());
+  await expect(page.locator('dialog[open] .dialog-title')).toHaveText('A new version is ready');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#update-banner')).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/settings'; }); await page.waitForTimeout(400);
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(page.locator('#update-banner')).toBeVisible();
 });
 
 test('rapid open/close (10 cold starts) loses nothing and logs no errors', async ({ context }) => {

@@ -774,6 +774,14 @@ v1.4 checks (scanner):
    by itself when she comes back after 30s+ away and isn't mid-task (`onAppVisible`). Reloads set sessionStorage
    `ws-reloaded` (skips the intro, 10s loop guard). Pages from before 1.7.2 also post {type:'SKIP_WAITING'}.
    Test: pw/upd2.js (own server on 8766 swaps the folder between launches; modes none / tap / stay).
+   1.27.1 (Logan: the bar at the bottom "could be easily missed", and does Refresh really update without closing the
+   app?): the news first comes as a pop-up in the middle of the screen ("A new version is ready" · Later / Refresh;
+   `offerUpdate`, an `ask()` dialog, once per update: `upd.offered`). Same rules as the bar (never during the intro,
+   a sheet, the scanner or another dialog) and it also waits for a toast to go, so Undo stays reachable. Later leaves
+   the bar. Her tap on Refresh always reloads: no 10s loop guard (`reloadForUpdate(true)`), and if the new worker has
+   not taken over yet it reloads on `controllerchange` (`upd.applying`). Tests that only want the bar set
+   `upd.offered = true`. Test: lifecycle.spec.js "real update: Refresh on ..." (serves this version, then a copy
+   numbered 99.0.0, taps Refresh in the open page and checks the version, the cache and the data).
    Toasts appear at the top of the screen (bottom in the add/edit sheet) so they never cover Water buttons.
 If a new file is added, also add it to `SHELL` in `sw.js` so it works offline.
 QR code / printable card: `python tools/make_qr.py <live-url> qr` (needs `pip install qrcode pillow`).
