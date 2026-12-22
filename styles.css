@@ -1608,6 +1608,8 @@ dialog { border-radius: 18px; background: var(--card); }
 .detail-top:not(.has-photo)::after { display: none; }
 .detail-top:not(.has-photo) .detail-pot .potwrap { top: 4px; }
 .detail-top:not(.has-photo) .detail-bar .icon-btn { background: #fffdf8d9; color: #1f4a33; border: 1px solid #0000000f; }
+/* 1.24.3: the favorite heart is clay on the light button (pale pink was left from the dark photo button). */
+.detail-top:not(.has-photo) .detail-bar [aria-pressed=true] svg { fill: var(--terra); stroke: var(--terra); }
 @media (prefers-color-scheme: dark) {
   .detail-top:not(.has-photo) .detail-bar .icon-btn { background: #111613cc; color: var(--text); border-color: #ffffff1a; }
 }

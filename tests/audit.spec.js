@@ -789,3 +789,31 @@ test('A53 the page asks search engines not to list it', async ({ page, errors })
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');
   expect(errors).toEqual([]);
 });
+
+test('A58 1.24.3: four findings of the 1.24.2 bug pass', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  const [late, fed, gone] = await seed(page, [
+    { name: 'Zebra plant', waterEveryDays: 7, acquiredDate: '2027-01-01', log: [{ type: 'water', date: '2027-05-20' }] },
+    { name: 'Aloe', waterEveryDays: 30, feedEveryDays: 30, acquiredDate: '2026-01-01', log: [{ type: 'water', date: '2027-06-09' }] },
+    { name: 'Old fern', acquiredDate: '2026-01-01', feedEveryDays: null, archived: { date: '2027-06-01', reason: 'gifted' } }]);
+  // A feed that is "Due" never sits above a late watering.
+  const order = await page.evaluate(() => dailyCare(activePlants().map(p => ({ p, d: diffDays(todayKey(), dueDate(p)) })), todayKey()).pending.map(x => x.type + ':' + x.p.name));
+  expect(order).toEqual(['water:Zebra plant', 'feed:Aloe']);
+  // The favorite heart is clay on the light button.
+  await page.evaluate(id => { location.hash = '#/plant/' + id; }, late);
+  const heart = page.locator('.detail-bar [aria-pressed]');
+  await heart.click();
+  await expect(heart).toHaveAttribute('aria-pressed', 'true');
+  expect(await heart.locator('svg').evaluate(el => getComputedStyle(el).fill)).toBe('rgb(192, 96, 58)');
+  // An archived plant: no Log care, no new check-up, nothing that says "Tap" without being a button.
+  await page.evaluate(id => { location.hash = '#/plant/' + id; }, gone);
+  await page.waitForSelector('.profile-facts');
+  await expect(page.locator('.profile-actions')).toHaveCount(0);
+  await expect(page.locator('.doctor-row')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText('Tap to turn them on');
+  expect(await page.locator('main').innerText()).not.toMatch(/\bnull\b/);
+  // Check-up history with nothing in it says so.
+  await page.evaluate(() => { location.hash = '#/doctor/history'; });
+  await expect(page.locator('.view.doctor [role=status]')).toHaveText('No check-ups yet.');
+  expect(errors).toEqual([]);
+});

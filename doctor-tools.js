@@ -64,7 +64,7 @@ function doctorHistory() {
       const term = query.value.trim().toLowerCase();
       filtered = rows.filter(({ p, c }) => [p.name, CAUSE_BY_KEY[c.topCause].title, ...c.symptoms.map(k => DOC_SYMPTOM[k].label)].join(' ').toLowerCase().includes(term));
       shown = 0;
-      status.textContent = filtered.length ? plural(filtered.length, 'check-up') : 'No matching check-ups.';
+      status.textContent = filtered.length ? plural(filtered.length, 'check-up') : rows.length ? 'No matching check-ups.' : 'No check-ups yet.';
       list.querySelectorAll('img').forEach(img => photoIO?.unobserve(img));
       list.replaceChildren();
     }
