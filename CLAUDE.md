@@ -256,6 +256,29 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
     rect (whole-pixel offsets left it up to half a pixel off, which is what failed at 320px before).
   - A saved check-up opened on an archived plant shows no "What to do now" (no re-check, pause or schedule change),
     only a line saying it is archived.
+- 1.29.0 bug pass (Logan 2026-12-22: "check for bugs and improvements"; suite, every screen in light and dark, random
+  taps on three dates). Test: audit.spec.js A64, A65.
+  - Search compares folded text (`foldText`: lower case, no accents, no apostrophes or quotes of either kind, hyphens
+    and dashes as spaces, single spaces, no punctuation at the end of a word). An iPhone types a curly apostrophe, so
+    "bird’s nest" found nothing among names written with a straight one; "birds nest" and "mother in law" found
+    nothing either. Used by the Add/Edit plant list (`speciesText` folds each kind once), Your plants, the Plant Doctor
+    picker, plant History and Check-up history, and by `namedAsType`. Compare search text with `foldText`, never with
+    a bare `toLowerCase()`. In the plant list, several words also match in any order ("fern boston").
+  - Coming up: the day one week away reads "Next Tue". It used to show today's own weekday name.
+- 1.29.0, the four ideas Logan picked from that pass ("Lets add those features"). Test: tests/guide.spec.js.
+  - Plant guide (`viewGuide`, `#/guide` and `#/guide/<key>`): look up any kind without adding it. The list is every
+    kind A to Z with the Add list's search (`foldText`, same ranking, "Also called") and lazy pots; a kind's page
+    shows its drawing, "How often", the Care guide rows and pet safety, and "Add this plant" (`state.guidePick` ->
+    `#/add`, where `pick()` runs once the sheet is built). Read-only, nothing is saved. Reached from the Add a plant
+    sheet ("Look up a plant", its own group) and Settings > Plant care > Plant guide. It stays under the area she
+    came from. Look keys up with `own(CARE_BY_KEY, key)`: a link can carry `__proto__`. Styles: the "1.29" block.
+  - A plant opened from the windowsill grows out of its pot (`pickedPot` + `growFromPot`, the mirror of
+    `returnToPot`): an inert copy of the sill pot glides to the page's big pot and grows to its size while the page
+    fades in; the real pot is hidden until it lands. A page with a photo has no drawn pot, so it slides in as usual.
+    Reduced motion: none.
+  - Greeting from midnight to 4:59 is "Up late, Bri?" ("Up late?" with no name); it was "Good evening".
+  - Plant Doctor picker: a plant that needs a soil check first (`checkSoilFirst`) and is due says "Check soil", also
+    when its last watering is unknown (that one is due "today", which used to show its room).
 
 ## Data model (IndexedDB `windowsill` v2: stores `plants` keyPath id, `meta` key/value, `photos` keyPath id + index plantId)
 ```
@@ -488,7 +511,7 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
 
 ## Greeting (v1.6.1, fixed name since 1.6.3)
 - This app is made for one person, Bri. The Today heading is `greeting()`: "Good morning" 5:00–11:59, "Good
-  afternoon" 12:00–16:59, "Good evening" otherwise, + ", Bri!" (`OWNER`, from `WINDOWSILL_PERSONAL.name` in config.js
+  afternoon" 12:00–16:59, "Good evening" 17:00–23:59, "Up late, Bri?" 0:00–4:59 (1.29), + ", Bri!" (`OWNER`, from `WINDOWSILL_PERSONAL.name` in config.js
   since 1.27; no setting, by request). With no name: "Good morning!". The tab
   is still called Today. Coming back to the app re-renders when the greeting changed (`state.renderedGreeting`),
   not only on a new day. Font size clamps so it fits one line at 360px.
@@ -555,6 +578,20 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
   the pot (`peekShelfPot`, `.shelf-bubble` inside `.sill`, tail points at the pot, clamped inside the band). A second
   tap, or a tap on the bubble, opens the plant; tapping elsewhere, scrolling the shelf or 3.5s hides it. Keyboard Enter
   (click detail 0) opens the plant directly. Reduced motion: no hop, no bubble motion.
+- Tidy shelves (1.28, Logan 2026-12-22: with a lot of plants he wants "a nice and clean shelf that is automatically
+  generated ... not super compact and ugly"). When the pots no longer fit in one line with their names, `fitShelf`
+  arranges them (`shelfPlan`, numbers in `SHELF_TIER`): one line without names up to what fits at 70px a pot (5 at
+  390px), then two shelves (`.shelf-row`; the upper one, `.upper`, is a cream board, the lower one is the sill), then
+  pages of two shelves she swipes (`.shelf-page`, scroll-snap, `.shelf.tiers`). Plants are shared evenly over pages and
+  rows (11 = 3+3 and 2+3, never 5+5 and 1); the lower shelf takes the odd one. More plants add pages, never smaller
+  pots. Page dots sit on the cream ledge (`.shelf-dots`, a short bar past 8 pages; decorative, aria-hidden). The window's
+  cross bar is dropped behind two shelves (`.sill.two-shelves`). Order = the care order, page by page, row by row.
+  Logan then asked for the shelf to "look a bit more realistic": the upper shelf is a board with a lit top edge,
+  a front face, a darker underside, a soft shadow on the glass under it and two brackets (gradients on
+  `.shelf-row.upper` + its pseudo-elements, mixed from `--sill` / `--sill-edge`), and each pot stands in a small
+  shadow (`.shelf.names-hidden .potwrap::after`). These shadows are the one exception to "no drop shadows".
+  The regrouping moves the same `a.shelf-pot` nodes, so the name bubble, the carry glide (now also up/down), Back to
+  the pot and lazy drawings work as before; the intro takes its pots from the lower shelf. Test: tests/shelves.spec.js.
 - Unknown last watering (1.18.6): the pot's "?" means `needsSoilCheck` (added with "not sure", nothing logged). Its Check
   soil sheet also asks "Remember when you last watered it?" (Today / Yesterday / 3 days ago / A week ago / Other day / Not
   sure). A date logs a real backdated watering (`logAction`), which ends the "?"; soil is optional then.
@@ -689,7 +726,7 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
 
 ## Routes (hash)
 `#/today` · `#/plants` · `#/plant/<id>` · `#/add` · `#/edit/<id>` · `#/doctor` · `#/settings` · `#/scan` (identify)
-· `#/scan/<id>` (health check for that plant) · `#/sitter` (plant-sitter sheet)
+· `#/scan/<id>` (health check for that plant) · `#/sitter` (plant-sitter sheet) · `#/guide`, `#/guide/<key>` (Plant guide, 1.29)
 Views can set `state.leave` (cleanup run by render() before the next view; the scanner stops the camera).
 
 ## Automated tests (tests/, v1.7.3 audit) — run before every deploy

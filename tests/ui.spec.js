@@ -12,7 +12,7 @@ async function setup(page) {
     { name: 'Fern', speciesKey: 'boston-fern', waterEveryDays: 2, acquiredDate: '2027-01-01', log: [{ type: 'water', date: '2027-06-09' }] }]);
   return ids;
 }
-const routes = ids => ['#/today', '#/plants', `#/plant/${ids[0]}`, `#/edit/${ids[0]}`, '#/add', '#/doctor', '#/settings', '#/sitter', '#/scan'];
+const routes = ids => ['#/today', '#/plants', `#/plant/${ids[0]}`, `#/edit/${ids[0]}`, '#/add', '#/doctor', '#/settings', '#/sitter', '#/scan', '#/guide/monstera']; // the guide's list (1,000 rows) is checked in guide.spec.js
 
 // Is the element's centre actually reachable (not under the tab bar, banner, toast or Add button)?
 const covered = (page, sel) => page.evaluate(sel => [...document.querySelectorAll(sel)].filter(el => el.offsetParent).map(el => {
