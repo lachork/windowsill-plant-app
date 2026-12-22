@@ -256,6 +256,15 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
     rect (whole-pixel offsets left it up to half a pixel off, which is what failed at 320px before).
   - A saved check-up opened on an archived plant shows no "What to do now" (no re-check, pause or schedule change),
     only a line saying it is archived.
+- 1.28.1 bug pass (Logan 2026-12-22: "check for bugs and improvements"; suite, every screen in light and dark, random
+  taps on three dates). Test: audit.spec.js A64, A65.
+  - Search compares folded text (`foldText`: lower case, no accents, no apostrophes or quotes of either kind, hyphens
+    and dashes as spaces, single spaces, no punctuation at the end of a word). An iPhone types a curly apostrophe, so
+    "bird’s nest" found nothing among names written with a straight one; "birds nest" and "mother in law" found
+    nothing either. Used by the Add/Edit plant list (`speciesText` folds each kind once), Your plants, the Plant Doctor
+    picker, plant History and Check-up history, and by `namedAsType`. Compare search text with `foldText`, never with
+    a bare `toLowerCase()`. In the plant list, several words also match in any order ("fern boston").
+  - Coming up: the day one week away reads "Next Tue". It used to show today's own weekday name.
 
 ## Data model (IndexedDB `windowsill` v2: stores `plants` keyPath id, `meta` key/value, `photos` keyPath id + index plantId)
 ```

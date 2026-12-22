@@ -75,6 +75,8 @@ tagged `@webkit`). The same suite run against the 1.7.2 files: **35 failing test
 | A61 | Low | Tab bar | Tab labels were 12px under 374px wide (rule: nothing under 13px); the bubble was placed in whole pixels, up to half a pixel off its tab. | tests/improve.spec.js | fixed |
 | A62 | Low | Plant doctor | A saved check-up on an archived plant still offered a re-check reminder, which would never show. | tests/improve.spec.js | fixed |
 | A63 | — | Add plant, Care tab | Improvements (Logan: "make significant improvements"): letter headings in the Add list; search leads with names that start with the word and says "Also called …" for a match by another name; a second plant of a kind is named "Pothos 2"; the Care tab says how much to water. | tests/improve.spec.js | added |
+| A64 | Medium | Search | The plant list, Your plants, the Plant Doctor picker and both histories compared text exactly: a name typed with the iPhone's curly apostrophe ("bird’s nest"), without the apostrophe or without a hyphen found nothing. | tests/audit.spec.js | fixed (1.28.1) |
+| A65 | Low | Home | Coming up labeled the day one week away with today's own weekday name ("Tue" on a Tuesday). It now says "Next Tue". | tests/audit.spec.js | fixed (1.28.1) |
 
 Every fix is the smallest change that makes its test pass; no UI was redesigned and no feature was added.
 

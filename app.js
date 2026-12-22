@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.27.0';
+const APP_VERSION = '1.28.1';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -581,6 +581,20 @@ const dueCount = () => dailyCare(activePlants().map(p => ({ p, d: daysUntil(p) }
 const SPECIES_FIRST = 12; // the most common kinds lead the Add plant list (library order)
 const SPECIES_EAGER = 8;  // rows whose pots are drawn at once; the rest wait until they near the box (1.25.1)
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/* 1.28.1: text as the search boxes compare it. An iPhone types a curly apostrophe (bird’s nest) where the guide has a
+ * straight one, and people leave apostrophes, hyphens and accents out: none of that may hide a plant. */
+const foldText = s => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[‘’'`´"“”]/g, '')
+  .replace(/×/g, 'x').replace(/[.,;:!?]+(?= |$)/g, '').replace(/[-‐‑–—_/]+/g, ' ').replace(/\s+/g, ' ').trim();
+const speciesTexts = new Map(); // species key -> its names, folded once (1,000 kinds on every keystroke)
+function speciesText(sp) {
+  let t = speciesTexts.get(sp.key);
+  if (!t) {
+    t = { name: foldText(sp.name), bot: foldText(sp.botanical), aliases: (sp.aliases || []).map(foldText), syn: (sp.botanicalSynonyms || []).map(foldText) };
+    t.all = [t.name, t.bot, ...t.aliases, ...t.syn];
+    speciesTexts.set(sp.key, t);
+  }
+  return t;
+}
 function rooms() { return [...new Set(state.plants.map(p => p.room.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)); }
 
 /* ---------------- Pot drawing (numbers + constants only) ---------------- */
@@ -1979,7 +1993,7 @@ function viewToday(previous) {
     if (!day.length) continue;
     any = true;
     const key = addDays(t, i);
-    const when = i === 1 ? 'Tomorrow' : fmt(key, { weekday: 'short' });
+    const when = i === 1 ? 'Tomorrow' : (i === 7 ? 'Next ' : '') + fmt(key, { weekday: 'short' }); // 1.28.1: a week from today is "Next Tue", not today's own name
     comingList.append(...day.map(({ p, type }) => row(p, 'upcoming-' + type + i, () => h('li', { 'data-day': key }, h('a', { class: 'row-link small', href: `#/plant/${encodeURIComponent(p.id)}` }, thumbEl(p, 'thumb sm', draw),
       h('span', { class: 'row-text' }, h('span', { class: 'row-name', text: p.name }), h('span', { class: 'row-sub', text: ({ water: needsSoilCheck(p) ? 'Check soil' : 'Water', feed: 'Feed', check: 'Check-up' })[type] + (p.room ? ' · ' + p.room : '') })),
       h('span', { class: 'row-when' }, h('span', { 'aria-hidden': 'true', text: when }), h('span', { class: 'sr-only', text: i === 1 ? 'Tomorrow' : fmtLong(key) })))))));
@@ -2235,8 +2249,8 @@ function freshPlantName(base, exceptId) {
 function namedAsType(p) {
   const sp = CARE_BY_KEY[p.speciesKey];
   if (!sp || sp.generic) return false;
-  const n = String(p.name || '').trim().toLowerCase().replace(/ \d+$/, ''); // "Pothos 2" is still named by its type (1.25.1)
-  return [sp.name, sp.botanical, ...(sp.aliases || [])].some(x => String(x || '').toLowerCase() === n);
+  const n = foldText(p.name).replace(/ \d+$/, ''); // "Pothos 2" is still named by its type (1.25.1)
+  return !!n && [sp.name, sp.botanical, ...(sp.aliases || [])].some(x => foldText(x) === n);
 }
 function collectionCard({ p, d, recovery, needs }, draw) {
   const status = p.archived ? 'archived' : d < 0 ? (checkSoilFirst(p) ? 'attention' : 'overdue') : d === 0 ? 'due' : needs ? 'attention' : 'ready'; // "Check soil" is never red (1.15.14)
@@ -2320,7 +2334,7 @@ function buildCollection(wrap) {
       season && p.feedEveryDays && feedDays(p) <= 0 ? 'Feed today' : '';
     return { p, position, d: daysUntil(p), recovery: !!follow.length, needs,
       added: p.addedAt || Date.parse(p.acquiredDate),
-      search: [p.name, p.room, p.sci, sp?.name, sp?.botanical, ...(sp?.aliases || [])].join(' ').toLowerCase() };
+      search: foldText([p.name, p.room, p.sci, sp?.name, sp?.botanical, ...(sp?.aliases || [])].join(' ')) };
   });
   const input = h('input', { id: 'plant-search', class: 'input', type: 'search', placeholder: 'Search plants',
     'aria-label': 'Search plants', value: f.q, autocomplete: 'off', oninput: () => { f.q = input.value; refresh(); } });
@@ -2388,7 +2402,7 @@ function buildCollection(wrap) {
     sort.classList.toggle('active', order !== 'name' || status !== 'all');
     clear.hidden = status === 'all';
     clear.textContent = filters.find(x => x[0] === status)[1] + ' · Clear filters';
-    const q = f.q.trim().toLowerCase();
+    const q = foldText(f.q);
     if (order !== sortedBy) {
       entries.sort((a, b) => (order === 'recent' ? b.added - a.added : order === 'water' ? a.d - b.d : 0)
         || byName.compare(a.p.name, b.p.name) || a.position - b.position);
@@ -2674,9 +2688,9 @@ function profileHistory(p, prefs) {
   if (all.length < HISTORY_TOOLS_FROM && !prefs.hq && !prefs.hkind) search.hidden = chips.hidden = true;
   section.append(search, chips, status, items);
   function draw() {
-    const q = prefs.hq.trim().toLowerCase();
+    const q = foldText(prefs.hq);
     const list = all.filter(e => (!prefs.hkind || e.kind === prefs.hkind) &&
-      (!q || [e.title, e.text, fmt(e.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })].join(' ').toLowerCase().includes(q)));
+      (!q || foldText([e.title, e.text, fmt(e.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })].join(' ')).includes(q)));
     status.textContent = q || prefs.hkind ? plural(list.length, 'entry').replace('entrys', 'entries') : '';
     items.replaceChildren();
     if (!list.length) items.append(h('p', { class: 'muted', text: all.length ? 'No matching entries.' : 'Nothing here yet.' }));
@@ -3319,8 +3333,9 @@ function viewEdit(r) {
   let potWatch = null;
   const fillPot = slot => slot.replaceWith(potEl({ id: slot.dataset.key, speciesKey: slot.dataset.key, acquiredDate: todayKey(), log: [] }));
   const drawSpecies = () => {
-    const q = spSearch.value.trim().toLowerCase();
-    const matches = CARE_LIBRARY.filter(s => !s.generic && (!q || [s.name, s.botanical, ...(s.aliases || []), ...(s.botanicalSynonyms || [])].some(x => x.toLowerCase().includes(q))));
+    const q = foldText(spSearch.value);
+    const words = q.split(' '), has = x => x.includes(q) || (words.length > 1 && words.every(w => x.includes(w))); // "fern boston" finds Boston fern
+    const matches = CARE_LIBRARY.filter(s => !s.generic && (!q || speciesText(s).all.some(has)));
     // 1.23.2 (Logan: after Back the first pick still looked selected; "we don't need a checkmark"): in Add a tap
     // moves on, so nothing in the list stays marked. `data-last` only keeps the list where she was. Edit keeps its mark.
     const mine = key => draft.speciesChosen && draft.speciesKey === key;
@@ -3329,9 +3344,9 @@ function viewEdit(r) {
       h('span', null, h('span', { class: 'sp-name', text: label }), sub ? h('span', { class: aka ? 'sp-bot sp-aka' : 'sp-bot', text: sub }) : null), editing ? icon('check', 'ico tick') : null);
     // 1.25.1: search results lead with the names that start with what she typed, then names that contain it, then
     // other names for a plant ("devil's ivy" finds Pothos and says why), then Latin names. Ties keep the library order.
-    const lower = s => s.name.toLowerCase();
-    const aka = s => q && !lower(s).includes(q) && !String(s.botanical || '').toLowerCase().includes(q) ? (s.aliases || []).find(a => a.toLowerCase().includes(q)) : null;
-    const rank = s => lower(s).startsWith(q) ? 0 : lower(s).split(/[\s-]+/).some(w => w.startsWith(q)) ? 1 : lower(s).includes(q) ? 2 : aka(s) ? 3 : 4;
+    const lower = s => speciesText(s).name;
+    const aka = s => q && !has(lower(s)) && !has(speciesText(s).bot) ? (s.aliases || [])[speciesText(s).aliases.findIndex(has)] ?? null : null;
+    const rank = s => lower(s).startsWith(q) ? 0 : lower(s).split(' ').some(w => w.startsWith(q)) ? 1 : has(lower(s)) ? 2 : aka(s) ? 3 : 4;
     const ranked = () => matches.map((s, i) => [rank(s), i, s]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
     // 1.22.3 (Logan): every kind is in the list, in a box that scrolls by itself. The common ones lead, the rest
     // follow A to Z, so a plant is easy to find by scrolling as well as by typing.
@@ -3877,7 +3892,7 @@ function docPick() {
   const names = new Intl.Collator(undefined, { numeric: true });
   const rows = activePlants().map(p => ({
     p, days: daysUntil(p),
-    text: [p.name, p.room, p.sci, CARE_BY_KEY[p.speciesKey]?.name, CARE_BY_KEY[p.speciesKey]?.botanical].join(' ').toLowerCase()
+    text: foldText([p.name, p.room, p.sci, CARE_BY_KEY[p.speciesKey]?.name, CARE_BY_KEY[p.speciesKey]?.botanical].join(' '))
   })).sort((a, b) => a.days - b.days || names.compare(a.p.name, b.p.name));
   let matches, shown;
   function append(moveFocus) {
@@ -3895,7 +3910,7 @@ function docPick() {
     if (moveFocus && batch.length) list.children[first].firstChild.focus();
   }
   function filter() {
-    const term = search.value.trim().toLowerCase();
+    const term = foldText(search.value);
     matches = term ? rows.filter(row => row.text.includes(term)) : rows;
     count.textContent = matches.length ? plural(matches.length, 'plant') : rows.length ? 'No matches. Try another name or room.' : 'No plants on your windowsill right now.';
     list.querySelectorAll('img').forEach(img => photoIO?.unobserve(img));

@@ -817,3 +817,38 @@ test('A58 1.24.3: four findings of the 1.24.2 bug pass', async ({ page, errors }
   await expect(page.locator('.view.doctor [role=status]')).toHaveText('No check-ups yet.');
   expect(errors).toEqual([]);
 });
+
+test('A64 search finds a plant however its name is typed: iPhone apostrophe, none, no hyphen, another word order @webkit', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00', hash: '#/add' });
+  const first = async q => { await page.fill('.sp-picker input[type=search]', q); return page.locator('#species-list .sp-name').first().textContent({ timeout: 2000 }).catch(() => null); };
+  for (const q of ['bird’s nest', 'birds nest', "bird's nest", 'Bird’s  Nest fern.']) expect(await first(q), q).toBe("Bird's nest fern");
+  expect(await first('n’joy')).toBe("N'Joy pothos");
+  expect(await first('mother in law')).toBe('Snake plant');           // the guide writes mother-in-law's tongue
+  await expect(page.locator('#species-list .sp-aka').first()).toContainText('Also called mother');
+  expect(await first('fern boston')).toBe('Boston fern');
+  expect(await first('pothos')).toBe('Pothos');                         // the order of plain searches is unchanged
+  expect(await first('zzzzqq')).toBe(null);
+  // Her own plants: Your plants and the Plant Doctor picker find a name typed with either apostrophe.
+  await page.evaluate(() => { location.hash = '#/today'; });
+  await seed(page, [{ name: 'Grandma’s fern', room: 'Sun-room', acquiredDate: '2027-01-01' },
+    ...Array.from({ length: 9 }, (_, i) => ({ name: 'Plant ' + i, acquiredDate: '2027-01-01' }))]);
+  await page.fill('#plant-search', "grandma's");
+  await expect(page.locator('#home-plants a.card:visible')).toHaveCount(1);
+  await page.fill('#plant-search', 'sun room');
+  await expect(page.locator('#home-plants a.card:visible')).toHaveCount(1);
+  await page.evaluate(() => { location.hash = '#/doctor'; });
+  await page.fill('.doc-search', 'grandmas');
+  await expect(page.locator('.doc-plant')).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test('A65 Coming up: a day one week away says "Next Thu", not the name of today', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' }); // a Thursday
+  await seed(page, [{ name: 'Weekly', waterEveryDays: 7, acquiredDate: '2027-01-01', log: [{ type: 'water', date: '2027-06-10' }] },
+    { name: 'Sooner', waterEveryDays: 6, acquiredDate: '2027-01-01', log: [{ type: 'water', date: '2027-06-10' }] }]);
+  const rows = page.locator('.coming-list li');
+  await expect(rows.nth(0).locator('.row-when [aria-hidden]')).toHaveText('Wed');
+  await expect(rows.nth(1).locator('.row-when [aria-hidden]')).toHaveText('Next Thu');
+  await expect(rows.nth(1).locator('.row-when .sr-only')).toHaveText('Thursday, Jun 17');
+  expect(errors).toEqual([]);
+});
