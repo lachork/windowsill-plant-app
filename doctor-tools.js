@@ -29,8 +29,8 @@ function doctorResume() {
     if (d.asking) {
       st.qs = doctorQuestions(keys, st.flags);
       for (const key of st.qs) {
-        const answer = d.answers?.[key];
-        if (!d.fromLog?.[key] && DOC_Q[key].opts.some(([v]) => v === answer)) st.answers[key] = answer;
+        const answer = cleanAnswer(DOC_Q[key], d.answers?.[key]);
+        if (!d.fromLog?.[key] && answer !== undefined) st.answers[key] = answer;
       }
       // Answers from her log are filled in again from the log as it is now, with their tag (1.15.14).
       const pre = doctorPrefill(p, st.flags);

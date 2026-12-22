@@ -1512,27 +1512,31 @@ const DOC_SYMPTOM = Object.fromEntries(DOC_SYMPTOMS.map(s => [s.key, s]));
 const DOC_MAX_SYMPTOMS = 3;
 
 // Each option: [value, chip label, sentence used in "Why we think so"]. 'unsure' is added to every question.
+// 1.26.1 (Logan: "you should be able to select more than one"): a question with `multi` takes several answers
+// (stored as one value, or an array of two or more). `only` lists the answers that stand alone ("Nothing");
+// "Not sure" always stands alone. Soil, smell, dry air and light stay one answer: only one can be true, and the
+// soil answer decides between thirst and too much water.
 const DOC_QUESTIONS = [
-  { key: 'waterSource', q: 'What do you usually water it with?', short: 'Water source', rel: {},
+  { key: 'waterSource', q: 'What do you usually water it with?', short: 'Water source', rel: {}, multi: true,
     opts: [['tap', 'Straight tap water', 'You use tap water'], ['soft', 'Rain or distilled water', 'You use low-mineral water'], ['other', 'Other or filtered water', null]] },
   { key: 'air', q: 'Is it near a heater or a vent blowing dry air?', short: 'Dry air', rel: {},
     opts: [['yes', 'Yes, close by', 'Dry air blows near the leaves'], ['no', 'No', null]] },
   { key: 'soil', q: 'Push a finger into the soil, 1–2 inches (about to your second knuckle). How does it feel?', short: 'Soil',
     opts: [['dry', 'Dry and dusty', 'The soil is dry an inch or two down'], ['damp', 'Slightly damp', 'The soil is still slightly damp'], ['wet', 'Wet or soggy', 'The soil is wet or soggy']],
     rel: { yellow: 3, droop: 3, mushy: 3, flies: 3, drop: 2, tips: 2, curl: 2, spots: 1, nogrowth: 1 } },
-  { key: 'under', q: 'Turn a few leaves over. Anything underneath?', short: 'Under the leaves',
+  { key: 'under', q: 'Turn a few leaves over. Anything underneath?', short: 'Under the leaves', multi: true, only: ['nothing'],
     opts: [['mites', 'Tiny dots or webbing', 'There are tiny dots or webbing under the leaves'], ['cotton', 'Cottony blobs', 'There are cottony blobs on the plant'], ['bumps', 'Brown bumps', 'There are brown bumps on stems or leaves'], ['nothing', 'Nothing there', 'Nothing is hiding under the leaves']],
     rel: { bugs: 5, sticky: 5, spots: 2, pale: 1, curl: 1 } },
   { key: 'smell', q: 'Sniff the soil near the stem. What does it smell like?', short: 'Soil smell',
     opts: [['earthy', 'Earthy, like a forest', 'The soil smells earthy'], ['sour', 'Sour or rotten', 'The soil smells sour or rotten']],
     rel: { mushy: 5, droop: 1, yellow: 1 } },
-  { key: 'where', q: 'Which leaves are affected?', short: 'Which leaves',
+  { key: 'where', q: 'Which leaves are affected?', short: 'Which leaves', multi: true, only: ['all'],
     opts: [['old', 'Oldest, lowest leaves', 'Only the oldest, lowest leaves are affected'], ['new', 'New growth', 'The new growth is affected'], ['all', 'All over', 'Leaves all over the plant are affected']],
     rel: { yellow: 3, drop: 2, pale: 2, spots: 1 } },
-  { key: 'feel', q: 'How do the affected leaves feel?', short: 'Leaf feel',
+  { key: 'feel', q: 'How do the affected leaves feel?', short: 'Leaf feel', multi: true, only: ['normal'],
     opts: [['crispy', 'Crispy', 'The leaves feel crispy'], ['soft', 'Soft or limp', 'The leaves feel soft or limp'], ['normal', 'Normal', 'The leaves feel normal']],
     rel: { droop: 3, tips: 2, curl: 2, yellow: 2, spots: 1 } },
-  { key: 'change', q: 'Did anything change in the last month?', short: 'Recent change',
+  { key: 'change', q: 'Did anything change in the last month?', short: 'Recent change', multi: true, only: ['nothing'],
     opts: [['moved', 'Moved it', 'It was moved recently'], ['repotted', 'Repotted', 'It was repotted recently'], ['new', 'Brand new plant', 'It is a brand new plant'], ['fed', 'Fed it recently', 'It was fed recently'], ['nothing', 'Nothing', 'Nothing changed recently']],
     rel: { drop: 3, droop: 2, yellow: 1, nogrowth: 1, curl: 1, crust: 1 } },
   { key: 'light', q: 'How much light does it get?', short: 'Light',
@@ -1541,6 +1545,25 @@ const DOC_QUESTIONS = [
 ];
 DOC_QUESTIONS.forEach(q => q.opts.push(['unsure', 'Not sure', null]));
 const DOC_Q = Object.fromEntries(DOC_QUESTIONS.map(q => [q.key, q]));
+// An answer as a list, whatever shape it was stored in.
+const answerList = v => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
+const answerAlone = (q, v) => v === 'unsure' || (q.only || []).includes(v);
+// A stored answer made safe: known values only, in the question's order; an answer that stands alone never sits
+// next to another. Returns a value, an array of 2+ (multi questions only), or undefined.
+function cleanAnswer(q, v) {
+  if (!q || (Array.isArray(v) && !q.multi)) return undefined;
+  const got = answerList(v).filter(x => typeof x === 'string');
+  let list = q.opts.map(o => o[0]).filter(x => got.includes(x));
+  if (list.length > 1) list = list.filter(x => !answerAlone(q, x));
+  return list.length > 1 ? list : list[0];
+}
+// Tapping an answer: the new stored answer (undefined = nothing picked).
+function toggleAnswer(q, cur, v) {
+  if (!q.multi) return v;
+  const list = answerList(cur);
+  if (list.includes(v)) return cleanAnswer(q, list.filter(x => x !== v));
+  return answerAlone(q, v) ? v : cleanAnswer(q, [...list.filter(x => !answerAlone(q, x)), v]);
+}
 
 // Context flags the app can supply (each with its own sentence for "why"), and species traits.
 const DOC_FLAGS = ['overdue', 'recent', 'winter', 'growing', 'repotted', 'longPot', 'newPlant', 'fedRecently', 'notFed', 'scanYellow', 'scanBrown',
@@ -1695,7 +1718,7 @@ function doctorQuestions(symptoms, flags = {}) {
   return scored;
 }
 
-/* diagnose({ symptoms: [keys], answers: { q: value }, flags: { flag: sentence } }) -> ranked causes:
+/* diagnose({ symptoms: [keys], answers: { q: value | [values] }, flags: { flag: sentence } }) -> ranked causes:
  * [{ key, score, conf: 'Likely'|'Possible'|'Less likely', why: [{ id, w, text }] }], best first, never empty. */
 // Context reasons written for the cause they sit under. The log's own sentence is used only where nothing here applies.
 // Every cause with a winter weight has its own winter line (the log's "Winter pace is on…" explains none of them well),
@@ -1714,7 +1737,7 @@ const CAUSE_WHY = {
 function diagnose({ symptoms = [], answers = {}, flags = {}, fromLog = {} }) {
   const present = new Map(); // evidence id -> sentence
   for (const s of symptoms) if (DOC_SYMPTOM[s]) present.set('s:' + s, `You noticed ${DOC_SYMPTOM[s].label.toLowerCase()}`);
-  for (const [qk, v] of Object.entries(answers)) {
+  for (const [qk, vals] of Object.entries(answers)) for (const v of answerList(vals)) {
     const q = DOC_Q[qk]; const o = q && q.opts.find(x => x[0] === v);
     if (o && o[2]) present.set(`a:${qk}=${v}`, o[2] + (fromLog[qk] ? ' (from your log)' : ''));
   }

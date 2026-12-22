@@ -66,7 +66,13 @@ async function addSave(page) {
 /** "When did you last water it?" on step 3: today | yesterday | date | unknown. */
 const lastWatered = (page, value) => page.locator(`#f-water-choice input[value="${value}"]`).check();
 
-module.exports = { test, expect, zoned, boot, seed, setTime, noHScroll, settled, addName, addCare, addSave, lastWatered };
+// Plant Doctor question (1.26.1): tap an answer. A question that takes several answers waits for its Next button.
+async function docAnswer(page, chip) {
+  const multi = await page.locator('.q-multi').count();
+  await (typeof chip === 'string' ? page.locator('.chip', { hasText: chip }) : chip || page.locator('.chip').first()).click({ timeout: 2000 });
+  if (multi) await page.locator('.q-next').click({ timeout: 2000 });
+}
+module.exports = { test, expect, zoned, boot, seed, setTime, noHScroll, settled, addName, addCare, addSave, lastWatered, docAnswer };
 
 // Serve a folder on a port in a child process (for migration / update tests that swap app versions on one origin).
 const { spawn, execFileSync } = require('child_process'); const path = require('path'); const fs = require('fs');

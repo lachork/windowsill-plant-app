@@ -1,6 +1,6 @@
 // 1.22 "Easy to use" (Logan: as simple as Apple's apps, for any age): one next step per screen, controls only when
 // they are needed, everyday words. Add plant and the soil sheet have their own checks in add-plant / soil-checks.
-const { test, expect, boot, seed, noHScroll, addCare } = require('./helpers');
+const { test, expect, boot, seed, noHScroll, addCare, docAnswer } = require('./helpers');
 test.use({ timezoneId: 'America/New_York' });
 
 test('Add plant: three steps in order, Back steps back, the name is asked for where it is typed @webkit', async ({ page, errors }) => {
@@ -85,7 +85,7 @@ test('Plant doctor result leads with one action; Settings speaks plainly and Era
   await page.locator('.sym-tile', { hasText: 'Yellow leaves' }).click();
   await page.getByRole('button', { name: 'Next' }).click();
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/doctor/ask');
-  for (let i = 0; i < 6 && (await page.evaluate(() => location.hash)) === '#/doctor/ask'; i++) { await page.locator('.chip', { hasText: 'Not sure' }).click({ timeout: 2000 }).catch(() => {}); await page.clock.runFor(700); } // the last answer moves on by itself
+  for (let i = 0; i < 6 && (await page.evaluate(() => location.hash)) === '#/doctor/ask'; i++) { await docAnswer(page, 'Not sure').catch(() => {}); await page.clock.runFor(700); }
   await page.waitForURL(/doctor\/result/);
   await expect(page.locator('#h-act')).toHaveText('What to do now');
   await expect(page.getByRole('button', { name: 'Remind me to re-check' })).toBeVisible();
@@ -174,7 +174,7 @@ test('a section opened at the bottom edge comes into view; the chosen segment st
   await page.locator('.sym-tile', { hasText: 'Yellow leaves' }).click();
   await page.getByRole('button', { name: 'Next' }).click();
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/doctor/ask');
-  for (let i = 0; i < 6 && (await page.evaluate(() => location.hash)) === '#/doctor/ask'; i++) { await page.locator('.chip', { hasText: 'Not sure' }).click({ timeout: 2000 }).catch(() => {}); await page.clock.runFor(700); } // the last answer moves on by itself
+  for (let i = 0; i < 6 && (await page.evaluate(() => location.hash)) === '#/doctor/ask'; i++) { await docAnswer(page, 'Not sure').catch(() => {}); await page.clock.runFor(700); }
   await page.waitForURL(/doctor\/result/);
   const more = page.locator('.doc-more-acts');
   // put "More options" on the last line above the tab bar, as it sits on a phone

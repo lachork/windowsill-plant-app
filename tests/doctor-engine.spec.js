@@ -4,7 +4,7 @@ const { test, expect } = require('@playwright/test');
 
 const ctx = vm.createContext({ console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'care-library.js'), 'utf8') +
-  '\n;this.E = { diagnose, CAUSE_WHY, doctorQuestions, CAUSES, CAUSE_BY_KEY, DOC_SYMPTOMS, DOC_QUESTIONS, CARE_BY_KEY, TRAIT_TIPS };', ctx);
+  '\n;this.E = { cleanAnswer, toggleAnswer, DOC_Q, diagnose, CAUSE_WHY, doctorQuestions, CAUSES, CAUSE_BY_KEY, DOC_SYMPTOMS, DOC_QUESTIONS, CARE_BY_KEY, TRAIT_TIPS };', ctx);
 const E = ctx.E;
 const traitFlags = key => Object.fromEntries(Object.keys(E.CARE_BY_KEY[key].traits).map(t => [t, `${E.CARE_BY_KEY[key].name} trait`]));
 const run = (symptoms, answers = {}, flags = {}) => E.diagnose({ symptoms, answers, flags });
@@ -154,4 +154,30 @@ test('no two causes share a seasonal or trait reason, and none falls back to the
     const all = E.diagnose({ symptoms: [], answers: {}, flags: { [id.slice(2)]: flags[id.slice(2)] } }).find(r => r.key === cause);
     expect(all.why.find(w => w.id === id), `${cause} ${id}`).toMatchObject({ text, own: true });
   }
+});
+
+test('1.26.1: a question can take several answers; each one counts, and answers that stand alone stay alone', () => {
+  const both = run(['bugs'], { under: ['mites', 'cotton'] });
+  expect(both.slice(0, 2).map(r => r.key).sort()).toEqual(['mealybugs', 'mites']);                 // both pests rank on top
+  const one = run(['drop'], { change: 'moved' }), two = run(['drop'], { change: ['moved', 'repotted'] });
+  expect(one.find(r => r.key === 'moved').score).toBe(two.find(r => r.key === 'moved').score);       // adding an answer takes nothing away
+  expect(two.find(r => r.key === 'transplant').score).toBeGreaterThan(one.find(r => r.key === 'transplant').score);
+  expect(two.find(r => r.key === 'transplant').why.some(w => w.id === 'a:change=repotted')).toBe(true);
+  expect(JSON.stringify(run(['yellow'], { soil: 'wet' }))).toBe(JSON.stringify(run(['yellow'], { soil: ['wet'] }))); // one answer, either shape
+
+  const { toggleAnswer: t, cleanAnswer: c, DOC_Q: Q } = E;
+  expect(t(Q.change, undefined, 'moved')).toBe('moved');
+  expect([...t(Q.change, 'moved', 'fed')]).toEqual(['moved', 'fed']);                               // the question's order
+  expect([...t(Q.change, ['moved', 'fed'], 'repotted')]).toEqual(['moved', 'repotted', 'fed']);
+  expect(t(Q.change, ['moved', 'fed'], 'moved')).toBe('fed');                                       // a second tap takes it off
+  expect(t(Q.change, 'moved', 'moved')).toBeUndefined();
+  expect(t(Q.change, ['moved', 'fed'], 'nothing')).toBe('nothing');                                 // "Nothing" clears the rest
+  expect(t(Q.change, 'nothing', 'moved')).toBe('moved');
+  expect(t(Q.change, ['moved', 'fed'], 'unsure')).toBe('unsure');
+  expect(t(Q.under, 'unsure', 'mites')).toBe('mites');
+  expect(t(Q.soil, 'dry', 'wet')).toBe('wet');                                                      // soil keeps one answer
+  expect(c(Q.soil, ['dry', 'wet'])).toBeUndefined();
+  expect([...c(Q.change, ['fed', '<b>', 'moved', 'moved', 7, 'nothing'])]).toEqual(['moved', 'fed']);
+  expect(c(Q.change, ['nope'])).toBeUndefined();
+  expect(c(Q.change, { length: 2 })).toBeUndefined();
 });

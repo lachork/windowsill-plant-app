@@ -271,7 +271,7 @@ plant = { id, name, speciesKey|null, room, light: "low"|"medium"|"bright indirec
           health: [{ date, green, yellow, brown, pale }],   // leaf color checks, whole percents, max 24
           observations: [{ id, date, condition: "dry"|"damp"|"wet"|"unsure", source: "check"|"stillDamp",
                            recheckUntil? }],   // soil checks she recorded (1.16), max 120, oldest dropped
-          checkups: [{ id, date, symptoms: [DOC_SYMPTOMS keys ≤3], answers: { question: value }, fromLog: { question: true },
+          checkups: [{ id, date, symptoms: [DOC_SYMPTOMS keys ≤3], answers: { question: value | [values] (1.26.1) }, fromLog: { question: true },
                        flags: { flag: sentence }, topCause, ranked: [3 CAUSES keys], checklistDone: ['cause:stepIndex'],
                        followUp: date|null, outcome: 'better'|'same'|'worse'|null,
                        outcomes?: [{ date, outcome }] }] }  // 1.18: every answer, oldest first; 20 check-ups per plant, see below
@@ -377,6 +377,15 @@ choice to CARE_DELAYS, never a literal list. Backup JSON = `{ app: "windowsill",
 - Questions (`DOC_QUESTIONS`: soil, under, smell, where, feel, change, light, waterSource, air; each + "Not sure"): `doctorQuestions()` picks
   2–4 based on symptoms and species traits. Watering history is context only for soil. Prefill light from the plant's setting, change = repotted / new / fed from the log; shown with a
   "From your log" tag; changing the answer drops it. Tapping an answer auto-advances after 260ms; Back steps back.
+- Several answers (1.26.1, Logan: "you should be able to select more than one"): questions with `multi` (under, where,
+  feel, change, waterSource) take every answer that fits: chips are checkboxes, "Choose all that fit.", no auto-advance,
+  and Back / Next stick above the tab bar (`.q-card.multi .q-nav`; Next is off until she picks). Answers in `only`
+  ("Nothing", "All over", "Normal") and "Not sure" stand alone: picking one clears the rest and the other way round
+  (`toggleAnswer`). Stored as one value, or an array of 2+ in the question's order (`cleanAnswer`, also used on
+  import and for the draft; read with `answerList`). Each answer is its own evidence in `diagnose`. Soil, smell, dry
+  air and light keep ONE answer on purpose (only one can be true; the soil answer decides thirst vs too wet) and still
+  move on with a tap. Versions before 1.26.1 drop an array answer when they load it; the saved result stays.
+  Tests use `docAnswer(page, text)` (helpers.js).
 - Engine (`diagnose()` in care-library.js, pure, unit-tested in Node): evidence ids `s:<symptom>`, `a:<q>=<value>`,
   `c:<flag>`; each of the 22 CAUSES has weights (negative = contradicting). A cause with none of her symptoms among
   its positive evidence scores 0 at most (1.15.14). Score = sum; rank (ties by CAUSES order);

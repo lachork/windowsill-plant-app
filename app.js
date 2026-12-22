@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.26.0';
+const APP_VERSION = '1.26.1';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -4010,7 +4010,7 @@ function docSee() {
 // Step 3: a few quick questions, one card at a time (the card swaps in place)
 function docAsk() {
   const st = state.doctor;
-  const { wrap, body } = docShell(3, 'A few quick questions', 'Tap the answer that fits best. “Not sure” is fine.');
+  const { wrap, body } = docShell(3, 'A few quick questions', 'Tap what fits. “Not sure” is always fine.');
   let card = null;
   const draw = dir => {
     st.qi = Math.min(Math.max(0, st.qi), st.qs.length - 1);
@@ -4019,17 +4019,20 @@ function docAsk() {
     const species = CARE_BY_KEY[docPlant()?.speciesKey];
     const context = species && ({ waterSource: 'tapWater', air: 'humidity', change: 'moveSensitive', soil: 'rotProne' })[q.key];
     const soilNote = q.key === 'soil' && (st.flags.recent || st.flags.overdue);
-    const chips = q.opts.map(([v, label]) => h('button', { type: 'button', role: 'radio', class: 'chip' + (v === 'unsure' ? ' chip-unsure' : ''), 'aria-checked': String(ans === v), 'data-v': v,
+    const picked = answerList(ans);
+    const chips = q.opts.map(([v, label]) => h('button', { type: 'button', role: q.multi ? 'checkbox' : 'radio', class: 'chip' + (v === 'unsure' ? ' chip-unsure' : ''), 'aria-checked': String(picked.includes(v)), 'data-v': v,
       onclick: e => choose(q, v, e.currentTarget) }, label));
-    const nc = h('section', { class: 'q-card' + (dir ? ' anim-' + dir : ''), 'aria-labelledby': 'q-title' },
+    const nc = h('section', { class: 'q-card' + (q.multi ? ' multi' : '') + (dir ? ' anim-' + dir : ''), 'aria-labelledby': 'q-title' },
       h('p', { class: 'q-count', text: `Question ${st.qi + 1} of ${st.qs.length}` }),
       h('h2', { id: 'q-title', tabindex: '-1', text: q.q }),
       context && st.flags[context] ? h('p', { class: 'small muted', text: st.flags[context] + '.' }) : null,
       soilNote ? h('p', { class: 'tag-log soil-log', text: soilNote + '. Check the soil now.' }) : st.fromLog[q.key] ? h('p', { class: 'tag tag-log', text: 'From your log: change it if it’s different' }) : null,
-      h('div', { class: 'chips', role: 'radiogroup', 'aria-labelledby': 'q-title' }, chips),
+      q.multi ? h('p', { class: 'small muted q-multi', id: 'q-multi', text: 'Choose all that fit.' }) : null,
+      h('div', { class: 'chips', role: q.multi ? 'group' : 'radiogroup', 'aria-labelledby': 'q-title', ...(q.multi ? { 'aria-describedby': 'q-multi' } : {}) }, chips),
       h('div', { class: 'q-nav' },
         h('button', { type: 'button', class: 'btn ghost small', onclick: back }, icon('back'), 'Back'),
-        ans ? h('button', { type: 'button', class: 'btn secondary small', onclick: forward }, st.qi === st.qs.length - 1 ? 'See results' : 'Next', icon('next')) : null));
+        // A question with several answers never moves on by itself: its Next is always there (off until she picks).
+        ans || q.multi ? h('button', { type: 'button', class: 'btn small q-next ' + (q.multi ? 'primary' : 'secondary'), disabled: !ans, onclick: forward }, st.qi === st.qs.length - 1 ? 'See results' : 'Next', icon('next')) : null));
     if (card) card.replaceWith(nc); else body.append(nc);
     card = nc;
     if (dir) { appScroller().scrollTo(0, 0); nc.querySelector('#q-title').focus({ preventScroll: true }); }
@@ -4039,12 +4042,16 @@ function docAsk() {
   wrap.onBack = () => back();
   const back = () => { clearTimeout(timer); if (st.qi > 0) { st.qi--; draw('back'); } else if (st.resumed) { st.resumed = false; history.replaceState(history.state, '', '#/doctor/see'); render(); } else history.back(); };
   const choose = (q, v, btn) => {
-    if (st.answers[q.key] !== v) delete st.fromLog[q.key];
-    st.answers[q.key] = v; st.result = null; saveDoctorDraft(st);
-    card.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-checked', String(c === btn)));
+    const now = toggleAnswer(q, st.answers[q.key], v);
+    if (String(answerList(st.answers[q.key])) !== String(answerList(now))) delete st.fromLog[q.key];
+    if (now === undefined) delete st.answers[q.key]; else st.answers[q.key] = now;
+    st.result = null; saveDoctorDraft(st);
+    const picked = answerList(now);
+    card.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-checked', String(picked.includes(c.dataset.v))));
+    const nextBtn = card.querySelector('.q-next'); if (nextBtn) nextBtn.disabled = !picked.length;
     const log = card.querySelector('.tag-log'); if (log && !log.classList.contains('soil-log') && !st.fromLog[q.key]) log.style.visibility = 'hidden'; // keep its space: nothing moves
     clearTimeout(timer);
-    timer = setTimeout(forward, 260); // auto-advance after a beat, so the pick registers visually
+    if (!q.multi) timer = setTimeout(forward, 260); // auto-advance after a beat, so the pick registers visually
   };
   state.leave = () => clearTimeout(timer);
   draw(null);
@@ -4313,7 +4320,7 @@ function normalizeCheckup(c) {
   const str = (v, max) => (typeof v === 'string' ? v : '').slice(0, max);
   const symptoms = [...new Set((Array.isArray(c.symptoms) ? c.symptoms : []).filter(k => typeof k === 'string' && own(DOC_SYMPTOM, k)))].slice(0, DOC_MAX_SYMPTOMS);
   const answers = {}, fromLog = {}, flags = {};
-  if (c.answers && typeof c.answers === 'object') for (const [k, v] of Object.entries(c.answers)) if (own(DOC_Q, k) && DOC_Q[k].opts.some(o => o[0] === v)) answers[k] = v;
+  if (c.answers && typeof c.answers === 'object') for (const [k, v] of Object.entries(c.answers)) { const a = own(DOC_Q, k) ? cleanAnswer(DOC_Q[k], v) : undefined; if (a !== undefined) answers[k] = a; }
   if (c.fromLog && typeof c.fromLog === 'object') for (const k of Object.keys(answers)) if (c.fromLog[k] === true) fromLog[k] = true;
   if (c.flags && typeof c.flags === 'object') for (const f of DOC_FLAGS) if (typeof c.flags[f] === 'string') flags[f] = c.flags[f].slice(0, 160);
   const ranked = [...new Set((Array.isArray(c.ranked) ? c.ranked : []).filter(k => typeof k === 'string' && own(CAUSE_BY_KEY, k)))].slice(0, 3);

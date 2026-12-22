@@ -29,7 +29,7 @@ const URL = 'http://localhost:8768/';
     for (const s of ['Yellow leaves', 'Drooping']) await page.locator('.sym-tile', { hasText: s }).click();
     await snap('2 What do you see?');
     await page.locator('.doc-next').click(); await snap('3 Questions (from your log)');
-    for (const a of ['Wet or soggy', 'Soft or limp', 'All over', 'Nothing']) { await page.locator('.chip', { hasText: a }).click(); await page.waitForTimeout(330); }
+    for (const a of ['Wet or soggy', 'Soft or limp', 'All over', 'Nothing']) { const multi = await page.locator('.q-multi').count(); await page.locator('.chip', { hasText: a }).click(); if (multi) await page.locator('.q-next').click(); await page.waitForTimeout(330); }
     await snap('4 Result');
     await page.locator('.check').first().click();
     await page.evaluate(() => document.getElementById('h-todo').scrollIntoView({ block: 'start' })); await page.evaluate(() => scrollBy(0, -70)); await snap('4 What to do + actions');
