@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.27.0';
+const APP_VERSION = '1.28.0';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -1315,7 +1315,7 @@ function captureCarry(main, r) {
   if (today && (r.name === 'today' || r.name === 'plants')) {
     const ring = today.querySelector('.care-ring'), list = today.querySelector('.care-list'), done = state.careDone || new Set();
     const c = { kind: 'today', done, ring: ring && { fill: ring.style.getPropertyValue('--fill'), text: ring.textContent }, pots: new Map(), late: new Set(), rows: new Map(), tops: new Map() };
-    today.querySelectorAll('.shelf-pot[data-id]').forEach(el => { c.pots.set(el.dataset.id, el.getBoundingClientRect().left); if (el.querySelector('.is-overdue')) c.late.add(el.dataset.id); });
+    today.querySelectorAll('.shelf-pot[data-id]').forEach(el => { { const at = el.getBoundingClientRect(); c.pots.set(el.dataset.id, { left: at.left, top: at.top }); } if (el.querySelector('.is-overdue')) c.late.add(el.dataset.id); });
     if (list && list.children.length <= 12) { // a long list just updates: copying dozens of rows for a second isn't worth it
       [...list.children].forEach((li, i) => { if (li.dataset.key) c.rows.set(li.dataset.key, { i, ghost: ghostOf(li, done) }); });
       c.section = ghostOf(list.closest('.section'), done);
@@ -1349,8 +1349,8 @@ function playCarry(c, main) {
   view.querySelectorAll('.shelf-pot[data-id]').forEach(el => {
     const was = c.pots.get(el.dataset.id);
     if (was == null) return;
-    const dx = was - el.getBoundingClientRect().left;
-    if (Math.abs(dx) > 1) el.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 460, delay: acted ? MOTION.glide + extra : 0, easing: EASE, fill: 'backwards' });
+    const at = el.getBoundingClientRect(), dx = was.left - at.left, dy = was.top - at.top;   // dy: another shelf (1.28)
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 460, delay: acted ? MOTION.glide + extra : 0, easing: EASE, fill: 'backwards' });
     if (c.late.has(el.dataset.id) && !el.querySelector('.is-overdue')) perkLeaves(el);
   });
   const ring = view.querySelector('.care-ring');
@@ -1827,18 +1827,75 @@ function plantArtwork(wrap) {
  * wide as its name, 72-150px, up to 2 lines). When they don't, names hide and the first tap on a pot gives it a
  * little hop and shows its name in a bubble; a second tap (or a tap on the bubble) opens the plant. */
 const SHELF_SLOT = { min: 72, max: 150, gap: 4, pad: 24 };
+/* Tidy shelves (1.28, Logan: with a lot of plants the sill should stay "nice and clean ... not super compact and
+ * ugly"). When the pots no longer fit side by side with their names, the sill arranges itself: up to SHELF_TIER.rows
+ * shelves per page (the lower one is the sill itself, the upper one a cream board), the same number of pots on every
+ * page and row as far as it divides, each pot with at least SHELF_TIER.pitch of room. More plants add pages she
+ * swipes sideways, never smaller pots. The order (most urgent first) reads page by page, row by row. */
+const SHELF_TIER = { pitch: 70, wide: 92, side: 16, rows: 2, minRow: 3, maxRow: 8, dots: 8 };
+function shelfPlan(count, width) {
+  const perRow = Math.max(SHELF_TIER.minRow, Math.min(SHELF_TIER.maxRow, Math.floor((width - SHELF_TIER.side * 2) / SHELF_TIER.pitch)));
+  const rows = count <= perRow ? 1 : SHELF_TIER.rows;
+  const pages = Math.ceil(count / (perRow * rows));
+  const plan = [];
+  for (let i = 0, left = count; i < pages; i++) {
+    const size = Math.ceil(left / (pages - i)); left -= size;       // pages share the plants evenly
+    const page = [];
+    for (let r = 0, rest = size; r < rows; r++) { const n = Math.floor(rest / (rows - r)); rest -= n; page.push(n); } // the lower shelf takes the odd one
+    plan.push(page);
+  }
+  return plan;
+}
 function fitShelf(shelf) {
   if (!shelf) return;
   hideShelfBubble(true);
+  const track = shelf.querySelector('.shelf-track'), sill = shelf.closest('.sill');
   const pots = [...shelf.querySelectorAll('.shelf-pot')];
-  shelf.classList.remove('names-hidden');
+  const focused = pots.find(a => a === document.activeElement);
+  const pageWas = shelf.classList.contains('tiers') && shelf.clientWidth ? Math.round(shelf.scrollLeft / shelf.clientWidth) : 0;
+  if (track && track.querySelector('.shelf-page')) track.replaceChildren(...pots);   // back to one line before measuring
+  sill?.querySelector('.shelf-dots')?.remove();
+  sill?.classList.remove('two-shelves');
+  shelf.classList.remove('names-hidden', 'tiers');
   shelf.classList.add('measuring');
   const widths = pots.map(a => Math.min(SHELF_SLOT.max, Math.max(SHELF_SLOT.min, Math.ceil(a.querySelector('.shelf-name')?.scrollWidth || 0) + 8)));
   shelf.classList.remove('measuring');
   const total = widths.reduce((sum, w) => sum + w, 0) + SHELF_SLOT.gap * Math.max(0, pots.length - 1) + SHELF_SLOT.pad;
-  const fits = shelf.clientWidth > 0 && total <= shelf.clientWidth;
+  const width = shelf.clientWidth;
+  const fits = width > 0 && total <= width;
   shelf.classList.toggle('names-hidden', !fits);
   pots.forEach((a, i) => { if (fits) a.style.setProperty('--slot', widths[i] + 'px'); else a.style.removeProperty('--slot'); });
+  if (fits || !track || !sill || width <= 0) return;
+  const plan = shelfPlan(pots.length, width);
+  let next = 0;
+  track.replaceChildren(...plan.map(rows => {
+    const pitch = Math.min(SHELF_TIER.wide, Math.floor((width - SHELF_TIER.side * 2) / Math.max(...rows) * 100) / 100);
+    const page = h('div', { class: 'shelf-page' }, rows.map((n, r) =>
+      h('div', { class: 'shelf-row' + (r < rows.length - 1 ? ' upper' : '') }, pots.slice(next, next += n))));
+    page.style.setProperty('--pitch', pitch + 'px');
+    return page;
+  }));
+  shelf.classList.add('tiers');
+  sill.classList.toggle('two-shelves', plan[0].length > 1);
+  shelf.style.setProperty('--shelf-w', width + 'px');
+  if (plan.length > 1) {
+    // Which page she is on, drawn on the cream sill: dots, or a short bar when there are too many pages for dots.
+    const dots = plan.length <= SHELF_TIER.dots
+      ? h('div', { class: 'shelf-dots', 'aria-hidden': 'true' }, plan.map(() => h('span')))
+      : h('div', { class: 'shelf-dots bar', 'aria-hidden': 'true' }, h('span'));
+    sill.append(dots);
+    const mark = () => {
+      const w = shelf.clientWidth || 1, last = plan.length - 1;
+      if (dots.classList.contains('bar')) dots.firstChild.style.transform = `translateX(${Math.max(0, Math.min(1, shelf.scrollLeft / (w * last))) * (dots.clientWidth - dots.firstChild.offsetWidth)}px)`;
+      else { const on = Math.max(0, Math.min(last, Math.round(shelf.scrollLeft / w))); [...dots.children].forEach((d, i) => d.classList.toggle('on', i === on)); }
+    };
+    shelf._mark?.abort();
+    shelf._mark = new AbortController();
+    shelf.addEventListener('scroll', mark, { passive: true, signal: shelf._mark.signal });
+    shelf.scrollLeft = Math.min(pageWas, plan.length - 1) * width;
+    mark();
+  } else shelf._mark?.abort();
+  focused?.focus({ preventScroll: true });
 }
 let shelfBubble = null;
 function hideShelfBubble(now = false) {
@@ -4839,7 +4896,7 @@ function runIntro() {
     const seen = svg => { const r = svg.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; };
     const band = !!ledge && ledge.top >= 40 && ledge.top <= sillY; // false: no windowsill yet (no plants), or a very short screen
     // Her plants: up to three pots that are fully on screen, the middle ones when there are more.
-    const onScreen = band ? [...sill.querySelectorAll('.shelf-pot svg.pot')].filter(seen) : [];
+    const onScreen = band ? [...sill.querySelectorAll('.shelf-row:not(.upper) .shelf-pot svg.pot, .shelf-track > .shelf-pot svg.pot')].filter(seen) : []; // tidy shelves: the pots on the sill itself
     const first = Math.max(0, Math.floor((onScreen.length - 3) / 2));
     let picked = onScreen.slice(first, first + 3), landing = null;
     if (!band && !state.plants.length) {

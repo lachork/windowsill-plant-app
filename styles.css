@@ -2052,3 +2052,21 @@ button.fact-row { width: 100%; border-width: 0 0 1px; background: none; font: in
 .q-multi { margin: -4px 0 10px; }
 .q-card.multi .q-nav { position: sticky; bottom: calc(var(--tabbar-h) + var(--tab-foot) - var(--ios-gap, 0px)); z-index: 2; margin: 4px -16px -16px; padding: 10px 16px 16px; background: var(--card); border-top: 1px solid var(--sep); border-radius: 0 0 var(--radius) var(--radius); }
 .iphone-shell .q-card.multi .q-nav { bottom: 0; }
+
+/* ---- 1.28 Tidy shelves: many plants stand on two shelves per page instead of one crowded line ---- */
+.shelf.tiers .shelf-track { gap: 0; margin: 0; padding: 0; }
+.shelf-page { flex: none; width: var(--shelf-w, 100vw); padding: 0 16px; scroll-snap-align: start; scroll-snap-stop: always;
+  display: flex; flex-direction: column; justify-content: flex-end; }
+.shelf-row { display: flex; justify-content: center; padding-top: 6px; }
+.shelf-row.upper { padding-bottom: 7px; margin: 0 2px 6px; border-radius: 0 0 4px 4px;
+  background: linear-gradient(var(--sill-edge) 0 2px, var(--sill) 2px) bottom / 100% 7px no-repeat; } /* the upper shelf: a cream board like the sill */
+.shelf.tiers .shelf-pot { flex: 0 1 var(--pitch, 72px); width: auto; min-width: 0; padding: 4px 0 0; scroll-snap-align: none; }
+.shelf-dots { position: absolute; left: 0; right: 0; bottom: 0; height: 11px; display: flex; align-items: center; justify-content: center; gap: 6px; pointer-events: none; }
+.shelf-dots span { width: 5px; height: 5px; border-radius: 50%; background: var(--text); opacity: .22; transition: opacity .2s ease, transform .2s ease; }
+.shelf-dots span.on { opacity: .7; transform: scale(1.2); }
+.shelf-dots.bar { left: 50%; right: auto; width: 56px; margin-left: -28px; justify-content: flex-start; }
+.shelf-dots.bar::before { content: ''; position: absolute; left: 0; right: 0; top: 4px; height: 3px; border-radius: 2px; background: var(--text); opacity: .16; }
+.shelf-dots.bar span { width: 14px; height: 3px; border-radius: 2px; opacity: .7; transition: none; }
+@media (prefers-reduced-motion: reduce) { .shelf-dots span { transition: none; } }
+.sill.two-shelves::before { /* the upper shelf takes the place of the window's cross bar */
+  background: linear-gradient(90deg, transparent calc(50% - 1.5px), var(--win-bar) calc(50% - 1.5px), var(--win-bar) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
