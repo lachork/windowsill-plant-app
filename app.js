@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.24.2';
+const APP_VERSION = '1.24.3';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -1675,7 +1675,9 @@ function dailyCare(items, t, sort = true) {
       if (!c.outcome && c.followUp) tasks.push({ p, c, type: 'check', d: diffDays(t, c.followUp) });
     }
   }
-  if (sort) tasks.sort((a, b) => a.d - b.d || a.p.name.localeCompare(b.p.name) || a.type.localeCompare(b.type) || a.p.id.localeCompare(b.p.id)); // 1.16: same order every time
+  // 1.24.3: a feed is "Due", never late (1.22.2), so it sorts as due today and late waterings come first.
+  const rank = x => x.type === 'feed' ? Math.max(x.d, 0) : x.d;
+  if (sort) tasks.sort((a, b) => rank(a) - rank(b) || a.p.name.localeCompare(b.p.name) || a.type.localeCompare(b.type) || a.p.id.localeCompare(b.p.id)); // 1.16: same order every time
   return { done, pending: tasks.filter(x => x.d <= 0), tasks };
 }
 
@@ -2526,13 +2528,13 @@ function profileFacts(p) {
     icon(glyph), h('span', null, h('strong', { text: title }), sub ? h('small', { text: sub }) : null), field ? icon('next', 'ico chev') : null);
   return h('div', { class: 'profile-facts' },
     row('feed', feed == null ? 'No feeding reminders' : !growingSeason() ? 'No feeding until spring' : feed < 0 ? 'Feeding is due' : 'Feed ' + when(feed), // 1.22.2: no days-late count for feeding
-      feed == null ? 'Tap to turn them on' : growingSeason() ? 'Every ' + plural(p.feedEveryDays, 'day') : 'Plants rest in the cooler months', feed == null && !p.archived ? 'f-feed' : null),
+      feed == null ? (p.archived ? '' : 'Tap to turn them on') : growingSeason() ? 'Every ' + plural(p.feedEveryDays, 'day') : 'Plants rest in the cooler months', feed == null && !p.archived ? 'f-feed' : null),
     row('sun', ({ 'bright indirect': 'Bright, indirect light' })[p.light] || LIGHT_LABEL[p.light] || 'Light not set', p.light ? '' : 'Set it in Edit'));
 }
 
 function profileDoctor(p) {
   const sec = h('section', { class: 'section profile-doctor' },
-    h('a', { class: 'doctor-row', href: '#/doctor/plant/' + encodeURIComponent(p.id) }, icon('doctor'),
+    p.archived ? null : h('a', { class: 'doctor-row', href: '#/doctor/plant/' + encodeURIComponent(p.id) }, icon('doctor'),
       h('span', null, h('strong', { text: 'Something wrong?' }), h('small', { text: 'Start a check-up with Plant Doctor' })), icon('next', 'ico chev')));
   const active = p.checkups.filter(c => !c.outcome && c.followUp).sort((a, b) => a.followUp.localeCompare(b.followUp));
   const last = p.checkups.at(-1);
@@ -2554,7 +2556,7 @@ function profileDoctor(p) {
         h('div', null, photoButton(p, g, 'plan-image'), h('small', { text: (i ? 'Latest' : 'First') + ' · ' + fmt(g.date) })))));
     sec.append(card);
   }
-  return sec;
+  return sec.childElementCount ? sec : null;
 }
 
 async function changeLog(p, entry, remove) {
@@ -2783,7 +2785,7 @@ function viewPlant(r) {
     panel.setAttribute('aria-labelledby', 'profile-tab-' + index);
     panel.replaceChildren();
     if (index === 0) {
-      panel.append(profileStats(p), pageTip(p) || '', profileFacts(p), profileActions(p), profileDoctor(p)); // 1.22: the tip sits under the water card, never above it
+      panel.append(profileStats(p), pageTip(p) || '', profileFacts(p), p.archived ? '' : profileActions(p), profileDoctor(p) || ''); // 1.24.3: an archived plant has no Log care or new check-up // 1.22: the tip sits under the water card, never above it
       const latest = profilePhotos(p).at(-1);
       if (latest) panel.append(h('section', { class: 'section latest-photo' },
         h('h2', { text: 'Latest growth photo' }), photoButton(p, latest, 'latest-img'), h('small', { text: fmtLong(latest.date) })));

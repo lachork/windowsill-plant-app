@@ -220,6 +220,11 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
     the list stays marked (no `aria-pressed`, no tick, no "Selected:" line); `data-last` only keeps the list scrolled
     to where she was. Edit keeps its selected row and tick.
 
+- 1.24.3 (four findings of the 1.24.2 bug pass, audit A58): the favorite heart is clay on the light plant-page button;
+  a Feed row ("Due") sorts as due today, so late waterings come first (`dailyCare` `rank`); an archived plant's page has
+  no Log care and no "Something wrong?" row (open plans still show); an empty check-up history says "No check-ups yet."
+  Left: tab labels are 12px under 374px (13px made the bubble miss its tab at 320px).
+
 ## Data model (IndexedDB `windowsill` v2: stores `plants` keyPath id, `meta` key/value, `photos` keyPath id + index plantId)
 ```
 plant = { id, name, speciesKey|null, room, light: "low"|"medium"|"bright indirect"|"direct",
