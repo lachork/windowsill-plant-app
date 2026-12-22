@@ -1,5 +1,5 @@
 // Plant check-up (#/doctor → /see → /ask → /result): flow, no scroll jumps, back gesture, follow-up, history, backup.
-const { test, expect, boot, seed, setTime, noHScroll } = require('./helpers');
+const { test, expect, boot, seed, setTime, noHScroll, docAnswer } = require('./helpers');
 test.use({ timezoneId: 'America/New_York' });
 
 const MONTY = { name: 'Monty', speciesKey: 'monstera', room: 'Living room', waterEveryDays: 7, light: 'bright indirect', acquiredDate: '2026-01-01', log: [{ type: 'water', date: '2027-06-08' }] };
@@ -57,8 +57,14 @@ for (const scheme of ['light', 'dark']) {
     await expect(page.locator('#q-title')).toBeFocused();
     await page.locator('.q-nav .btn', { hasText: 'Back' }).click();                 // Back inside the questions
     await expect(page.locator('.chip[aria-checked="true"]')).toHaveText('Wet or soggy');
-    await page.locator('.q-nav .btn', { hasText: 'Next' }).click();
-    for (const a of ['Soft or limp', 'All over', 'Nothing']) { await page.locator('.chip', { hasText: a }).click(); await page.waitForTimeout(320); }
+    await page.locator('.q-nav .btn', { hasText: 'Next' }).click(); await page.waitForTimeout(320); // slide-in done
+    for (const a of ['Soft or limp', 'All over', 'Nothing']) { // 1.26.1: these take several answers, so Next moves on
+      await expect(page.locator('.q-next')).toBeDisabled();
+      await tapInPlace(page, page.locator('.chip', { hasText: a }));
+      await page.waitForTimeout(320);
+      await expect(page.locator('.chip', { hasText: a })).toHaveAttribute('aria-checked', 'true'); // still here: no auto-advance
+      await page.locator('.q-next').click(); await page.waitForTimeout(320);
+    }
 
     await stepReady(page, '#/doctor/result');
     expect(await page.evaluate(() => scrollY)).toBe(0);
@@ -93,7 +99,8 @@ for (const scheme of ['light', 'dark']) {
     await page.goBack(); await stepReady(page, '#/doctor/see');
     await expect(page.locator('.sym-tile[aria-pressed="true"]')).toHaveCount(2);
     await page.goForward(); await stepReady(page, '#/doctor/ask');
-    await page.locator('.chip', { hasText: 'Nothing' }).click();
+    await expect(page.locator('.chip[aria-checked="true"]')).toHaveText('Nothing'); // her answer is still there
+    await page.locator('.q-next').click();
     await stepReady(page, '#/doctor/result');
     expect(await page.evaluate(id => byId(id).checkups.length, id)).toBe(1);
 
@@ -123,9 +130,9 @@ for (const hasPlants of [false, true]) test('Unsaved plant with ' + (hasPlants ?
   await stepReady(page, '#/doctor/ask');
   await expect(page.locator('.tag-log')).toHaveCount(0);
   await expect(page.locator('#q-title')).toContainText('underneath');
-  await page.locator('.chip', { hasText: 'Cottony blobs' }).click();
+  await docAnswer(page, 'Cottony blobs');
   await page.waitForTimeout(320);
-  while ((await hash(page)) === '#/doctor/ask') { await page.locator('.chip', { hasText: 'Not sure' }).click(); await page.waitForTimeout(320); }
+  while ((await hash(page)) === '#/doctor/ask') { await docAnswer(page, 'Not sure'); await page.waitForTimeout(320); }
   await stepReady(page, '#/doctor/result');
   await expect(page.locator('.res-top h2')).toHaveText('Mealybugs');
   await expect(page.locator('.res-top .pill-urg')).toHaveText('Act today');
@@ -145,7 +152,7 @@ test('"Something wrong?" on a plant skips step 1; back returns to the plant; spe
   await page.locator('.sym-tile', { hasText: 'Brown crispy tips' }).click();
   await page.locator('.doc-next').click();
   await stepReady(page, '#/doctor/ask');
-  while ((await hash(page)) === '#/doctor/ask') { await page.locator('.chip', { hasText: 'Not sure' }).click(); await page.waitForTimeout(320); }
+  while ((await hash(page)) === '#/doctor/ask') { await docAnswer(page, 'Not sure'); await page.waitForTimeout(320); }
   await stepReady(page, '#/doctor/result');
   await expect(page.locator('.res-top h2')).toHaveText(/Tap water sensitivity|Dry air/);
   await expect(page.locator('.species-tip')).toContainText('Calathea');
@@ -240,7 +247,7 @@ for (const scheme of ['light', 'dark']) for (const w of [360, 390, 430]) {
     await page.locator('.doc-plant').first().click(); await check('step 2');
     for (const s of ['Yellow leaves', 'Brown crispy tips', 'White cotton']) await page.locator('.sym-tile', { hasText: s }).click();
     await page.locator('.doc-next').click(); await check('step 3');
-    while ((await hash(page)) === '#/doctor/ask') { await page.locator('.chip').first().click(); await page.waitForTimeout(320); }
+    while ((await hash(page)) === '#/doctor/ask') { await docAnswer(page); await page.waitForTimeout(320); }
     await check('step 4');
     await page.locator('.more-cause summary').first().click(); await check('step 4 expanded');
     expect(bad).toEqual([]);
@@ -267,4 +274,79 @@ test('large picker batches cards, filters by room and keeps the unsaved path vis
   await page.locator('.chip').first().evaluate(b => { b.click(); b.click(); });
   await page.waitForTimeout(400);
   await expect(page.locator('.q-count')).toContainText('Question 2');
+});
+
+test('1.26.1: questions take more than one answer; "Nothing" and "Not sure" stand alone; saved, reopened and restored @webkit', async ({ page, errors }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await boot(page, { time: '2027-06-10T09:00' });
+  const [id] = await seed(page, [{ ...MONTY, log: [{ type: 'water', date: '2027-06-08' }, { type: 'repot', date: '2027-06-01' }] }]);
+  await page.evaluate(id => { location.hash = '#/doctor/plant/' + id; }, id);
+  await stepReady(page, '#/doctor/see');
+  await page.locator('.sym-tile', { hasText: 'Leaves dropping' }).click();
+  await page.locator('.doc-next').click();
+  await stepReady(page, '#/doctor/ask');
+  const chip = t => page.locator('.chip', { hasText: t });
+  const on = () => page.locator('.chip[aria-checked="true"]').allTextContents();
+  await expect(page.locator('#q-title')).toContainText('change');
+  await expect(page.locator('.q-multi')).toHaveText('Choose all that fit.');
+  await expect(page.locator('.chips')).toHaveAttribute('role', 'group');
+  await expect(chip('Moved it')).toHaveAttribute('role', 'checkbox');
+  expect(await on()).toEqual(['Repotted']);                                  // from her log
+  await expect(page.locator('.tag-log')).toBeVisible();
+  await tapInPlace(page, chip('Moved it'));
+  await tapInPlace(page, chip('Fed it recently'));
+  await page.waitForTimeout(350);
+  expect(await on()).toEqual(['Moved it', 'Repotted', 'Fed it recently']);   // all three stay, and the card stays
+  await expect(page.locator('#q-title')).toContainText('change');
+  await tapInPlace(page, chip('Nothing'));
+  expect(await on()).toEqual(['Nothing']);
+  await tapInPlace(page, chip('Moved it'));
+  expect(await on()).toEqual(['Moved it']);
+  await tapInPlace(page, chip('Moved it'));                                  // a second tap takes it off
+  expect(await on()).toEqual([]);
+  await expect(page.locator('.q-next')).toBeDisabled();
+  await tapInPlace(page, chip('Not sure'));
+  await tapInPlace(page, chip('Repotted'));
+  await tapInPlace(page, chip('Moved it'));
+  expect(await on()).toEqual(['Moved it', 'Repotted']);
+  await noHScroll(page);
+  await page.reload();                                                       // the unfinished check-up keeps both
+  await page.evaluate(() => { location.hash = '#/doctor'; });
+  await page.locator('.doc-resume .btn', { hasText: 'Resume' }).click();
+  await stepReady(page, '#/doctor/ask');
+  expect(await on()).toEqual(['Moved it', 'Repotted']);
+  await page.locator('.q-next').click(); await page.waitForTimeout(320);
+  await expect(page.locator('#q-title')).toContainText('soil');              // one answer: a tap moves on, as before
+  await expect(chip('Dry and dusty')).toHaveAttribute('role', 'radio');
+  await expect(page.locator('.q-multi')).toHaveCount(0);
+  await chip('Slightly damp').click(); await page.waitForTimeout(600);
+  await expect(page.locator('#q-title')).toContainText('Which leaves');
+  await tapInPlace(page, chip('New growth'));
+  await tapInPlace(page, chip('Oldest, lowest leaves'));
+  await tapInPlace(page, chip('All over'));                                  // "All over" replaces the two
+  expect(await on()).toEqual(['All over']);
+  await tapInPlace(page, chip('Oldest, lowest leaves'));
+  await tapInPlace(page, chip('New growth'));
+  await expect(page.locator('.q-next')).toHaveText('See results');
+  await page.locator('.q-next').click();
+  await stepReady(page, '#/doctor/result');
+  const saved = () => page.evaluate(id => byId(id).checkups[0].answers, id);
+  expect(await saved()).toEqual({ change: ['moved', 'repotted'], soil: 'damp', where: ['old', 'new'] });
+  await page.locator('.doc-why summary').click();
+  const why = (await page.locator('.res-top').innerText()).toLowerCase();
+  expect(why).toMatch(/moved|repotted/);
+
+  // a backup keeps both answers; a hostile list is cut down to what the question knows
+  const text = await page.evaluate(async () => { let out = null; window.saveFile = async (n, t, d) => { out = typeof d === 'string' ? d : await d.text(); return 'downloaded'; }; await exportJSON(); return out; });
+  const c = JSON.parse(text).plants[0].checkups[0];
+  expect(c.answers.change).toEqual(['moved', 'repotted']);
+  expect(await page.evaluate(c => normalizeCheckup(c).answers, c)).toEqual({ change: ['moved', 'repotted'], soil: 'damp', where: ['old', 'new'] });
+  c.answers = { change: ['nothing', 'fed', '<img>', 'moved'], soil: ['dry', 'wet'], feel: ['normal'] };
+  expect(await page.evaluate(c => normalizeCheckup(c).answers, c)).toEqual({ change: ['moved', 'fed'], feel: 'normal' });
+
+  // the saved check-up opens again with the same result
+  const top = await page.locator('.res-top h2').innerText();
+  await page.evaluate(id => openCheckup(byId(id), byId(id).checkups[0]), id);
+  await expect(page.locator('.res-top h2')).toHaveText(top);
+  expect(errors).toEqual([]);
 });

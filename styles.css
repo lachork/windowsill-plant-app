@@ -2046,3 +2046,9 @@ button.fact-row { width: 100%; border-width: 0 0 1px; background: none; font: in
 .sp-letter + .species-opt { border-top: 0; }
 .species-opt .pot-slot { display: block; width: 36px; aspect-ratio: 100 / 122; }
 .species-opt .sp-aka { font-style: normal; }
+
+/* ---------- 1.26.1: Plant doctor questions with several answers ----------
+ * Such a question waits for Next, so Back / Next stay in reach above the tab bar while the answers scroll. */
+.q-multi { margin: -4px 0 10px; }
+.q-card.multi .q-nav { position: sticky; bottom: calc(var(--tabbar-h) + var(--tab-foot) - var(--ios-gap, 0px)); z-index: 2; margin: 4px -16px -16px; padding: 10px 16px 16px; background: var(--card); border-top: 1px solid var(--sep); border-radius: 0 0 var(--radius) var(--radius); }
+.iphone-shell .q-card.multi .q-nav { bottom: 0; }

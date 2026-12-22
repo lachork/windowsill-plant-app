@@ -1,4 +1,4 @@
-const { test, expect, boot, seed, noHScroll } = require('./helpers');
+const { test, expect, boot, seed, noHScroll, docAnswer } = require('./helpers');
 
 async function photo(page, color) {
   const data = await page.evaluate(fill => {
@@ -16,7 +16,7 @@ async function finish(page) {
   await page.locator('.doc-next').click();
   await page.waitForSelector('.q-card');
   for (let i = 0; i < 4 && page.url().endsWith('/ask'); i++) {
-    await page.locator('.chip-unsure').click();
+    await docAnswer(page, 'Not sure');
     await page.waitForTimeout(400);
   }
   await expect(page.locator('.res-top')).toBeVisible();
@@ -97,16 +97,16 @@ test('draft survives reload, restores species questions and clears on completion
   await page.locator('.doc-plant').click();
   await page.locator('.sym-tile[data-key="tips"]').click();
   await page.locator('.doc-next').click();
-  await page.locator('.chip-unsure').click();
+  await docAnswer(page, 'Not sure');
   await expect(page.locator('#q-title')).toContainText('usually water');
   await page.reload();
   await page.getByRole('button', { name: 'Resume' }).click();
   await expect(page.locator('#q-title')).toContainText('usually water');
   await expect(page.locator('.q-card')).toContainText('Calathea');
-  await page.getByText('Rain or distilled water').click();
+  await docAnswer(page, 'Rain or distilled water');
   await page.waitForTimeout(400);
   while (page.url().endsWith('/ask')) {
-    await page.locator('.chip-unsure').click();
+    await docAnswer(page, 'Not sure');
     await page.waitForTimeout(400);
   }
   await expect(page.locator('.doc-saved')).toBeVisible();
