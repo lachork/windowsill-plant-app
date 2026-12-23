@@ -3,7 +3,7 @@
  * innerHTML is used only for constant SVG strings built from numbers (icons, pots). */
 'use strict';
 
-const APP_VERSION = '1.29.0';
+const APP_VERSION = '1.29.1';
 const MAX_GROWTH_PHOTOS = 30;
 const MAX_HEALTH = 24; // leaf color checks kept per plant: a rolling trend, the oldest is replaced (and the toast says so)
 /* Every way to push a date into the future, in days (1.15.8). The pickers use these lists and backup restore
@@ -4240,13 +4240,24 @@ function docAsk() {
         ans || q.multi ? h('button', { type: 'button', class: 'btn small q-next ' + (q.multi ? 'primary' : 'secondary'), disabled: !ans, onclick: forward }, st.qi === st.qs.length - 1 ? 'See results' : 'Next', icon('next')) : null));
     if (card) card.replaceWith(nc); else body.append(nc);
     card = nc;
+    // 1.29.1: a card that moved in by itself takes no answer until it has arrived. A second quick tap (or a double
+    // tap) on the question before used to land on this one and answer it unseen.
+    if (auto) {
+      guarded = nc;
+      const open = () => { if (guarded === nc) guarded = null; };
+      const moving = dir && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (moving) nc.addEventListener('animationend', e => { if (e.target === nc) open(); });
+      setTimeout(open, moving ? 400 : 200);
+    }
+    auto = false;
     if (dir) { appScroller().scrollTo(0, 0); nc.querySelector('#q-title').focus({ preventScroll: true }); }
   };
-  let timer = null;
+  let timer = null, auto = false, guarded = null;
   const forward = () => { clearTimeout(timer); if (st.qi < st.qs.length - 1) { st.qi++; draw('fwd'); } else finishCheckup(); };
   wrap.onBack = () => back();
   const back = () => { clearTimeout(timer); if (st.qi > 0) { st.qi--; draw('back'); } else if (st.resumed) { st.resumed = false; history.replaceState(history.state, '', '#/doctor/see'); render(); } else history.back(); };
   const choose = (q, v, btn) => {
+    if (guarded === card) return;
     const now = toggleAnswer(q, st.answers[q.key], v);
     if (String(answerList(st.answers[q.key])) !== String(answerList(now))) delete st.fromLog[q.key];
     if (now === undefined) delete st.answers[q.key]; else st.answers[q.key] = now;
@@ -4256,7 +4267,7 @@ function docAsk() {
     const nextBtn = card.querySelector('.q-next'); if (nextBtn) nextBtn.disabled = !picked.length;
     const log = card.querySelector('.tag-log'); if (log && !log.classList.contains('soil-log') && !st.fromLog[q.key]) log.style.visibility = 'hidden'; // keep its space: nothing moves
     clearTimeout(timer);
-    if (!q.multi) timer = setTimeout(forward, 260); // auto-advance after a beat, so the pick registers visually
+    if (!q.multi) timer = setTimeout(() => { auto = true; forward(); }, 260); // auto-advance after a beat, so the pick registers visually
   };
   state.leave = () => clearTimeout(timer);
   draw(null);

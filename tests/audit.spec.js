@@ -852,3 +852,44 @@ test('A65 Coming up: a day one week away says "Next Thu", not the name of today'
   await expect(rows.nth(1).locator('.row-when .sr-only')).toHaveText('Thursday, Jun 17');
   expect(errors).toEqual([]);
 });
+
+// A67 (1.29.1, Logan on his iPhone): two answers tapped quickly were dropped and a double tap zoomed the screen.
+test('A67 no double-tap zoom on any screen, and quick taps in Plant Doctor all count @webkit', async ({ page, errors }) => {
+  await boot(page, { time: '2027-06-10T09:00' });
+  await seed(page, [{ name: 'Fern', waterEveryDays: 7, acquiredDate: '2027-01-01', log: [{ type: 'water', date: '2027-06-01' }] }]);
+  // An iPhone drops the second of two quick taps (it reads them as a double tap) unless touch-action says otherwise.
+  const zoomable = () => page.evaluate(() => {
+    const ok = el => { for (let n = el; n && n.nodeType === 1; n = n.parentElement) if (getComputedStyle(n).touchAction !== 'auto') return true; return false; };
+    return [...document.querySelectorAll('a, button, input, label, summary, [role="button"], dialog, main')].filter(el => !ok(el)).length;
+  });
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).touchAction)).toBe('manipulation');
+  for (const hash of ['#/today', '#/settings', '#/add', '#/doctor', '#/guide']) {
+    await page.evaluate(h => { location.hash = h; }, hash);
+    await page.waitForTimeout(350);
+    expect(await zoomable(), hash).toBe(0);
+  }
+  await page.evaluate(() => {
+    Object.assign(state.doctor, { plantId: null, symptoms: ['yellow'], qs: ['where', 'soil', 'smell', 'light'], qi: 0, answers: {}, fromLog: {} });
+    location.hash = '#/doctor/ask';
+  });
+  // Several answers, tapped one right after the other: each one stays.
+  const chips = page.locator('.q-card .chip');
+  await expect(page.locator('.q-multi')).toBeVisible();
+  await page.evaluate(() => { const c = document.querySelectorAll('.q-card .chip'); c[0].click(); c[1].click(); });
+  await expect(chips.nth(0)).toHaveAttribute('aria-checked', 'true');
+  await expect(chips.nth(1)).toHaveAttribute('aria-checked', 'true');
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.q-card .chip')).touchAction)).toBe('manipulation');
+  await page.locator('.q-next').click();
+  // One answer: the question moves on by itself. A second tap in the same spot must not answer the next one unseen.
+  await expect(page.locator('.q-count')).toHaveText('Question 2 of 4');
+  const first = chips.first(), box = await first.boundingBox();
+  await first.click();
+  await expect(page.locator('.q-count')).toHaveText('Question 3 of 4');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2); // the card is still sliding in
+  expect(await page.evaluate(() => state.doctor.answers.smell)).toBeUndefined();
+  // Once it has arrived, a tap answers as usual.
+  await chips.first().click();
+  await expect(page.locator('.q-count')).toHaveText('Question 4 of 4');
+  expect(await page.evaluate(() => state.doctor.answers.smell)).toBeTruthy();
+  expect(errors).toEqual([]);
+});
