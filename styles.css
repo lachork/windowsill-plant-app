@@ -2097,3 +2097,12 @@ button.fact-row { width: 100%; border-width: 0 0 1px; background: none; font: in
 .guide-kind .guide-bot { font-style: italic; margin-top: 2px; }
 .guide-kind .guide-art { margin-bottom: 8px; }
 .guide-kind .btn.wide { margin-bottom: 24px; }
+
+/* 1.29.1 No double-tap zoom (Logan: a double tap on a Plant Doctor answer zoomed the screen; "it shouldn't allow
+   that anywhere"). On iPhone a second quick tap near the first is taken as a double tap: the page zooms and that
+   tap never reaches the button, which is also why two answers tapped quickly were dropped. `manipulation` keeps
+   scrolling and pinch zoom and turns the double tap off, so every tap counts. WebKit narrows touch-action down the
+   tree, so the root covers every screen, sheet and dialog; the controls get it too in case a parent is skipped.
+   :where() keeps the narrower rules above (pan-y on the swipe rows, the scanner, the photo slider) in charge. */
+html { touch-action: manipulation; }
+:where(a, button, input, select, textarea, label, summary, [role="button"], [tabindex]) { touch-action: manipulation; }

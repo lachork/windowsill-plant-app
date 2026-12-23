@@ -265,6 +265,14 @@ tools/make_icons.py   regenerates icons + splash PNGs; also writes icons/splash/
     picker, plant History and Check-up history, and by `namedAsType`. Compare search text with `foldText`, never with
     a bare `toLowerCase()`. In the plant list, several words also match in any order ("fern boston").
   - Coming up: the day one week away reads "Next Tue". It used to show today's own weekday name.
+- 1.29.1 (Logan 2026-12-23: two Plant Doctor answers tapped quickly were dropped, and a double tap zoomed the screen;
+  "it shouldn't allow that anywhere"). An iPhone reads a second quick tap near the first as a double tap: it zooms and
+  that tap never becomes a click. `html { touch-action: manipulation }` (the "1.29.1" block at the end of styles.css,
+  plus the controls through `:where()`) turns the double tap off on every screen, sheet and dialog; scrolling and
+  pinch zoom stay. Never add a `touch-action` that lets the double tap back in, and never fix zoom with
+  `preventDefault` on touchend (that drops the tap). Plant Doctor questions: a card that moved in by itself after a
+  one-answer tap takes no answer until its slide has ended (`guarded` in `docAsk`), so a second tap can't answer the
+  next question unseen. Not testable in Chromium: the zoom itself (needs a real iPhone). Test: audit.spec.js A67.
 - 1.29.0, the four ideas Logan picked from that pass ("Lets add those features"). Test: tests/guide.spec.js.
   - Plant guide (`viewGuide`, `#/guide` and `#/guide/<key>`): look up any kind without adding it. The list is every
     kind A to Z with the Add list's search (`foldText`, same ranking, "Also called") and lazy pots; a kind's page

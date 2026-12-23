@@ -78,6 +78,7 @@ tagged `@webkit`). The same suite run against the 1.7.2 files: **35 failing test
 | A64 | Medium | Search | The plant list, Your plants, the Plant Doctor picker and both histories compared text exactly: a name typed with the iPhone's curly apostrophe ("bird’s nest"), without the apostrophe or without a hyphen found nothing. | tests/audit.spec.js | fixed (1.29.0) |
 | A65 | Low | Home | Coming up labeled the day one week away with today's own weekday name ("Tue" on a Tuesday). It now says "Next Tue". | tests/audit.spec.js | fixed (1.29.0) |
 | A66 | — | Home, Plant doctor, new page | Improvements Logan picked from the 1.27 bug pass: the Plant guide (look up any plant without adding it), a plant opened from the windowsill grows out of its pot, "Up late?" from midnight to 5 AM, "Check soil" in the Plant Doctor picker for an unknown last watering. | tests/guide.spec.js | added (1.29.0) |
+| A67 | Medium | Every screen, Plant doctor | A double tap zoomed the screen on iPhone, and the second of two quick taps was taken as a double tap and never reached its button (two Plant Doctor answers tapped quickly were dropped). `touch-action: manipulation` on the root turns the double tap off everywhere; pinch zoom stays. Also: a second tap after a one-answer question landed on the next question and answered it unseen; a card that moved in by itself now takes no answer until it has arrived. | tests/audit.spec.js | fixed (1.29.1) |
 
 Every fix is the smallest change that makes its test pass; no UI was redesigned and no feature was added.
 
